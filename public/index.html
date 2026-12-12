@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f14">
+<title>Run Your Own Final Tribal</title>
+<meta name="claude:search" content="A 3D Survivor-style final tribal council website: a drone camera flies over a night island into a torch-lit council with a fire pit, a jury bench and four hot seats. Players sign up by winning a fire-making mini-game, join a yearly vote with a code, question the Final 4, and vote by drawing on a parchment. Hosts seat the Final 4, end the vote and email the results.">
+<meta name="description" content="Run your own Survivor-style final tribal council: seat your Final 4, let the jury question them, and read the votes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Kalam:wght@400;700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="scene" aria-label="3D tribal council area"></canvas>
+<div id="labels"></div>
+
+<header class="bar">
+  <div class="brand"><b>Run Your Own Final Tribal</b><span id="seasonName">Tribal Council</span></div>
+  <select id="seasonSel" class="ssel" aria-label="Choose a vote" hidden></select>
+  <div id="status" class="status"></div>
+  <div id="who" class="who"></div>
+</header>
+
+<div id="intro">
+  <p class="kick">Run Your Own</p>
+  <h1>Final Tribal</h1>
+  <p id="introLine">Lighting the torches…</p>
+  <button id="skip" class="btn ghost">Skip the flight</button>
+</div>
+
+<nav id="dock" aria-label="Actions"></nav>
+<p id="hint" class="hint"></p>
+<div id="demo" class="demo" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="modal" class="modal" aria-hidden="true">
+  <div id="sheet" class="sheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<script>
+  // If the 3D scene can't start (old browser, blocked download, no WebGL), say so instead of hanging.
+  window.__ryoftFail = function (msg) {
+    var l = document.getElementById('introLine'), s = document.getElementById('skip');
+    if (!l || window.__ryoftFailed) return; window.__ryoftFailed = true;
+    l.innerHTML = '';
+    l.appendChild(document.createTextNode((msg || 'The 3D scene couldn\'t load on this device.') + ' '));
+    var b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Reload'; b.onclick = function () { location.reload(); };
+    l.appendChild(b); if (s) s.hidden = true;
+  };
+  window.addEventListener('error', function (e) { if (!window.__ryoftStarted) window.__ryoftFail('The 3D scene couldn\'t load: ' + (e.message || 'unknown error') + '.'); });
+  window.addEventListener('unhandledrejection', function (e) { if (!window.__ryoftStarted) window.__ryoftFail('The 3D scene couldn\'t load: ' + ((e.reason && e.reason.message) || 'unknown error') + '.'); });
+  setTimeout(function () { if (!window.__ryoftStarted) window.__ryoftFail('This is taking too long — check your connection.'); }, 20000);
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

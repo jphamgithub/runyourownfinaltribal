@@ -1,0 +1,323 @@
+// Game rules shared by the server (server.js, backed by SQLite) and the in-browser preview
+// (backed by MemoryStore below). Every rule lives here once, so both behave the same.
+//
+// A "store" is any object with MemoryStore's methods; they may return values or promises
+// (the server's database store is async), so every rule here awaits them.
+
+export const FINAL_SEATS = 4;
+export const COLORS = ['#e4572e', '#f3a712', '#2ec4b6', '#3a86ff', '#c86bfa', '#ff5d8f', '#8ac926', '#ff9f1c', '#4cc9f0', '#f72585', '#06d6a0', '#ffd166'];
+export const CHALLENGE_LIMIT_MS = 75000;
+
+export class GameError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const fail = (m, s) => { throw new GameError(m, s); };
+const need = me => { if (!me) fail('Log in first.', 401); return me; };
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+export function makeCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(b);
+  return [...b].map(x => A[x % A.length]).join('');
+}
+export const seasonStatus = s => s.endedAt ? 'ended' : s.revealed ? 'revealed' : s.votingOpen ? 'voting' : 'closed';
+const isHost = (s, me) => !!me && (me.isAdmin || s.hostId === me.id);
+const getSeason = async (store, id) => (await store.getSeason(id)) || fail('That season no longer exists.', 404);
+const validMs = ms => { ms = Math.round(Number(ms)); if (!Number.isFinite(ms) || ms < 2000 || ms > CHALLENGE_LIMIT_MS) fail('Win the fire-making challenge to join the tribe.'); return ms; };
+
+/* ---------- accounts ---------- */
+export const LOOK = { build: ['f', 'm'], skin: 6, hair: 5, hairColor: 6 };
+export function cleanLook(l) {
+  l = l && typeof l === 'object' ? l : {};
+  const n = (v, max) => { v = Math.floor(Number(v)); return Number.isFinite(v) && v >= 0 && v < max ? v : 0; };
+  return { build: l.build === 'm' ? 'm' : 'f', skin: n(l.skin, LOOK.skin), hair: n(l.hair, LOOK.hair), hairColor: n(l.hairColor, LOOK.hairColor) };
+}
+export async function updateLook(store, me, look) { need(me); (await store.updateUser(me.id, { look: cleanLook(look) })); }
+
+export async function validateSignup(b, store) {
+  const username = String(b.username || '').trim();
+  const displayName = String(b.displayName || '').trim().replace(/\s+/g, ' ');
+  const email = String(b.email || '').trim().toLowerCase();
+  const password = String(b.password || '');
+  if (!/^[A-Za-z0-9_.-]{3,24}$/.test(username)) fail('Usernames are 3–24 letters, numbers, dots, dashes or underscores.');
+  if (displayName.length < 1 || displayName.length > 30) fail('The name on your avatar needs 1–30 characters.');
+  if (!EMAIL_RE.test(email) || email.length > 254) fail('Enter a real email — the results get sent there.');
+  if (password.length < 6) fail('Passwords need at least 6 characters.');
+  if (password.length > 200) fail('That password is too long.');
+  const look = cleanLook(b.look);
+  if ((await store.getUserByName(username))) fail('That username is taken.', 409);
+  if ((await store.getUserByEmail(email))) fail('That email already has an account — log in instead.', 409);
+  return { username, displayName, email, password, look };
+}
+
+// opts.admin: true/false forces site-admin status; undefined = first account becomes admin.
+export async function register(store, v, hash, challengeMs, opts = {}) {
+  const ms = validMs(challengeMs);
+  const isAdmin = opts.admin ?? !(await store.anyAdmin());
+  const u = (await store.insertUser({ username: v.username, displayName: v.displayName, email: v.email, look: v.look, hash, isAdmin, bestMs: ms, createdAt: Date.now() }));
+  (await store.insertRun(u.id, ms));
+  return u;
+}
+
+export async function recordRun(store, me, ms) {
+  need(me); ms = validMs(ms);
+  (await store.insertRun(me.id, ms));
+  if (!me.bestMs || ms < me.bestMs) (await store.updateUser(me.id, { bestMs: ms }));
+}
+
+/* ---------- seasons ---------- */
+export async function createSeason(store, me, name) {
+  need(me);
+  if (!me.isAdmin && (await store.listSeasons()).filter(x => x.hostId === me.id && !x.endedAt).length >= 5) fail('You already host 5 open votes — end one before starting another.');
+  name = String(name || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 60) fail('Give the season a name of 2–60 characters, like "O\'Connor Sponsored Survivor 2027".');
+  return (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '' }));
+}
+
+function pickColor(members) {
+  const used = new Set(members.map(m => m.color));
+  return COLORS.find(c => !used.has(c)) || COLORS[members.length % COLORS.length];
+}
+
+// Anyone with the season's code joins it — they land on the jury. Only the host seats the Final 4.
+export async function joinSeason(store, me, seasonId, code) {
+  need(me);
+  const s = await getSeason(store, seasonId);
+  if (s.endedAt) fail('This season is over.');
+  if ((await store.getMember(s.id, me.id))) return;
+  if (!isHost(s, me) && String(code || '').trim().toUpperCase() !== s.code) fail(code ? 'That join code doesn\'t match this season.' : 'Enter the season\'s join code — the host has it.');
+  const members = (await store.listMembers(s.id));
+  (await store.upsertMember({ seasonId: s.id, userId: me.id, role: 'jury', roleAt: Date.now(), pitch: '', pitchAt: null, color: pickColor(members) }));
+}
+
+// Join whichever vote a code belongs to. Returns that vote's id.
+export async function joinByCode(store, me, code) {
+  need(me);
+  const c = String(code || '').trim().toUpperCase();
+  if (!c) fail('Enter the join code from your host.');
+  const s = (await store.listSeasons()).find(x => x.code === c);
+  if (!s) fail('No vote uses that code — check it with your host.', 404);
+  if (s.endedAt && !(await store.getMember(s.id, me.id))) fail('That vote has already ended.');
+  await joinSeason(store, me, s.id, c);
+  return s.id;
+}
+
+// Host moves a member between the jury and the Final 4 (or adds a site member straight into a seat).
+async function seat(store, s, userId, role) {
+  if (role !== 'jury' && role !== 'finalist') fail('Seats are jury or Final 4.');
+  if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.');
+  const u = (await store.getUserById(userId)); if (!u) fail('That member no longer exists.', 404);
+  const members = (await store.listMembers(s.id)), votes = (await store.listVotes(s.id));
+  const m = members.find(x => x.userId === userId);
+  if (m && m.role === role) return;
+  if (votes.some(v => v.jurorId === userId)) fail(`${u.displayName} already voted, so they stay on the jury.`);
+  if (m && m.role === 'finalist' && votes.some(v => v.finalistId === userId)) fail(`Jurors already voted for ${u.displayName} — reset the votes first.`);
+  if (role === 'finalist' && members.filter(x => x.role === 'finalist').length >= FINAL_SEATS) fail('All four hot seats are filled — move someone back to the jury first.');
+  (await store.upsertMember({ seasonId: s.id, userId, role, roleAt: Date.now(), pitch: m ? m.pitch : '', pitchAt: m ? m.pitchAt : null, color: m ? m.color : pickColor(members) }));
+}
+
+export async function savePitch(store, me, seasonId, text) {
+  need(me);
+  const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
+  if (!m || m.role !== 'finalist') fail('Only Final 4 players write a case.');
+  if (s.endedAt) fail('This season is over.');
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length > 2000) fail('Keep your case under 2,000 characters.');
+  (await store.upsertMember({ ...m, pitch: text, pitchAt: Date.now() }));
+}
+
+export async function castVote(store, me, seasonId, finalistId, drawing) {
+  need(me);
+  const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
+  if (!m || m.role !== 'jury') fail('Only jurors vote.');
+  if (!s.votingOpen || s.revealed || s.endedAt) fail('Voting is closed.');
+  if ((await store.listVotes(s.id)).some(v => v.jurorId === me.id)) fail('You already voted — the parchment is in the urn.');
+  const f = (await store.getMember(s.id, finalistId));
+  if (!f || f.role !== 'finalist') fail('Choose one of the Final 4 in the dropdown.');
+  if (drawing != null && (typeof drawing !== 'string' || drawing.length > 700000 || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(drawing))) fail('That parchment drawing could not be saved — try again.');
+  (await store.insertVote({ seasonId: s.id, jurorId: me.id, finalistId: f.userId, finalistName: f.name, drawing: drawing || null, at: Date.now() }));
+}
+
+/* ---------- jury questions ---------- */
+// Each juror asks one question (to the whole Final 4 or one finalist) and can edit it until someone answers.
+export async function askQuestion(store, me, seasonId, text, toId) {
+  need(me);
+  const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
+  if (!m || m.role !== 'jury') fail('Only jurors ask the Final 4 questions.');
+  if (s.revealed || s.endedAt) fail('The votes have been read — questions are closed.');
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length < 3) fail('Write your question first.');
+  if (text.length > 600) fail('Keep your question under 600 characters.');
+  if (toId) { const f = (await store.getMember(s.id, toId)); if (!f || f.role !== 'finalist') fail('Pick one of the Final 4, or ask them all.'); }
+  const q = (await store.listQuestions(s.id)).find(x => x.jurorId === me.id);
+  if (q && (await store.listAnswers(s.id)).some(a => a.questionId === q.id)) fail('Your question has already been answered, so it can\'t change.');
+  (await store.upsertQuestion({ id: q ? q.id : null, seasonId: s.id, jurorId: me.id, toId: toId || null, text, at: Date.now() }));
+}
+
+export async function answerQuestion(store, me, seasonId, questionId, text) {
+  need(me);
+  const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
+  if (!m || m.role !== 'finalist') fail('Only the Final 4 answer jury questions.');
+  if (s.revealed || s.endedAt) fail('The votes have been read — answers are closed.');
+  const q = (await store.listQuestions(s.id)).find(x => x.id === questionId);
+  if (!q) fail('That question was withdrawn.', 404);
+  if (q.toId && q.toId !== me.id) fail('That question is for another finalist.');
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length < 1) fail('Write your answer first.');
+  if (text.length > 1500) fail('Keep your answer under 1,500 characters.');
+  (await store.upsertAnswer({ questionId: q.id, seasonId: s.id, finalistId: me.id, text, at: Date.now() }));
+}
+
+export async function tally(store, s) {
+  const rows = new Map();
+  for (const m of (await store.listMembers(s.id))) if (m.role === 'finalist') rows.set(m.userId, { id: m.userId, name: m.name, n: 0 });
+  for (const v of (await store.listVotes(s.id))) { const r = rows.get(v.finalistId) || { id: v.finalistId, name: v.finalistName, n: 0 }; r.n++; rows.set(v.finalistId, r); }
+  return [...rows.values()].sort((a, b) => b.n - a.n);
+}
+
+export async function resultsEmail(store, s, siteUrl) {
+  const rows = await tally(store, s), top = rows.length ? rows[0].n : 0;
+  const leaders = rows.filter(r => r.n === top && top > 0).map(r => r.name);
+  const headline = !top ? 'No votes were cast.' : leaders.length === 1 ? `${leaders[0]} is the Sole Survivor!` : `It's a tie between ${leaders.join(' and ')}.`;
+  const lines = rows.map(r => `  ${r.name}: ${r.n} vote${r.n === 1 ? '' : 's'}`).join('\n');
+  const text = `The votes are in for ${s.name}.\n\n${headline}\n\nFinal tally:\n${lines}\n\nSee every parchment as it was read: ${siteUrl}\n\n— Run Your Own Final Tribal`;
+  const seen = new Set(), recipients = [];
+  const add = (email, name) => { if (email && !seen.has(email)) { seen.add(email); recipients.push({ email, name }); } };
+  for (const m of (await store.listMembers(s.id))) add(m.email, m.name);
+  const host = (await store.getUserById(s.hostId)); if (host) add(host.email, host.displayName);
+  return { subject: `${s.name}: the votes are in`, text, headline, recipients };
+}
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// Returns { email: true } when the caller should send the results email.
+export async function hostAction(store, me, seasonId, action, body = {}) {
+  need(me);
+  const s = await getSeason(store, seasonId);
+  if (!isHost(s, me)) fail('Only this season\'s host can do that.', 403);
+  const up = p => store.updateSeason(s.id, p);
+  switch (action) {
+    case 'voting': if (s.endedAt) fail('This season is over — reset the votes to reopen it.'); up({ votingOpen: !!body.open }); return {};
+    case 'reveal':
+      if (body.on) up({ revealed: true, votingOpen: false, revealOrder: shuffle((await store.listVotes(s.id)).map(v => v.id)) });
+      else { if (s.endedAt) fail('This season is over — the results stay public.'); up({ revealed: false }); }
+      return {};
+    case 'end':
+      if (s.endedAt) fail('This season already ended.');
+      up({ votingOpen: false, revealed: true, endedAt: Date.now(), revealOrder: s.revealed && s.revealOrder.length ? s.revealOrder : shuffle((await store.listVotes(s.id)).map(v => v.id)) });
+      return { email: true };
+    case 'email': if (!s.endedAt) fail('End the vote first.'); return { email: true };
+    case 'reset-votes': (await store.deleteVotes(s.id)); up({ revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true }); return {};
+    case 'new-code': up({ code: makeCode() }); return {};
+    case 'rename': {
+      const name = String(body.name || '').trim().replace(/\s+/g, ' ');
+      if (name.length < 2 || name.length > 60) fail('Season names are 2–60 characters.');
+      up({ name }); return {};
+    }
+    case 'seat': await seat(store, s, body.userId, body.role); return {};
+    case 'clear-seat': {
+      if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.');
+      if (!(await store.getMember(s.id, body.userId))) fail('That member isn\'t in this season.', 404);
+      (await store.deleteVotes(s.id, body.userId)); (await store.deleteQA(s.id, body.userId)); (await store.deleteMember(s.id, body.userId));
+      const left = new Set((await store.listVotes(s.id)).map(v => v.id));
+      up({ revealOrder: s.revealOrder.filter(id => left.has(id)) });
+      return {};
+    }
+  }
+  fail('Unknown host action.', 404);
+}
+
+/* ---------- what a viewer sees ---------- */
+export async function stateFor(store, me, seasonId) {
+  // Votes are private: you see the ones you belong to or host (admins see every vote).
+  const listed = me ? (await store.listSeasons()).sort((a, b) => b.createdAt - a.createdAt) : [];
+  const all = [], joined = new Set();
+  for (const x of listed) {
+    const m = await store.getMember(x.id, me.id);
+    if (m) joined.add(x.id);
+    if (me.isAdmin || x.hostId === me.id || m) all.push(x);
+  }
+  const s = all.find(x => x.id === seasonId) || all.find(x => !x.endedAt) || all[0] || null;
+  const out = {
+    me: me ? { id: me.id, username: me.username, name: me.displayName, email: me.email, look: cleanLook(me.look), isAdmin: !!me.isAdmin, bestMs: me.bestMs || null } : null,
+    seasons: all.map(x => ({ id: x.id, name: x.name, status: seasonStatus(x), createdAt: x.createdAt, joined: joined.has(x.id), code: isHost(x, me) ? x.code : null })),
+    leaderboard: (await store.leaderboard(10)),
+    season: null
+  };
+  if (!s) return out;
+  const members = (await store.listMembers(s.id)), votes = (await store.listVotes(s.id));
+  const voted = new Set(votes.map(v => v.jurorId)), host = isHost(s, me), mine = me && members.find(m => m.userId === me.id);
+  const season = {
+    id: s.id, name: s.name, status: seasonStatus(s), seats: FINAL_SEATS,
+    votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt })),
+    jurors: members.filter(m => m.role === 'jury').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
+    isHost: host,
+    my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id) } : null,
+    results: null, code: null, members: null, emailedAt: null, emailNote: ''
+  };
+  const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
+  season.questions = (await store.listQuestions(s.id)).map(q => ({
+    id: q.id, jurorId: q.jurorId, jurorName: names.get(q.jurorId) || 'A juror', toId: q.toId, toName: q.toId ? names.get(q.toId) || null : null, text: q.text, at: q.at,
+    answers: answers.filter(a => a.questionId === q.id).map(a => ({ finalistId: a.finalistId, name: names.get(a.finalistId) || 'A finalist', text: a.text, at: a.at }))
+  }));
+  if (s.revealed) {
+    const byId = new Map(votes.map(v => [v.id, v]));
+    season.results = s.revealOrder.map(id => byId.get(id)).filter(Boolean).map(v => ({ finalistId: v.finalistId, finalistName: v.finalistName, drawing: v.drawing || null }));
+  }
+  if (host) {
+    Object.assign(season, { code: s.code, emailedAt: s.emailedAt, emailNote: s.emailNote || '' });
+    season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
+    const inSeason = new Set(members.map(m => m.userId));
+    season.others = (await store.listUsers()).filter(u => !inSeason.has(u.id)).map(u => ({ id: u.id, username: u.username, name: u.displayName }));
+  }
+  out.season = season;
+  return out;
+}
+
+/* ---------- in-memory store (the preview uses it; the server uses SQLite) ---------- */
+export class MemoryStore {
+  constructor(data) {
+    this.d = data && data.users ? data : { users: [], seasons: [], members: [], votes: [], runs: [], seq: 1 };
+    this.d.questions = this.d.questions || []; this.d.answers = this.d.answers || [];
+  }
+  nid(p) { return p + (this.d.seq++); }
+  getUserById(id) { return this.d.users.find(u => u.id === id) || null; }
+  getUserByName(n) { n = String(n || '').trim().toLowerCase(); return this.d.users.find(u => u.username.toLowerCase() === n) || null; }
+  getUserByEmail(e) { e = String(e || '').trim().toLowerCase(); return this.d.users.find(u => u.email === e) || null; }
+  anyAdmin() { return this.d.users.some(u => u.isAdmin); }
+  insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
+  updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  listSeasons() { return this.d.seasons.map(s => ({ ...s })); }
+  getSeason(id) { const s = this.d.seasons.find(x => x.id === id); return s ? { ...s } : null; }
+  insertSeason(s) { const x = { id: this.nid('s'), ...s }; this.d.seasons.push(x); return { ...x }; }
+  updateSeason(id, p) { Object.assign(this.d.seasons.find(x => x.id === id), p); }
+  listUsers() { return this.d.users.filter(u => u.hash !== undefined).slice().sort((a, b) => a.displayName.localeCompare(b.displayName)); }
+  _join(m) { const u = this.getUserById(m.userId) || {}; return { ...m, name: u.displayName, username: u.username, email: u.email, look: cleanLook(u.look) }; }
+  getMember(sid, uid) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); return m ? this._join(m) : null; }
+  listMembers(sid) { return this.d.members.filter(x => x.seasonId === sid).sort((a, b) => a.roleAt - b.roleAt).map(m => this._join(m)); }
+  upsertMember(m) {
+    const row = { seasonId: m.seasonId, userId: m.userId, role: m.role, roleAt: m.roleAt, pitch: m.pitch || '', pitchAt: m.pitchAt || null, color: m.color };
+    const i = this.d.members.findIndex(x => x.seasonId === m.seasonId && x.userId === m.userId);
+    if (i >= 0) this.d.members[i] = row; else this.d.members.push(row);
+  }
+  deleteMember(sid, uid) { this.d.members = this.d.members.filter(x => !(x.seasonId === sid && x.userId === uid)); }
+  listVotes(sid) { return this.d.votes.filter(v => v.seasonId === sid).sort((a, b) => a.at - b.at); }
+  insertVote(v) { this.d.votes.push({ id: this.nid('v'), ...v }); }
+  deleteVotes(sid, uid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || (uid != null && v.jurorId !== uid && v.finalistId !== uid)); }
+  listQuestions(sid) { return this.d.questions.filter(q => q.seasonId === sid).sort((a, b) => a.at - b.at).map(q => ({ ...q })); }
+  upsertQuestion(q) { const i = q.id ? this.d.questions.findIndex(x => x.id === q.id) : -1; if (i >= 0) this.d.questions[i] = { ...q }; else this.d.questions.push({ ...q, id: this.nid('q') }); }
+  listAnswers(sid) { return this.d.answers.filter(a => a.seasonId === sid).sort((a, b) => a.at - b.at).map(a => ({ ...a })); }
+  upsertAnswer(a) { const i = this.d.answers.findIndex(x => x.questionId === a.questionId && x.finalistId === a.finalistId); if (i >= 0) this.d.answers[i] = { ...a }; else this.d.answers.push({ ...a }); }
+  deleteQA(sid, uid) {
+    const gone = new Set(this.d.questions.filter(q => q.seasonId === sid && q.jurorId === uid).map(q => q.id));
+    this.d.questions = this.d.questions.filter(q => !gone.has(q.id));
+    this.d.answers = this.d.answers.filter(a => !gone.has(a.questionId) && !(a.seasonId === sid && a.finalistId === uid));
+  }
+  insertRun(uid, ms) { this.d.runs.push({ userId: uid, ms, at: Date.now() }); }
+  leaderboard(n) {
+    const best = new Map();
+    for (const r of this.d.runs) if (!best.has(r.userId) || r.ms < best.get(r.userId)) best.set(r.userId, r.ms);
+    return [...best].sort((a, b) => a[1] - b[1]).slice(0, n).map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms }));
+  }
+}

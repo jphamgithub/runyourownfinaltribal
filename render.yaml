@@ -1,0 +1,31 @@
+# Render Blueprint: in Render choose New > Blueprint and pick this repo.
+# Runs free: the data lives in a free Turso database, so nothing is lost when the free server sleeps.
+services:
+  - type: web
+    name: runyourownfinaltribal
+    runtime: node
+    plan: free               # free servers sleep after 15 idle minutes; the first visit after that takes about a minute
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL          # from Turso, starts with libsql://
+        sync: false
+      - key: DATABASE_AUTH_TOKEN   # from Turso
+        sync: false
+      - key: ADMIN_USERNAME        # the username you will sign up with
+        sync: false
+      - key: SITE_URL              # your onrender.com address, or your own domain later
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false

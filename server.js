@@ -1,0 +1,267 @@
+// Run Your Own Final Tribal — server
+// Serves the 3D site from /public, keeps everything in a SQLite database (a local file,
+// or a free hosted Turso database when DATABASE_URL is set), and emails results when a host ends a vote.
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { createClient } = require('@libsql/client');
+const nodemailer = require('nodemailer');
+
+(async () => {
+  const E = await import('./public/engine.mjs');
+
+  const PORT = process.env.PORT || 3000;
+  const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+  const ADMINS = (process.env.ADMIN_USERNAME || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const PROD = process.env.NODE_ENV === 'production';
+  const SITE_URL = process.env.SITE_URL || 'https://www.runyourownfinaltribal.com';
+  const SESSION_MS = 30 * 864e5;
+
+  /* ---------- database ---------- */
+  // DATABASE_URL = libsql://your-db.turso.io (with DATABASE_AUTH_TOKEN) for free hosting;
+  // without it, a local file is used — fine on your own computer or on a host with a persistent disk.
+  let url = process.env.DATABASE_URL;
+  if (!url) { fs.mkdirSync(DATA_DIR, { recursive: true }); url = 'file:' + path.join(DATA_DIR, 'survivor.db'); }
+  const db = createClient({ url, authToken: process.env.DATABASE_AUTH_TOKEN });
+  await db.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0,
+      best_ms INTEGER, look TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS seasons (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL, host_id TEXT,
+      voting_open INTEGER NOT NULL DEFAULT 1, revealed INTEGER NOT NULL DEFAULT 0, reveal_order TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL, ended_at INTEGER, emailed_at INTEGER, email_note TEXT NOT NULL DEFAULT '');
+    CREATE TABLE IF NOT EXISTS members (
+      season_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, role_at INTEGER NOT NULL,
+      pitch TEXT NOT NULL DEFAULT '', pitch_at INTEGER, color TEXT NOT NULL, PRIMARY KEY (season_id, user_id));
+    CREATE TABLE IF NOT EXISTS votes (
+      id TEXT PRIMARY KEY, season_id TEXT NOT NULL, juror_id TEXT NOT NULL,
+      finalist_id TEXT NOT NULL, finalist_name TEXT NOT NULL, drawing TEXT, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS votes_season ON votes(season_id);
+    CREATE TABLE IF NOT EXISTS questions (
+      id TEXT PRIMARY KEY, season_id TEXT NOT NULL, juror_id TEXT NOT NULL, to_id TEXT, text TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS answers (
+      question_id TEXT NOT NULL, season_id TEXT NOT NULL, finalist_id TEXT NOT NULL,
+      text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (question_id, finalist_id));
+    CREATE TABLE IF NOT EXISTS runs (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
+  `);
+  const all = async (sql, ...args) => (await db.execute({ sql, args })).rows;
+  const one = async (sql, ...args) => (await all(sql, ...args))[0] || null;
+  const run = (sql, ...args) => db.execute({ sql, args });
+
+  await run('DELETE FROM sessions WHERE exp < ?', Date.now());
+  if (ADMINS.length) for (const u of await all('SELECT id, username FROM users')) await run('UPDATE users SET is_admin = ? WHERE id = ?', ADMINS.includes(String(u.username).toLowerCase()) ? 1 : 0, u.id);
+
+  const newId = p => p + crypto.randomBytes(6).toString('hex');
+  const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at };
+  const season = r => r && { id: r.id, name: r.name, code: r.code, hostId: r.host_id, votingOpen: !!r.voting_open, revealed: !!r.revealed, revealOrder: JSON.parse(r.reveal_order), createdAt: r.created_at, endedAt: r.ended_at, emailedAt: r.emailed_at, emailNote: r.email_note };
+  const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
+  const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at });
+  const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look FROM members m JOIN users u ON u.id = m.user_id';
+  const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note' };
+  const USER_COLS = { bestMs: 'best_ms', look: 'look' };
+  const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
+  const patch = async (table, cols, id, p) => {
+    const keys = Object.keys(p).filter(k => cols[k]);
+    if (keys.length) await run(`UPDATE ${table} SET ${keys.map(k => cols[k] + ' = ?').join(', ')} WHERE id = ?`, ...keys.map(k => toCol(p[k])), id);
+  };
+
+  // The store the shared rules in engine.mjs talk to.
+  const store = {
+    getUserById: async id => user(await one('SELECT * FROM users WHERE id = ?', id)),
+    getUserByName: async n => user(await one('SELECT * FROM users WHERE username = ?', String(n || '').trim())),
+    getUserByEmail: async e => user(await one('SELECT * FROM users WHERE email = ?', String(e || '').trim().toLowerCase())),
+    anyAdmin: async () => !!(await one('SELECT 1 FROM users WHERE is_admin = 1')),
+    listUsers: async () => (await all('SELECT * FROM users ORDER BY display_name COLLATE NOCASE')).map(user),
+    insertUser: async u => {
+      const id = newId('u');
+      await run('INSERT INTO users (id, username, display_name, email, hash, is_admin, best_ms, look, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        id, u.username, u.displayName, u.email, u.hash, +u.isAdmin, u.bestMs || null, JSON.stringify(u.look || null), u.createdAt);
+      return store.getUserById(id);
+    },
+    updateUser: (id, p) => patch('users', USER_COLS, id, p),
+    listSeasons: async () => (await all('SELECT * FROM seasons')).map(season),
+    getSeason: async id => season(await one('SELECT * FROM seasons WHERE id = ?', id)),
+    insertSeason: async s => {
+      const id = newId('s');
+      await run('INSERT INTO seasons (id, name, code, host_id, voting_open, revealed, reveal_order, created_at) VALUES (?,?,?,?,?,?,?,?)',
+        id, s.name, s.code, s.hostId, +s.votingOpen, +s.revealed, '[]', s.createdAt);
+      return store.getSeason(id);
+    },
+    updateSeason: (id, p) => patch('seasons', SEASON_COLS, id, p),
+    getMember: async (sid, uid) => member(await one(MEMBER_SQL + ' WHERE m.season_id = ? AND m.user_id = ?', sid, uid)),
+    listMembers: async sid => (await all(MEMBER_SQL + ' WHERE m.season_id = ? ORDER BY m.role_at', sid)).map(member),
+    upsertMember: m => run(`INSERT INTO members (season_id, user_id, role, role_at, pitch, pitch_at, color) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(season_id, user_id) DO UPDATE SET role = excluded.role, role_at = excluded.role_at, pitch = excluded.pitch, pitch_at = excluded.pitch_at, color = excluded.color`,
+      m.seasonId, m.userId, m.role, m.roleAt, m.pitch || '', m.pitchAt || null, m.color),
+    deleteMember: (sid, uid) => run('DELETE FROM members WHERE season_id = ? AND user_id = ?', sid, uid),
+    listVotes: async sid => (await all('SELECT * FROM votes WHERE season_id = ? ORDER BY at', sid)).map(vote),
+    insertVote: v => run('INSERT INTO votes (id, season_id, juror_id, finalist_id, finalist_name, drawing, at) VALUES (?,?,?,?,?,?,?)',
+      newId('v'), v.seasonId, v.jurorId, v.finalistId, v.finalistName, v.drawing, v.at),
+    deleteVotes: (sid, uid) => uid == null ? run('DELETE FROM votes WHERE season_id = ?', sid)
+      : run('DELETE FROM votes WHERE season_id = ? AND (juror_id = ? OR finalist_id = ?)', sid, uid, uid),
+    listQuestions: async sid => (await all('SELECT * FROM questions WHERE season_id = ? ORDER BY at', sid))
+      .map(r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, toId: r.to_id, text: r.text, at: r.at })),
+    upsertQuestion: x => x.id
+      ? run('UPDATE questions SET to_id = ?, text = ?, at = ? WHERE id = ?', x.toId, x.text, x.at, x.id)
+      : run('INSERT INTO questions (id, season_id, juror_id, to_id, text, at) VALUES (?,?,?,?,?,?)', newId('q'), x.seasonId, x.jurorId, x.toId, x.text, x.at),
+    listAnswers: async sid => (await all('SELECT * FROM answers WHERE season_id = ? ORDER BY at', sid))
+      .map(r => ({ questionId: r.question_id, seasonId: r.season_id, finalistId: r.finalist_id, text: r.text, at: r.at })),
+    upsertAnswer: a => run(`INSERT INTO answers (question_id, season_id, finalist_id, text, at) VALUES (?,?,?,?,?)
+      ON CONFLICT(question_id, finalist_id) DO UPDATE SET text = excluded.text, at = excluded.at`, a.questionId, a.seasonId, a.finalistId, a.text, a.at),
+    deleteQA: async (sid, uid) => {
+      const gone = await all('SELECT id FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
+      for (const g of gone) await run('DELETE FROM answers WHERE question_id = ?', g.id);
+      await run('DELETE FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
+      await run('DELETE FROM answers WHERE season_id = ? AND finalist_id = ?', sid, uid);
+    },
+    insertRun: (uid, ms) => run('INSERT INTO runs (user_id, ms, at) VALUES (?,?,?)', uid, ms, Date.now()),
+    leaderboard: async n => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id GROUP BY r.user_id ORDER BY ms LIMIT ?', n))
+      .map(r => ({ name: r.name, ms: r.ms }))
+  };
+
+  /* ---------- email ---------- */
+  let mailer = null;
+  if (process.env.SMTP_URL) mailer = nodemailer.createTransport(process.env.SMTP_URL);
+  else if (process.env.SMTP_HOST) mailer = nodemailer.createTransport({
+    host: process.env.SMTP_HOST, port: +(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true',
+    auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined
+  });
+  const FROM = process.env.MAIL_FROM || process.env.SMTP_USER || 'tribal-council@runyourownfinaltribal.com';
+
+  async function emailResults(seasonId) {
+    const s = await store.getSeason(seasonId);
+    const batch = await E.resultsEmail(store, s, SITE_URL);
+    let note;
+    if (!mailer) note = 'Email isn\'t set up on the server yet (add the SMTP settings from the README), so nobody was emailed.';
+    else {
+      let ok = 0;
+      for (const r of batch.recipients) {
+        try { await mailer.sendMail({ from: FROM, to: r.email, subject: batch.subject, text: `Hi ${r.name},\n\n${batch.text}` }); ok++; }
+        catch (e) { console.error('Email to', r.email, 'failed:', e.message); }
+      }
+      note = `Results emailed to ${ok} of ${batch.recipients.length} ${batch.recipients.length === 1 ? 'person' : 'people'}.`;
+    }
+    await store.updateSeason(s.id, { emailedAt: mailer ? Date.now() : null, emailNote: note });
+  }
+
+  /* ---------- app ---------- */
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  });
+
+  const readCookie = (req, name) => {
+    for (const part of (req.headers.cookie || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    }
+    return null;
+  };
+  const currentUser = async req => {
+    const t = readCookie(req, 'sid'); if (!t) return null;
+    const s = await one('SELECT * FROM sessions WHERE token = ?', t);
+    if (!s || s.exp < Date.now()) return null;
+    return store.getUserById(s.user_id);
+  };
+  const startSession = async (res, u) => {
+    const t = crypto.randomBytes(32).toString('hex');
+    await run('INSERT INTO sessions (token, user_id, exp) VALUES (?,?,?)', t, u.id, Date.now() + SESSION_MS);
+    res.cookie('sid', t, { httpOnly: true, sameSite: 'lax', secure: PROD, maxAge: SESSION_MS, path: '/' });
+  };
+
+  // Every API call answers with the fresh state for the caller.
+  const handle = fn => async (req, res) => {
+    if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+    try {
+      const me = await currentUser(req);
+      const who = await fn(req, res, me, req.body || {});
+      const fresh = who === undefined ? (me && await store.getUserById(me.id)) : who;
+      res.json(await E.stateFor(store, fresh, req.params.id || req.query.season || (req.body && req.body.season)));
+    } catch (e) {
+      if (e instanceof E.GameError) return res.status(e.status).json({ error: e.message });
+      console.error(e);
+      res.status(500).json({ error: 'Server error — try again.' });
+    }
+  };
+
+  const attempts = new Map();
+  const limited = (req, max, msg) => {
+    const a = attempts.get(req.ip) || { n: 0, t: Date.now() };
+    if (Date.now() - a.t > 15 * 60e3) { a.n = 0; a.t = Date.now(); }
+    attempts.set(req.ip, a);
+    if (a.n >= max) throw new E.GameError(msg, 429);
+    return a;
+  };
+
+  app.get('/api/state', handle(() => undefined));
+
+  // Checked before the challenge, so nobody wins the fire-making and then finds their username taken.
+  app.post('/api/check-signup', handle(async (req, res, me, b) => { await E.validateSignup(b, store); }));
+
+  app.post('/api/register', handle(async (req, res, me, b) => {
+    limited(req, 20, 'Too many sign-ups from here — wait a few minutes.').n++;
+    const v = await E.validateSignup(b, store);
+    const hash = await bcrypt.hash(v.password, 10);
+    const u = await E.register(store, v, hash, b.challengeMs, { admin: ADMINS.length ? ADMINS.includes(v.username.toLowerCase()) : undefined });
+    await startSession(res, u);
+    return u;
+  }));
+
+  app.post('/api/login', handle(async (req, res, me, b) => {
+    const a = limited(req, 10, 'Too many tries — wait 15 minutes and try again.');
+    const u = (await store.getUserByName(b.username)) || (await store.getUserByEmail(b.username));
+    const ok = u && await bcrypt.compare(String(b.password || ''), u.hash);
+    if (!ok) { a.n++; throw new E.GameError('Wrong username or password.', 401); }
+    attempts.delete(req.ip);
+    await startSession(res, u);
+    return u;
+  }));
+
+  app.post('/api/logout', handle(async (req, res) => {
+    const t = readCookie(req, 'sid');
+    if (t) await run('DELETE FROM sessions WHERE token = ?', t);
+    res.clearCookie('sid', { path: '/' });
+    return null;
+  }));
+
+  app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
+  app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
+  app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name)).id; }));
+  app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code); }));
+  app.post('/api/seasons/:id/join', handle(async (req, res, me, b) => { await E.joinSeason(store, me, req.params.id, b.code); }));
+  app.post('/api/seasons/:id/pitch', handle(async (req, res, me, b) => { await E.savePitch(store, me, req.params.id, b.text); }));
+  app.post('/api/seasons/:id/question', handle(async (req, res, me, b) => { await E.askQuestion(store, me, req.params.id, b.text, b.toId); }));
+  app.post('/api/seasons/:id/answer', handle(async (req, res, me, b) => { await E.answerQuestion(store, me, req.params.id, b.questionId, b.text); }));
+  app.post('/api/seasons/:id/vote', handle(async (req, res, me, b) => { await E.castVote(store, me, req.params.id, b.finalistId, b.drawing); }));
+  app.post('/api/seasons/:id/host/:action', handle(async (req, res, me, b) => {
+    const r = await E.hostAction(store, me, req.params.id, req.params.action, b);
+    if (r.email) await emailResults(req.params.id);
+  }));
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+  app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'That request was garbled — try again.' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'That upload is too large.' });
+    next(err);
+  });
+
+  app.get('/healthz', (req, res) => res.send('ok'));
+
+  const pub = path.join(__dirname, 'public');
+  app.use(express.static(pub, {
+    setHeaders: (res, p) => { if (p.endsWith('.mjs')) res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); }
+  }));
+  app.get('*', (req, res) => res.sendFile(path.join(pub, 'index.html')));
+
+  app.listen(PORT, () => console.log(`Run Your Own Final Tribal is live on http://localhost:${PORT}${mailer ? '' : '  (email not configured)'}`));
+})();

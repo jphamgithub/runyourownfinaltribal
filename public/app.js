@@ -1,0 +1,1436 @@
+import * as THREE from 'three';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pref = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* no storage */ } } };
+
+/* =========================================================
+   API — the real server when it answers, else a browser-only preview
+   ========================================================= */
+async function makeApi() {
+  try {
+    const r = await fetch('api/state', { credentials: 'same-origin' });
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) return realApi();
+  } catch (e) { /* no server: preview mode */ }
+  return demoApi();
+}
+
+function realApi() {
+  const call = async (method, url, body) => {
+    const r = await fetch('api/' + url, {
+      method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let j = {}; try { j = await r.json(); } catch (e) { /* empty */ }
+    if (!r.ok) throw new Error(j.error || 'Something went wrong — try again.');
+    return j;
+  };
+  const api = { demo: false, seasonId: null };
+  const qs = () => api.seasonId ? '?season=' + encodeURIComponent(api.seasonId) : '';
+  const sp = p => `seasons/${encodeURIComponent(api.seasonId)}/${p}`;
+  return Object.assign(api, {
+    state: () => call('GET', 'state' + qs()),
+    checkSignup: b => call('POST', 'check-signup' + qs(), b),
+    register: b => call('POST', 'register' + qs(), b),
+    login: b => call('POST', 'login' + qs(), b),
+    logout: () => call('POST', 'logout' + qs(), {}),
+    setLook: look => call('POST', 'look' + qs(), { look }),
+    challenge: ms => call('POST', 'challenge' + qs(), { ms }),
+    createSeason: name => call('POST', 'seasons', { name }),
+    join: code => call('POST', sp('join'), { code }),
+    joinCode: code => call('POST', 'join', { code }),
+    savePitch: text => call('POST', sp('pitch'), { text }),
+    ask: (text, toId) => call('POST', sp('question'), { text, toId }),
+    answer: (questionId, text) => call('POST', sp('answer'), { questionId, text }),
+    vote: (finalistId, drawing) => call('POST', sp('vote'), { finalistId, drawing }),
+    host: (action, body = {}) => call('POST', sp('host/' + action), body)
+  });
+}
+
+function demoApi() {
+  const KEY = 'ocs-tribal-preview-v2';
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* storage blocked */ }
+  let store = new MemoryStore(data && data.users ? data : seedDemo());
+  let session = store.d.session || null;
+  const save = () => { store.d.session = session; pref.set(KEY, JSON.stringify(store.d)); };
+  const hash = async p => {
+    try {
+      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ocs-preview:' + p));
+      return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+    } catch (e) { return 'p:' + p; }
+  };
+  const me = () => session ? store.getUserById(session) : null;
+  const api = { demo: true, seasonId: null, lastEmail: null };
+  const st = () => stateFor(store, me(), api.seasonId);  // async: callers await it
+  const run = fn => async (...a) => {
+    try { await fn(...a); } catch (e) { throw new Error(e.message); }
+    save(); return st();
+  };
+  return Object.assign(api, {
+    state: async () => st(),
+    checkSignup: run(async b => { await validateSignup(b, store); }),
+    register: run(async b => { const v = await validateSignup(b, store); session = (await register(store, v, await hash(v.password), b.challengeMs)).id; }),
+    login: run(async b => {
+      const u = store.getUserByName(b.username) || store.getUserByEmail(b.username);
+      if (!u || !u.hash || u.hash !== await hash(String(b.password || ''))) throw new GameError('Wrong username or password.');
+      session = u.id;
+    }),
+    logout: run(async () => { session = null; }),
+    setLook: run(async l => await updateLook(store, me(), l)),
+    challenge: run(async ms => await recordRun(store, me(), ms)),
+    createSeason: run(async name => { api.seasonId = (await createSeason(store, me(), name)).id; }),
+    join: run(async code => await joinSeason(store, me(), api.seasonId, code)),
+    joinCode: run(async code => { api.seasonId = await joinByCode(store, me(), code); }),
+    savePitch: run(async t => await savePitch(store, me(), api.seasonId, t)),
+    ask: run(async (t, to) => await askQuestion(store, me(), api.seasonId, t, to)),
+    answer: run(async (q, t) => await answerQuestion(store, me(), api.seasonId, q, t)),
+    vote: run(async (f, d) => await castVote(store, me(), api.seasonId, f, d)),
+    host: run(async (a, b = {}) => {
+      const r = await hostAction(store, me(), api.seasonId, a, b);
+      if (r.email) {
+        const batch = await resultsEmail(store, store.getSeason(api.seasonId), 'https://www.runyourownfinaltribal.com');
+        api.lastEmail = batch;
+        const n = batch.recipients.length;
+        store.updateSeason(api.seasonId, { emailNote: `Preview: no real emails are sent here. On your live site this goes to ${n} ${n === 1 ? 'person' : 'people'}.` });
+      }
+    }),
+    reset() { store = new MemoryStore(seedDemo()); session = null; save(); }
+  });
+}
+
+function seedDemo() {
+  const st = new MemoryStore();
+  const s = st.insertSeason({ name: "O'Connor Sponsored Survivor 2026", code: 'TIKI26', hostId: null, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '' });
+  let n = 0;
+  const add = (name, look, role, ms, pitch) => {
+    const u = st.insertUser({ username: 'sample-' + name.toLowerCase(), displayName: name, email: '', look, hash: null, isAdmin: false, bestMs: ms, createdAt: Date.now() });
+    if (ms) st.insertRun(u.id, ms);
+    st.upsertMember({ seasonId: s.id, userId: u.id, role, roleAt: ++n, pitch: pitch || '', pitchAt: pitch ? Date.now() - n * 3600e3 : null, color: COLORS[n - 1] });
+    return u;
+  };
+  const maya = add('Maya', { build: 'f', skin: 2, hair: 1, hairColor: 0 }, 'finalist', 14820, "I played the whole season out in the open. I told every one of you where I stood, even when it cost me — remember week 3, when I warned the blue tribe the vote was coming and nearly went home for it.\n\nI won two immunities when my back was against the wall, and I never once voted someone out without telling them why at the well first.\n\nIf you want to reward a game you can respect, write my name.");
+  const dre = add('Dre', { build: 'm', skin: 4, hair: 4, hairColor: 0 }, 'finalist', 12310, "Strategy wins this game, and I ran the strategy.\n\nThe Pine Cove blindside? Mine. The split vote at the merge that sent home the biggest threat? Mine. I kept four of you in the dark and three of you in the loop — and every one of those plans worked.\n\nI'm not asking you to like it. I'm asking you to respect it.");
+  add('Kat', { build: 'f', skin: 0, hair: 2, hairColor: 4 }, 'finalist', 17950, "Nobody saw me coming, and that was the plan.\n\nI was in the majority for every single vote. I found the idol nobody knew existed and never had to play it. I'm the person each of you told your secrets to — and I kept every one.\n\nUnder the radar is still a strategy. Vote for the player who never had a bad tribal.");
+  const jur = [['Lena', 'f', 1, 3, 2], ['Rico', 'm', 3, 0, 1], ['Jules', 'f', 5, 3, 0], ['Sam', 'm', 1, 0, 3], ['Priya', 'f', 3, 1, 0]]
+    .map(([nm, build, skin, hair, hairColor], i) => add(nm, { build, skin, hair, hairColor }, 'jury', [21400, 16020, 0, 25110, 19880][i]));
+  [[jur[0], maya], [jur[1], dre], [jur[2], maya]].forEach(([j, f]) =>
+    st.insertVote({ seasonId: s.id, jurorId: j.id, finalistId: f.id, finalistName: f.displayName, drawing: null, at: Date.now() }));
+  st.upsertQuestion({ seasonId: s.id, jurorId: jur[1].id, toId: null, text: 'Which move this season are you proudest of — and which one would you take back?', at: Date.now() - 7200e3 });
+  st.upsertQuestion({ seasonId: s.id, jurorId: jur[3].id, toId: dre.id, text: 'Dre, you promised me final three at the well. Was that ever true?', at: Date.now() - 5400e3 });
+  const [q1, q2] = st.listQuestions(s.id);
+  st.upsertAnswer({ questionId: q1.id, seasonId: s.id, finalistId: maya.id, text: 'Proudest: warning the blue tribe in week 3. Take back: not trusting Lena sooner.', at: Date.now() - 3600e3 });
+  st.upsertAnswer({ questionId: q2.id, seasonId: s.id, finalistId: dre.id, text: 'It was true the day I said it. Two days later the game changed, and I changed with it.', at: Date.now() - 1800e3 });
+  return st.d;
+}
+
+/* =========================================================
+   3D SCENE
+   ========================================================= */
+const canvas = $('#scene');
+// Phones and tablets get a lighter scene: lower resolution and no live shadows.
+const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE || devicePixelRatio < 2, powerPreference: MOBILE ? 'default' : 'high-performance' }); }
+catch (e) { throw new Error('3D graphics (WebGL) aren\'t available in this browser.'); }
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
+renderer.shadowMap.enabled = !MOBILE;
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__ryoftFail && window.__ryoftFail('The 3D scene was interrupted — reload the page.'); });
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0d1526, 0.0085);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+const clock = new THREE.Clock();
+const flames = [];
+const pickables = [];
+
+const FIRE = V(0, 0, -2);
+const SEATS = [4.2, 1.4, -1.4, -4.2].map(x => V(x, 0.35, 5));   // standing surface of the hot-seat deck
+const BOOTH = V(-11, 0, -1.5);
+const ORBIT_TARGET = V(0, 1, -2);
+
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
+  t.anisotropy = 4;
+  return t;
+}
+const speckle = (base, spots, n) => (g, w, h) => {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < n; i++) {
+    g.globalAlpha = Math.random() * 0.45; g.fillStyle = spots[i % spots.length];
+    const r = Math.random() * 2.4 + 0.4; g.fillRect(Math.random() * w, Math.random() * h, r, r);
+  }
+  g.globalAlpha = 1;
+};
+const glowTex = canvasTex(128, 128, (g, w) => {
+  const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  r.addColorStop(0, 'rgba(255,220,150,1)'); r.addColorStop(0.25, 'rgba(255,140,40,.55)'); r.addColorStop(1, 'rgba(255,80,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, w, w);
+});
+
+const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
+function mesh(geo, mat, x = 0, y = 0, z = 0, cast = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+  m.castShadow = cast; m.receiveShadow = true; return m;
+}
+
+// ---- sky, stars, moon ----
+const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color(0x020409) }, hor: { value: new THREE.Color(0x1d2b4d) }, low: { value: new THREE.Color(0x0b1424) } },
+  vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 low; varying vec3 p; void main(){ float h = p.y; vec3 c = h > 0.0 ? mix(hor, top, smoothstep(0.0, 0.55, h)) : mix(hor, low, smoothstep(0.0, 0.1, -h)); gl_FragColor = vec4(c, 1.0); }'
+}));
+scene.add(sky);
+{
+  const n = 1800, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const th = Math.random() * Math.PI * 2, y = Math.random() * 0.95 + 0.05, r = Math.sqrt(1 - y * y);
+    pos.set([Math.cos(th) * r * 600, y * 600, Math.sin(th) * r * 600], i * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 })));
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(14, 32, 16), new THREE.MeshBasicMaterial({ color: 0xf6f0d8, fog: false }));
+  moon.position.set(-210, 170, -330); scene.add(moon);
+  const mg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x9fb4ff, transparent: true, opacity: 0.5, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+  mg.scale.set(140, 140, 1); mg.position.copy(moon.position); scene.add(mg);
+}
+
+// ---- lights ----
+scene.add(new THREE.HemisphereLight(0x4a5f9a, 0x24180c, 0.55));
+const moonLight = new THREE.DirectionalLight(0xa8bcff, 0.55);
+moonLight.position.set(-60, 90, -80); scene.add(moonLight);
+const fireLight = new THREE.PointLight(0xff8a3d, 90, 40, 1.6);
+fireLight.position.set(FIRE.x, 1.6, FIRE.z);
+fireLight.castShadow = !MOBILE; fireLight.shadow.mapSize.set(1024, 1024); fireLight.shadow.bias = -0.003; fireLight.shadow.camera.near = 0.3;
+scene.add(fireLight);
+function warmLight(x, y, z, i, d = 16) { const l = new THREE.PointLight(0xff9a4a, i, d, 1.7); l.position.set(x, y, z); scene.add(l); return l; }
+const hotLight = warmLight(0, 3.4, 7.2, 28, 14);
+const boothLight = warmLight(BOOTH.x + 1.2, 2.8, BOOTH.z + 1.8, 18, 10);
+const juryLight = warmLight(0, 3.6, -12.5, 22, 14);
+warmLight(14.6, 3.8, 0, 22, 14);
+
+// ---- ocean, island, council floor ----
+const ocean = mesh(new THREE.PlaneGeometry(2400, 2400), std(0x0a2036, { roughness: 0.22, metalness: 0.55 }), 0, -0.45, 0, false);
+ocean.rotation.x = -Math.PI / 2; scene.add(ocean);
+const sandTex = canvasTex(256, 256, speckle('#8a7550', ['#6b5838', '#a58f66', '#574529'], 5000), 22);
+const island = mesh(new THREE.CylinderGeometry(58, 66, 1.2, 72), std(0xffffff, { map: sandTex }), 0, -0.6, 0, false);
+scene.add(island);
+const foam = new THREE.Mesh(new THREE.RingGeometry(65.5, 69, 72), new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.18, depthWrite: false }));
+foam.rotation.x = -Math.PI / 2; foam.position.y = -0.4; scene.add(foam);
+const dirtTex = canvasTex(256, 256, speckle('#4a3522', ['#2e2014', '#614731', '#3a2a1a'], 6000), 10);
+const floor = mesh(new THREE.CircleGeometry(16, 72), std(0xffffff, { map: dirtTex }), 0, 0.01, 0, false);
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+// ---- flames ----
+function makeFlame(scale = 1, parent = scene, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  const cone = (col, r, h, op) => {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.y = h / 2; g.add(m); return m;
+  };
+  const parts = [cone(0xff4a10, 0.34, 1.15, 0.7), cone(0xff9a2a, 0.24, 0.9, 0.8), cone(0xfff1a8, 0.12, 0.55, 0.95)];
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a30, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.set(3.2, 3.2, 1); glow.position.y = 0.5; g.add(glow);
+  g.scale.setScalar(scale); parent.add(g);
+  const f = { g, parts, glow, phase: Math.random() * 10 };
+  flames.push(f); return f;
+}
+
+// ---- fire pit with embers ----
+{
+  const stoneGeo = new THREE.DodecahedronGeometry(0.34, 0);
+  const stones = new THREE.InstancedMesh(stoneGeo, std(0x6f6a64), 16);
+  const d = new THREE.Object3D();
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    d.position.set(FIRE.x + Math.cos(a) * 1.45, 0.18, FIRE.z + Math.sin(a) * 1.45);
+    d.rotation.set(Math.random() * 3, Math.random() * 3, 0); d.scale.setScalar(0.8 + Math.random() * 0.4);
+    d.updateMatrix(); stones.setMatrixAt(i, d.matrix);
+  }
+  stones.castShadow = true; stones.receiveShadow = true; scene.add(stones);
+  const logMat = std(0x3b2414, { emissive: 0x5a1e06, emissiveIntensity: 0.6 });
+  for (let i = 0; i < 5; i++) {
+    const log = mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.9, 8), logMat, FIRE.x, 0.5, FIRE.z, false);
+    log.rotation.set(0.55, i / 5 * Math.PI * 2, 0, 'YXZ'); scene.add(log);
+  }
+  makeFlame(1.7, scene, FIRE.x, 0.1, FIRE.z);
+  makeFlame(1.1, scene, FIRE.x + 0.35, 0.1, FIRE.z + 0.2);
+  makeFlame(1.2, scene, FIRE.x - 0.3, 0.1, FIRE.z - 0.2);
+}
+const EMBERS = 140;
+const emberGeo = new THREE.BufferGeometry();
+const emberPos = new Float32Array(EMBERS * 3), emberVel = new Float32Array(EMBERS);
+for (let i = 0; i < EMBERS; i++) { emberPos.set([FIRE.x + (Math.random() - 0.5), Math.random() * 7, FIRE.z + (Math.random() - 0.5)], i * 3); emberVel[i] = 0.6 + Math.random() * 1.4; }
+emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+scene.add(new THREE.Points(emberGeo, new THREE.PointsMaterial({ color: 0xffa040, size: 0.09, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+// ---- torches ----
+const bambooMat = std(0x9c7a45);
+function torch(x, z, h = 2.8, scale = 0.55) {
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, h, 8), bambooMat, 0, h / 2, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.12, 0.3, 10), std(0x2b1a0e), 0, h + 0.1, 0));
+  scene.add(g);
+  return makeFlame(scale, g, 0, h + 0.2, 0);
+}
+
+// ---- bamboo fence ring with entrance to the east ----
+{
+  const poles = [];
+  for (let a = 0; a < Math.PI * 2; a += 0.016) {
+    const ang = Math.atan2(Math.sin(a), Math.cos(a));
+    if (Math.abs(ang) < 0.2) continue;
+    poles.push(a);
+  }
+  const inst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.1, 1, 6), std(0x8f6e3e), poles.length);
+  const d = new THREE.Object3D();
+  poles.forEach((a, i) => {
+    const r = 15.6 + Math.random() * 0.25, h = 2.4 + Math.random() * 1.3;
+    d.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); d.scale.set(1, h, 1);
+    d.rotation.set((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.06);
+    d.updateMatrix(); inst.setMatrixAt(i, d.matrix);
+  });
+  inst.receiveShadow = true; scene.add(inst);
+  // perimeter torches
+  for (const a of [0.55, 1.2, 1.95, 2.55, 3.75, 4.35, 5.05, 5.75]) torch(Math.cos(a) * 14.4, Math.sin(a) * 14.4, 3.1, 0.6);
+}
+
+// ---- entrance tiki totems ----
+function totem(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = Math.PI / 2;
+  const wood = std(0x5a3b22), dark = new THREE.MeshBasicMaterial({ color: 0x120a05 }), glowEye = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+  for (let i = 0; i < 3; i++) {
+    const y = 0.75 + i * 1.35;
+    g.add(mesh(new THREE.BoxGeometry(1.05, 1.25, 1.05), wood, 0, y, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.22, 0.12, 0.05), i === 2 ? glowEye : dark, -0.24, y + 0.22, 0.53, false));
+    g.add(mesh(new THREE.BoxGeometry(0.22, 0.12, 0.05), i === 2 ? glowEye : dark, 0.24, y + 0.22, 0.53, false));
+    g.add(mesh(new THREE.BoxGeometry(0.6, 0.16, 0.05), dark, 0, y - 0.3, 0.53, false));
+    g.add(mesh(new THREE.BoxGeometry(0.18, 0.4, 0.2), wood, 0, y, 0.6));
+  }
+  scene.add(g);
+  makeFlame(0.8, g, 0, 4.35, 0);
+}
+totem(15.2, 2.6); totem(15.2, -2.6);
+
+// ---- woven backdrop behind the hot seats ----
+const wovenTex = canvasTex(256, 256, (g, w) => {
+  g.fillStyle = '#5b3d22'; g.fillRect(0, 0, w, w);
+  for (let y = 0; y < w; y += 32) for (let x = 0; x < w; x += 32) {
+    const flip = ((x + y) / 32) % 2;
+    g.fillStyle = flip ? '#8a6438' : '#6e4c2a'; g.fillRect(x + 2, y + 2, 28, 28);
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2;
+    for (let k = 6; k < 30; k += 7) { g.beginPath(); flip ? (g.moveTo(x + k, y + 3), g.lineTo(x + k, y + 29)) : (g.moveTo(x + 3, y + k), g.lineTo(x + 29, y + k)); g.stroke(); }
+  }
+}, 1);
+wovenTex.repeat.set(6, 2);
+scene.add(mesh(new THREE.BoxGeometry(15, 4.4, 0.3), std(0xffffff, { map: wovenTex }), 0, 2.2, 8.4));
+for (const x of [-7.6, 7.6]) scene.add(mesh(new THREE.CylinderGeometry(0.22, 0.25, 5.4, 8), bambooMat, x, 2.7, 8.4));
+{ const beam = mesh(new THREE.CylinderGeometry(0.18, 0.18, 15.6, 8), bambooMat, 0, 4.6, 8.3); beam.rotation.z = Math.PI / 2; scene.add(beam); }
+
+// ---- hot-seat deck, stools and each finalist's torch ----
+const logStoolMat = std(0x5b3a20);
+const deck = mesh(new THREE.BoxGeometry(13, 0.35, 2.8), std(0x6b4a2b), 0, 0.175, 5.3);
+scene.add(deck);
+const hotTorches = SEATS.map(p => {
+  scene.add(mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.5, 12), logStoolMat, p.x, p.y + 0.25, p.z));
+  return torch(p.x, 7.3, 2.6, 0.62);
+});
+
+// ---- jury bench (two arcs) ----
+const juryGroup = new THREE.Group(); scene.add(juryGroup);
+function jurySeats(n) {
+  const seats = [];
+  const rows = [{ r: 8, cap: 10, lift: 0.3 }, { r: 10.2, cap: 12, lift: 0.75 }];
+  let left = Math.max(n, 8);
+  for (const row of rows) {
+    const k = Math.min(left, row.cap); if (k <= 0) break;
+    for (let i = 0; i < k; i++) {
+      const a = k === 1 ? 0 : -0.78 + (1.56 * i) / (k - 1);
+      seats.push({ pos: V(Math.sin(a) * row.r, row.lift, FIRE.z - Math.cos(a) * row.r), lift: row.lift });
+    }
+    left -= k;
+  }
+  return seats;
+}
+let juryLayout = [];
+function buildJuryBench(n) {
+  const seats = jurySeats(n);
+  if (seats.length === juryLayout.length) return;
+  juryLayout = seats;
+  juryGroup.clear();
+  const plinthMat = std(0x4e3420);
+  for (const s of seats) {
+    const p = mesh(new THREE.BoxGeometry(1.3, s.lift, 1.3), plinthMat, s.pos.x, s.lift / 2, s.pos.z);
+    p.lookAt(0, s.lift / 2, 5); juryGroup.add(p);
+    juryGroup.add(mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.5, 12), logStoolMat, s.pos.x, s.lift + 0.25, s.pos.z));
+  }
+}
+
+// ---- voting booth ----
+{
+  const g = new THREE.Group(); g.position.copy(BOOTH); scene.add(g);
+  for (const [x, z] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 3, 8), bambooMat, x, 1.5, z));
+  const roof = mesh(new THREE.ConeGeometry(2.7, 1.8, 4, 1), std(0x9c7b45, { map: canvasTex(128, 128, speckle('#8a6a3a', ['#6b5028', '#b8935a'], 3000), 3) }), 0, 3.85, 0);
+  roof.rotation.y = Math.PI / 4; g.add(roof);
+  g.add(mesh(new THREE.BoxGeometry(1.8, 0.1, 0.9), std(0x5b3a20), 0, 1.05, 0));
+  for (const [x, z] of [[-0.8, -0.38], [0.8, -0.38], [-0.8, 0.38], [0.8, 0.38]]) g.add(mesh(new THREE.BoxGeometry(0.08, 1, 0.08), std(0x3b2414), x, 0.5, z));
+  const pts = [[0, 0], [0.22, 0.02], [0.3, 0.18], [0.27, 0.4], [0.16, 0.52], [0.18, 0.6], [0, 0.6]].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(pts, 20), std(0x7a4a2a, { roughness: 0.6 }), 0.45, 1.1, 0));
+  const parch = mesh(new THREE.PlaneGeometry(0.5, 0.32), std(0xe3cc95), -0.35, 1.11, 0.05, false);
+  parch.rotation.x = -Math.PI / 2; parch.rotation.z = 0.2; g.add(parch);
+  makeFlame(0.5, g, 1.6, 2.9, 1.6);
+  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.8, 8), bambooMat, 1.6, 1.4, 1.6));
+}
+
+// ---- palms and bushes (instanced) ----
+{
+  const trunkGeo = new THREE.CylinderGeometry(0.17, 0.22, 1, 7);
+  const frondGeo = new THREE.PlaneGeometry(0.75, 3.4, 1, 8);
+  const p = frondGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const w = p.getX(i), u = (p.getY(i) + 1.7) / 3.4;
+    p.setXYZ(i, u * 3.2, 0.7 * Math.sin(u * Math.PI * 0.55) - u * u * 1.9, w * (1 - u * 0.75));
+  }
+  frondGeo.computeVertexNormals();
+  const palms = [];
+  for (let i = 0; i < 46; i++) {
+    const a = Math.random() * Math.PI * 2, r = 19 + Math.random() * 36;
+    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.25 && r < 40) continue;
+    palms.push([Math.cos(a) * r, Math.sin(a) * r, 0.8 + Math.random() * 0.5]);
+  }
+  const SEG = 8, FR = 8;
+  const trunks = new THREE.InstancedMesh(trunkGeo, std(0x5a4430), palms.length * SEG);
+  const fronds = new THREE.InstancedMesh(frondGeo, std(0x2c5a2b, { side: THREE.DoubleSide }), palms.length * FR);
+  const d = new THREE.Object3D(); let ti = 0, fi = 0;
+  for (const [x, z, s] of palms) {
+    const lean = (Math.random() - 0.5) * 0.5, dir = Math.random() * Math.PI * 2;
+    let px = x, py = 0, pz = z;
+    for (let k = 0; k < SEG; k++) {
+      const segH = 0.9 * s, bend = lean * (k / SEG);
+      d.position.set(px, py + segH / 2, pz);
+      d.rotation.set(Math.cos(dir) * bend, 0, Math.sin(dir) * bend);
+      d.scale.set(s * (1 - k * 0.04), segH, s * (1 - k * 0.04));
+      d.updateMatrix(); trunks.setMatrixAt(ti++, d.matrix);
+      px += Math.sin(dir) * bend * segH * -1; pz += Math.cos(dir) * bend * segH; py += segH * 0.98;
+    }
+    for (let k = 0; k < FR; k++) {
+      d.position.set(px, py, pz); d.rotation.set(0, k / FR * Math.PI * 2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.3);
+      d.scale.setScalar(s); d.updateMatrix(); fronds.setMatrixAt(fi++, d.matrix);
+    }
+  }
+  scene.add(trunks, fronds);
+  const bushes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), std(0x22401f), 60);
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * Math.PI * 2, r = 16.6 + Math.random() * 14;
+    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.22) { d.scale.setScalar(0.001); }
+    else { d.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r); d.scale.set(0.8 + Math.random(), 0.6 + Math.random() * 0.6, 0.8 + Math.random()); }
+    d.rotation.set(0, Math.random() * 3, 0); d.updateMatrix(); bushes.setMatrixAt(i, d.matrix);
+  }
+  scene.add(bushes);
+}
+
+/* ---- avatars: seated castaways with real proportions ---- */
+const SKIN = [0xf3d2b3, 0xe6b48c, 0xc98e62, 0xa86b43, 0x7d4a2c, 0x56331f];
+const HAIRC = [0x17100b, 0x3e2615, 0x6e4524, 0xa9743c, 0xdcbb78, 0x8f949b];
+const HAIRSTYLES = ['Short', 'Long', 'Ponytail', 'Curly', 'Buzz / bun'];
+const hashOf = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const lathe = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+const AG = {
+  torso: {
+    m: lathe([[0.001, 0], [0.19, 0.01], [0.2, 0.1], [0.195, 0.24], [0.23, 0.4], [0.28, 0.55], [0.29, 0.62], [0.2, 0.7], [0.07, 0.74], [0.001, 0.745]]),
+    f: lathe([[0.001, 0], [0.215, 0.01], [0.215, 0.1], [0.16, 0.26], [0.17, 0.38], [0.205, 0.47], [0.2, 0.56], [0.2, 0.62], [0.12, 0.69], [0.05, 0.72], [0.001, 0.725]])
+  },
+  hips: new THREE.BoxGeometry(0.38, 0.14, 0.3),
+  neck: new THREE.CylinderGeometry(0.05, 0.062, 0.16, 12),
+  head: new THREE.SphereGeometry(0.112, 24, 18),
+  jaw: new THREE.SphereGeometry(0.085, 16, 12),
+  eyeW: new THREE.SphereGeometry(0.017, 10, 8), iris: new THREE.SphereGeometry(0.01, 8, 6),
+  brow: new THREE.BoxGeometry(0.042, 0.008, 0.01), mouth: new THREE.BoxGeometry(0.044, 0.009, 0.01),
+  nose: new THREE.ConeGeometry(0.017, 0.05, 6), ear: new THREE.SphereGeometry(0.024, 8, 6),
+  delt: new THREE.SphereGeometry(1, 14, 10),
+  upper: { m: cap(0.056, 0.2), f: cap(0.043, 0.21) }, fore: { m: cap(0.046, 0.21), f: cap(0.036, 0.2) },
+  hand: new THREE.SphereGeometry(0.042, 10, 8),
+  thigh: { m: cap(0.082, 0.3), f: cap(0.076, 0.3) }, shorts: new THREE.CylinderGeometry(0.088, 0.088, 0.18, 12),
+  shin: cap(0.054, 0.3), foot: new THREE.BoxGeometry(0.09, 0.05, 0.22),
+  hairCap: new THREE.SphereGeometry(0.12, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+  buzz: new THREE.SphereGeometry(0.116, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
+  longBack: new THREE.BoxGeometry(0.22, 0.32, 0.07), tail: cap(0.033, 0.16), curls: new THREE.IcosahedronGeometry(0.145, 1),
+  bun: new THREE.SphereGeometry(0.055, 12, 10), band: new THREE.TorusGeometry(0.046, 0.013, 6, 16),
+  collar: new THREE.TorusGeometry(0.07, 0.02, 6, 18), tablet: new THREE.BoxGeometry(0.2, 0.012, 0.15)
+};
+const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.3 });
+const irisMat = new THREE.MeshBasicMaterial({ color: 0x20140c });
+
+// kind 'host' = the stand-in host who keeps an empty hot seat warm
+function makeAvatar(id, color, look, kind = 'player') {
+  const host = kind === 'host', L = host ? { build: 'm', skin: 1, hair: 0, hairColor: 5 } : cleanLook(look);
+  const b = L.build, M = b === 'm', h = hashOf(id);
+  const skin = std(SKIN[L.skin], { roughness: 0.55 });
+  const top = std(host ? 0x86a9d2 : new THREE.Color(color), { roughness: 0.8 });
+  const bottoms = std(host ? 0xb39a6e : [0x34465a, 0xc2a878, 0x4a3b2a, 0x5e6446][h % 4], { roughness: 0.9 });
+  const hair = std(HAIRC[L.hairColor], { roughness: 0.85 });
+  const buff = std(new THREE.Color(color).offsetHSL(0, 0.05, 0.1));
+  const g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
+  const put = (parent, geo, mat, x, y, z, cast = false) => { const m = mesh(geo, mat, x, y, z, cast); parent.add(m); return m; };
+
+  // legs (origin = seat surface, facing +z)
+  put(g, AG.hips, bottoms, 0, 0.07, 0.02);
+  for (const s of [-1, 1]) {
+    const th = put(g, AG.thigh[b], M || host ? bottoms : skin, s * 0.1, 0.07, 0.2, true); th.rotation.x = Math.PI / 2;
+    if (!M && !host) { const sh = put(g, AG.shorts, bottoms, s * 0.1, 0.07, 0.07); sh.rotation.x = Math.PI / 2; }
+    put(g, AG.shin, host ? bottoms : skin, s * 0.1, -0.17, 0.41);
+    put(g, AG.foot, std(host ? 0x4a3020 : 0x2a1c12), s * 0.1, -0.44, 0.47);
+  }
+  // torso
+  const torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  if (host) put(upper, AG.collar, top, 0, 0.76, 0.012).rotation.x = Math.PI / 2;
+  // arms resting on the knees
+  const sx = M ? 0.33 : 0.245, arm = host ? top : skin;
+  for (const s of [-1, 1]) {
+    put(upper, AG.delt, host ? top : skin, s * sx, 0.66, 0).scale.setScalar(M ? 0.078 : 0.058);
+    const ua = put(upper, AG.upper[b], arm, s * (sx + 0.01), 0.5, 0.03); ua.rotation.set(-0.14, 0, s * 0.06);
+    const fa = put(upper, AG.fore[b], arm, s * sx * 0.9, 0.34, 0.15); fa.rotation.x = -1.25;
+    put(upper, AG.hand, skin, s * sx * 0.82, 0.31, 0.29);
+  }
+  if (host) { const tb = put(upper, AG.tablet, std(0x222428), 0, 0.33, 0.33); tb.rotation.x = -0.5; }
+  else put(upper, AG.band, buff, sx * 0.86, 0.315, 0.24);
+  // neck + head
+  put(upper, AG.neck, skin, 0, 0.84, 0);
+  const head = new THREE.Group(); head.position.y = 1.0; upper.add(head);
+  const sc = M ? 1 : 0.94; head.scale.setScalar(sc);
+  put(head, AG.head, skin, 0, 0.01, 0, true).scale.set(0.95, 1.12, 1);
+  put(head, AG.jaw, skin, 0, -0.055, 0.025).scale.set(M ? 1.08 : 0.92, 0.8, 0.95);
+  for (const s of [-1, 1]) {
+    put(head, AG.eyeW, eyeWhite, s * 0.038, 0.012, 0.094);
+    put(head, AG.iris, irisMat, s * 0.038, 0.012, 0.108);
+    const br = put(head, AG.brow, hair, s * 0.039, 0.045, 0.1); br.rotation.z = s * (M ? -0.03 : -0.1);
+    if (L.hair !== 1) put(head, AG.ear, skin, s * 0.108, 0, -0.005).scale.set(0.45, 1, 0.8);
+  }
+  put(head, AG.nose, skin, 0, -0.012, 0.11).rotation.x = Math.PI / 2;
+  put(head, AG.mouth, std(M ? 0x8a4a3e : 0xb04a52), 0, -0.058, 0.098);
+  // hair
+  const hs = L.hair;
+  const capOn = (geo, cast) => { const c = put(head, geo, hair, 0, 0.03, -0.012, cast); c.scale.set(1, 1.12, 1.08); c.rotation.x = -0.5; return c; };
+  if (hs === 4) { if (M) capOn(AG.buzz, true); else { capOn(AG.hairCap, true); put(head, AG.bun, hair, 0, 0.1, -0.1); } }
+  else if (hs === 3) { const c = put(head, AG.curls, std(HAIRC[L.hairColor], { roughness: 1, flatShading: true }), 0, 0.075, -0.035, true); c.scale.set(1, 0.72, 1); }
+  else {
+    capOn(AG.hairCap, true);
+    if (hs === 1) { put(head, AG.longBack, hair, 0, -0.1, -0.07); for (const s of [-1, 1]) put(head, AG.longBack, hair, s * 0.1, -0.06, -0.01).scale.set(0.22, 0.85, 0.7); }
+    if (hs === 2) put(head, AG.tail, hair, 0, -0.03, -0.15).rotation.x = 0.7;
+  }
+  g.userData = { upper, head, phase: (h % 100) / 10 };
+  return g;
+}
+
+/* =========================================================
+   LABELS (HTML plaques that follow 3D points)
+   ========================================================= */
+const labelBox = $('#labels');
+const labels = new Map();
+function setLabel(key, obj, y, html, cls, onClick) {
+  let L = labels.get(key);
+  if (!L) { const el = document.createElement(onClick ? 'button' : 'div'); labelBox.appendChild(el); L = { el }; labels.set(key, L); }
+  Object.assign(L, { obj, y });
+  L.el.className = 'tag ' + cls; L.el.innerHTML = html;
+  L.el.onclick = onClick || null;
+  return L;
+}
+function dropLabels(prefix) { for (const [k, L] of labels) if (k.startsWith(prefix)) { L.el.remove(); labels.delete(k); } }
+const tmpV = new THREE.Vector3();
+let showLabels = false;
+function placeLabels() {
+  const w = innerWidth, h = innerHeight;
+  for (const L of labels.values()) {
+    L.obj.getWorldPosition(tmpV); tmpV.y += L.y;
+    const d = camera.position.distanceTo(tmpV);
+    tmpV.project(camera);
+    if (!showLabels || !L.obj.visible || tmpV.z > 1 || Math.abs(tmpV.x) > 1.15 || Math.abs(tmpV.y) > 1.15) { L.el.style.display = 'none'; continue; }
+    L.el.style.display = '';
+    const s = clamp(16 / d, 0.5, 1.15) * clamp(w / 820, 0.62, 1);
+    L.el.style.transform = `translate(${((tmpV.x + 1) / 2 * w).toFixed(1)}px,${((1 - tmpV.y) / 2 * h).toFixed(1)}px) translate(-50%,-100%) scale(${s.toFixed(3)})`;
+    L.el.style.zIndex = String(2000 - Math.round(d * 20));
+  }
+}
+{
+  const anchor = new THREE.Object3D(); anchor.position.set(BOOTH.x, 4.9, BOOTH.z); scene.add(anchor);
+  setLabel('booth', anchor, 0, 'Voting booth', 'booth-tag');
+}
+
+/* =========================================================
+   SYNC SCENE WITH STATE
+   ========================================================= */
+let S = null, view = 'intro';
+const hotAvatars = [], juryAvatars = new Map();
+let hotSig = null, jurySig = null;
+
+function syncScene() {
+  const fs = S.finalists;
+  const hs = S.seasonKey + '#' + fs.map(f => [f.id, f.name, f.color, JSON.stringify(f.look), f.pitch ? 1 : 0].join(':')).join('|');
+  if (hs !== hotSig) {
+    hotSig = hs;
+    hotAvatars.forEach(a => scene.remove(a)); hotAvatars.length = 0; pickables.length = 0;
+    dropLabels('hot');
+    SEATS.forEach((p, i) => {
+      const f = fs[i];
+      const av = f ? makeAvatar(f.id, f.color, f.look) : makeAvatar('host' + i, '#86a9d2', null, 'host');
+      av.position.set(p.x, p.y + 0.5, p.z); av.lookAt(p.x * 0.4, av.position.y, -9);
+      scene.add(av); hotAvatars.push(av);
+      if (f) {
+        av.traverse(o => { o.userData.fid = f.id; });
+        pickables.push(av);
+        setLabel('hot' + i, av, 1.5, `<b>${esc(f.name)}</b><span>${f.pitch ? 'Read their case' : 'Case coming soon'}</span>`, 'plaque', () => openReader(f.id))
+          .el.style.setProperty('--c', f.color);
+      } else {
+        setLabel('hot' + i, av, 1.5, '<b>Hot seat open</b><span>The host seats the Final 4</span>', 'plaque empty');
+      }
+    });
+  }
+  const js = S.seasonKey + '#' + S.jurors.map(j => [j.id, j.name, j.color, JSON.stringify(j.look), j.voted ? 1 : 0].join(':')).join('|');
+  if (js !== jurySig) {
+    jurySig = js;
+    buildJuryBench(S.jurors.length);
+    juryAvatars.forEach(a => scene.remove(a)); juryAvatars.clear(); dropLabels('jur');
+    S.jurors.forEach((j, i) => {
+      const seat = juryLayout[i]; if (!seat) return;
+      const av = makeAvatar(j.id, j.color, j.look);
+      av.position.set(seat.pos.x, seat.lift + 0.5, seat.pos.z); av.lookAt(0, av.position.y, 5);
+      scene.add(av); juryAvatars.set(j.id, av);
+      setLabel('jur' + j.id, av, 1.38, `${esc(j.name)}${j.voted ? '<em>voted</em>' : ''}`, 'nametag').el.style.setProperty('--c', j.color);
+    });
+  }
+}
+function updateOwnAvatar() { /* every juror stays visible; the jury camera sits behind the bench */ }
+
+/* =========================================================
+   CAMERA: drone fly-in, orbit, jury seat, voting booth
+   ========================================================= */
+const ctl = { mode: 'intro', theta: 1.05, phi: 1.12, radius: innerWidth < innerHeight ? 21 : 25, yaw: 0, pitch: 0, idle: 0, t: 0, from: null, to: null, after: null, fov: 55 };
+const look = ORBIT_TARGET.clone();
+const fovFor = (halfWidth, dist, min) => clamp(2 * Math.atan(halfWidth / dist / camera.aspect) * 180 / Math.PI, min, camera.aspect < 1 ? 100 : 80);
+function orbitPose() {
+  const t = ORBIT_TARGET, r = ctl.radius;
+  return { pos: V(t.x + r * Math.sin(ctl.phi) * Math.sin(ctl.theta), t.y + r * Math.cos(ctl.phi), t.z + r * Math.sin(ctl.phi) * Math.cos(ctl.theta)), look: t.clone() };
+}
+function juryPose() {
+  // portrait phones sit a little closer and higher so the Final 4 aren't tiny behind the fire
+  return camera.aspect < 1 ? { pos: V(0, 4.3, FIRE.z - 5.2), look: V(0, 1.5, 5) } : { pos: V(0, 3.9, FIRE.z - 7.5), look: V(0, 1.45, 5) };
+}
+const boothPose = () => ({ pos: V(BOOTH.x + 2.5, 2.1, BOOTH.z + 0.3), look: V(BOOTH.x, 1.1, BOOTH.z) });
+function goTo(mode, dur = 1.8) {
+  ctl.onArrive = null;
+  const to = mode === 'orbit' ? orbitPose() : mode === 'jury' ? juryPose() : boothPose();
+  Object.assign(ctl, { from: { pos: camera.position.clone(), look: look.clone() }, to, t: 0, after: mode, mode: 'move', yaw: 0, pitch: 0, dur: REDUCED ? 0.01 : dur });
+  view = mode; updateOwnAvatar(); renderDock();
+}
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+const flyCurve = new THREE.CatmullRomCurve3([V(190, 70, 95), V(120, 46, 62), V(70, 26, 34), V(36, 13, 13), V(23, 9.5, 8)]);
+let flown = false;
+function startFly() {
+  if (flown || ctl.mode !== 'intro') return;
+  if (REDUCED) { endFly(); return; }
+  ctl.mode = 'fly'; ctl.t = 0; ctl.dur = 11;
+  $('#introLine').textContent = 'Flying in to Tribal Council…';
+}
+function endFly() {
+  if (flown) return;
+  flown = true;
+  if (ctl.mode === 'fly' && !REDUCED) goTo('orbit', 1.4);
+  else { const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look); ctl.mode = 'orbit'; view = 'orbit'; }
+  showLabels = true;
+  $('#intro').classList.add('gone'); $('#dock').classList.remove('hide');
+  renderDock();
+}
+$('#skip').onclick = endFly;
+
+function updateCam(dt) {
+  let fovTarget = fovFor(13, 24, 50);
+  if (ctl.mode === 'fly') {
+    ctl.t += dt / ctl.dur;
+    const u = 1 - (1 - Math.min(ctl.t, 1)) ** 2.2;
+    camera.position.copy(flyCurve.getPointAt(u));
+    look.lerpVectors(V(0, 0, 0), ORBIT_TARGET, u);
+    fovTarget = 60;
+    if (ctl.t >= 1) endFly();
+  } else if (ctl.mode === 'move') {
+    ctl.t += dt / ctl.dur; const e = ease(Math.min(ctl.t, 1));
+    camera.position.lerpVectors(ctl.from.pos, ctl.to.pos, e); look.lerpVectors(ctl.from.look, ctl.to.look, e);
+    if (ctl.t >= 1) { ctl.mode = ctl.after; if (ctl.onArrive) { const f = ctl.onArrive; ctl.onArrive = null; f(); } }
+  } else if (ctl.mode === 'orbit') {
+    ctl.idle += dt;
+    if (ctl.idle > 8 && !REDUCED) ctl.theta += dt * 0.035;
+    const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look);
+  } else if (ctl.mode === 'jury' || ctl.mode === 'booth') {
+    const p = ctl.mode === 'jury' ? juryPose() : boothPose();
+    camera.position.copy(p.pos);
+    const dir = p.look.clone().sub(p.pos).normalize().applyAxisAngle(V(0, 1, 0), ctl.yaw);
+    dir.y += ctl.pitch; look.copy(p.pos).add(dir.multiplyScalar(10));
+  }
+  if (view === 'jury' && ctl.mode !== 'fly') fovTarget = camera.aspect < 1 ? fovFor(5.9, 12.4, 32) : fovFor(6.4, 15, 32);
+  if (view === 'booth') fovTarget = fovFor(1.8, 3, 45);
+  ctl.fov += (fovTarget - ctl.fov) * Math.min(1, dt * 3);
+  if (Math.abs(camera.fov - ctl.fov) > 0.01) { camera.fov = ctl.fov; camera.updateProjectionMatrix(); }
+  camera.lookAt(look);
+}
+
+// pointer: drag to look around, pinch/wheel to zoom, tap an avatar to read their case
+const ptrs = new Map(); let dragDist = 0, pinch0 = 0, radius0 = 0;
+const pinchDist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  dragDist = 0; ctl.idle = 0;
+  if (ptrs.size === 2) { pinch0 = pinchDist(); radius0 = ctl.radius; }
+});
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  dragDist += Math.abs(dx) + Math.abs(dy); ctl.idle = 0;
+  if (ptrs.size === 2) { if (ctl.mode === 'orbit') ctl.radius = clamp(radius0 * pinch0 / Math.max(pinchDist(), 1), 11, 44); return; }
+  if (ctl.mode === 'orbit') { ctl.theta -= dx * 0.005; ctl.phi = clamp(ctl.phi - dy * 0.004, 0.5, 1.42); }
+  else if (ctl.mode === 'jury' || ctl.mode === 'booth') { ctl.yaw = clamp(ctl.yaw - dx * 0.003, -1, 1); ctl.pitch = clamp(ctl.pitch - dy * 0.002, -0.35, 0.35); }
+});
+const endPtr = e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (dragDist < 6 && e.type === 'pointerup') pick(e);
+};
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (ctl.mode === 'orbit') { ctl.radius = clamp(ctl.radius * (1 + e.deltaY * 0.001), 11, 44); ctl.idle = 0; } }, { passive: false });
+const ray = new THREE.Raycaster();
+function pick(e) {
+  if (!showLabels) return;
+  ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }, camera);
+  const hit = ray.intersectObjects(pickables, true)[0];
+  if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+function animate(t, dt) {
+  for (const f of flames) {
+    const k = t * 9 + f.phase;
+    f.parts.forEach((m, i) => { m.scale.set(1 + Math.sin(k * 1.3 + i) * 0.08, 1 + Math.sin(k + i * 2) * 0.16 + Math.sin(k * 2.7) * 0.06, 1); m.rotation.y = k * 0.2 * (i + 1); });
+    f.glow.material.opacity = 0.7 + Math.sin(k * 1.7) * 0.12;
+  }
+  const flick = 0.85 + Math.sin(t * 11) * 0.07 + Math.sin(t * 23.3) * 0.05 + Math.sin(t * 5.1) * 0.05;
+  fireLight.intensity = 90 * flick;
+  hotLight.intensity = 28 * (0.92 + Math.sin(t * 13) * 0.08);
+  juryLight.intensity = 22 * (0.92 + Math.sin(t * 9.4) * 0.08);
+  boothLight.intensity = 18 * (0.92 + Math.sin(t * 10.2) * 0.08);
+  for (let i = 0; i < EMBERS; i++) {
+    let y = emberPos[i * 3 + 1] + emberVel[i] * dt;
+    if (y > 7) { y = 0.4; emberPos[i * 3] = FIRE.x + (Math.random() - 0.5) * 0.8; emberPos[i * 3 + 2] = FIRE.z + (Math.random() - 0.5) * 0.8; }
+    emberPos[i * 3] += Math.sin(t * 2 + i) * 0.004;
+    emberPos[i * 3 + 1] = y;
+  }
+  emberGeo.attributes.position.needsUpdate = true;
+  foam.material.opacity = 0.14 + Math.sin(t * 0.8) * 0.06;
+  const sway = av => { const u = av.userData; if (!u.upper) return; u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.025; u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.35; };
+  hotAvatars.forEach(sway); juryAvatars.forEach(sway);
+}
+
+let rendered = false;
+function tick() {
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
+  updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
+  // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
+  if (!modal.classList.contains('open') || !rendered) { renderer.render(scene, camera); placeLabels(); rendered = true; }
+  if (ctl.mode === 'move' || ctl.mode === 'fly') rendered = false;
+  requestAnimationFrame(tick);
+}
+
+/* =========================================================
+   UI
+   ========================================================= */
+const modal = $('#modal'), sheet = $('#sheet');
+let onModalClose = null;
+function openModal(html, cls = '', onClose = null) {
+  if (modal.classList.contains('open')) { const f = onModalClose; onModalClose = null; if (f) f(true); }
+  sheet.className = 'sheet ' + cls;
+  sheet.innerHTML = '<button class="x" aria-label="Close">×</button>' + html;
+  modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false');
+  sheet.querySelector('.x').onclick = () => closeModal();
+  onModalClose = onClose;
+  sheet.scrollTop = 0;
+  const first = sheet.querySelector('input,select,textarea'); if (first && matchMedia('(pointer:fine)').matches) first.focus();
+}
+function closeModal() {
+  modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); sheet.innerHTML = '';
+  const f = onModalClose; onModalClose = null; if (f) f(false);
+}
+modal.addEventListener('pointerdown', e => { if (e.target === modal) closeModal(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3400);
+}
+// two taps for anything that can't be undone
+function armed(btn, label, fn) {
+  btn.onclick = async () => {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1'; const old = btn.textContent; btn.textContent = label; btn.classList.add('confirm');
+      setTimeout(() => { if (btn.isConnected && btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = old; btn.classList.remove('confirm'); } }, 4000);
+      return;
+    }
+    delete btn.dataset.armed; btn.disabled = true;
+    try { await fn(); } finally { if (btn.isConnected) btn.disabled = false; }
+  };
+}
+const EMPTY_SEASON = { seats: 4, finalists: [], jurors: [], votingOpen: false, revealed: false, votesCast: 0, results: null, members: null, questions: [], isHost: false, my: null };
+function adopt(res) {
+  const s = res.season;
+  S = { ...res, ...EMPTY_SEASON, ...(s || {}), season: s, seasonKey: s ? s.id : 'none' };
+  if (S.me) S.me = { ...res.me, role: s && s.my ? s.my.role : null, voted: !!(s && s.my && s.my.voted), color: s && s.my ? s.my.color : '#c9a46a', isHost: !!(s && s.isHost) };
+  if (s) { api.seasonId = s.id; pref.set('ryoft-season', s.id); }
+  return S;
+}
+async function act(promise, okMsg) {
+  try { adopt(await promise); render(); if (okMsg) toast(okMsg); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+const fmtMs = ms => (ms / 1000).toFixed(2) + 's';
+const fmtDate = ms => ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+
+function render() { renderBar(); renderDock(); syncScene(); }
+
+function renderBar() {
+  $('#seasonName').textContent = S.season ? S.season.name : S.me ? 'Join a vote to enter' : 'Tribal Council';
+  const sel = $('#seasonSel');
+  sel.hidden = S.seasons.length < 2;
+  $('#status').hidden = !S.season;
+  sel.innerHTML = S.seasons.map(x => `<option value="${esc(x.id)}" ${S.season && x.id === S.season.id ? 'selected' : ''}>${esc(x.name)}${x.status === 'ended' ? ' (ended)' : ''}</option>`).join('');
+  const voted = S.jurors.filter(j => j.voted).length;
+  $('#status').innerHTML = !S.season ? ''
+    : S.season.endedAt ? '<i></i>Vote ended · results are in'
+      : S.revealed ? '<i></i>The votes have been read'
+        : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Voting closed'} · ${voted} of ${S.jurors.length} jurors voted`;
+  const who = $('#who');
+  if (S.me) {
+    const role = !S.season ? 'Castaway' : S.me.role === 'finalist' ? 'Final 4' : S.me.role === 'jury' ? 'Jury' : 'Not in this vote';
+    who.innerHTML = `<button class="chip" id="meChip" title="Your avatar and challenge time"><span class="dot" style="background:${esc(S.me.color)}"></span><span>${esc(S.me.name)}<small>${role}${S.me.isHost ? ' · Host' : S.me.isAdmin ? ' · Admin' : ''}</small></span></button>`;
+    $('#meChip').onclick = openProfile;
+  } else who.innerHTML = '';
+}
+$('#seasonSel').onchange = async e => { api.seasonId = e.target.value; if (await act(api.state())) { if (view === 'jury' || view === 'booth') goTo('orbit'); toast('Now viewing ' + S.season.name + '.'); } };
+
+function renderDock() {
+  if (!S) return;
+  const me = S.me, b = [];
+  let hint = '';
+  if (!me) { b.push(['Log in', 'login', 'ghost'], ['Create account', 'register', '']); hint = 'Log in or create an account to enter your vote.'; }
+  else if (!S.season) { b.push(['Join a vote', 'votes', '']); hint = 'Join a vote with the code from your host, or host your own.'; }
+  else if (!me.role) { if (!S.season.endedAt) b.push(['Take a seat in this vote', 'join', '']); hint = 'You\'re hosting this vote — take a seat on the jury too if you\'re voting.'; }
+  else if (me.role === 'finalist') {
+    const open = S.questions.filter(q => (!q.toId || q.toId === me.id) && !q.answers.some(a => a.finalistId === me.id)).length;
+    b.push(['Edit my case', 'pitch', ''], [open ? `Answer the jury (${open})` : 'Jury questions', 'questions', open ? 'gold' : 'ghost']);
+    hint = 'You\'re in the hot seat. The jury reads your case on the plaque above you.';
+  } else if (me.role === 'jury') {
+    if (view !== 'jury' && view !== 'booth') b.push(['Take your seat on the jury', 'sit', '']);
+    else {
+      if (S.votingOpen && !S.revealed && !me.voted) b.push(['Ready to vote', 'ready', '']);
+      b.push(['Stand up', 'overview', 'ghost']);
+    }
+    const mine = S.questions.find(q => q.jurorId === me.id);
+    b.push([mine ? 'Jury questions' : 'Ask the Final 4', 'questions', 'ghost']);
+    hint = me.voted ? 'Your vote is locked in the urn.' : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
+  }
+  if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
+  if (S.season) b.push(['Read the cases', 'cases', 'ghost']);
+  if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
+  b.push(['Fire challenge', 'challenge', 'ghost']);
+  if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
+  if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
+  const dock = $('#dock');
+  let shown = b, more = [];
+  if (innerWidth < 640 && b.length > 3) { shown = b.slice(0, 2); more = b.slice(2); }
+  dockMore = more;
+  dock.innerHTML = shown.map(([t, a, c]) => `<button class="btn ${c}" data-a="${a}">${t}</button>`).join('') + (more.length ? '<button class="btn ghost" data-a="more">More</button>' : '');
+  dock.querySelectorAll('button').forEach(x => { x.onclick = () => ACTIONS[x.dataset.a](); });
+  $('#hint').textContent = showLabels ? hint : '';
+}
+
+let dockMore = [];
+function openMore() {
+  openModal(`<h2>More</h2><div class="morelist">${dockMore.map(([t, a]) => `<button class="btn ghost big" data-a="${a}">${t}</button>`).join('')}</div>`, 'menu');
+  sheet.querySelectorAll('[data-a]').forEach(x => { x.onclick = () => { closeModal(); ACTIONS[x.dataset.a](); }; });
+}
+let lastW = innerWidth;
+addEventListener('resize', () => { if ((innerWidth < 640) !== (lastW < 640)) renderDock(); lastW = innerWidth; });
+const ACTIONS = {
+  more: () => openMore(),
+  login: () => openAuth('login'),
+  register: () => openAuth('register'),
+  join: () => openJoin(),
+  pitch: () => openPitchEditor(),
+  sit: () => { goTo('jury'); toast('You take your seat on the jury.'); },
+  overview: () => goTo('orbit'),
+  ready: () => startVote(),
+  cases: () => openCases(),
+  questions: () => openQuestions(),
+  reveal: () => openReveal(),
+  host: () => openHost(),
+  seasons: () => openSeasons(),
+  votes: () => openSeasons(),
+  challenge: () => openChallenge()
+};
+
+/* ---------- avatar look picker with a live 3D preview ---------- */
+function lookPicker(L) {
+  const seg = (k, opts) => `<div class="seg wrap" data-k="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}" class="${String(L[k]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const sws = (k, cols, name) => `<div class="sws" data-k="${k}">${cols.map((c, i) => `<button type="button" class="sw ${L[k] === i ? 'on' : ''}" data-v="${i}" style="--c:${hex(c)}" aria-label="${name} ${i + 1}"></button>`).join('')}</div>`;
+  return `<div class="lookbox"><canvas class="lookprev" width="300" height="360" aria-label="Your avatar"></canvas><div class="look">
+    <div class="lrow"><span>Build</span>${seg('build', [['f', 'Woman'], ['m', 'Man']])}</div>
+    <div class="lrow"><span>Skin</span>${sws('skin', SKIN, 'Skin tone')}</div>
+    <div class="lrow"><span>Hair</span>${seg('hair', HAIRSTYLES.map((t, i) => [i, t]))}</div>
+    <div class="lrow"><span>Hair colour</span>${sws('hairColor', HAIRC, 'Hair colour')}</div></div></div>`;
+}
+function bindLook(root, L, color) {
+  const cv = root.querySelector('.lookprev');
+  let r = null, sc, cam, av, raf = 0, alive = true;
+  try {
+    r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+    r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+    sc = new THREE.Scene();
+    sc.add(new THREE.HemisphereLight(0x8aa0d0, 0x3a2a18, 1.2));
+    const k = new THREE.PointLight(0xffa050, 6, 10, 1.5); k.position.set(1.2, 1.6, 1.8); sc.add(k);
+    const d = new THREE.DirectionalLight(0xffffff, 1.2); d.position.set(-2, 3, 2); sc.add(d);
+    const stool = mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.5, 14), std(0x5b3a20), 0, -0.25, 0); sc.add(stool);
+    cam = new THREE.PerspectiveCamera(30, 300 / 360, 0.1, 20); cam.position.set(0, 0.75, 3.1); cam.lookAt(0, 0.45, 0);
+  } catch (e) { cv.hidden = true; r = null; }
+  const rebuild = () => { if (!r) return; if (av) sc.remove(av); av = makeAvatar('preview', color, L); sc.add(av); };
+  const spin = t => { if (!alive || !cv.isConnected) { if (r) r.dispose(); return; } av.rotation.y = REDUCED ? 0.5 : Math.sin(t / 1400) * 0.7; r.render(sc, cam); raf = requestAnimationFrame(spin); };
+  rebuild(); if (r) raf = requestAnimationFrame(spin);
+  root.querySelectorAll('[data-k]').forEach(grp => grp.querySelectorAll('button').forEach(b => {
+    b.onclick = () => { const k = grp.dataset.k; L[k] = k === 'build' ? b.dataset.v : +b.dataset.v; grp.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); rebuild(); };
+  }));
+  return () => { alive = false; cancelAnimationFrame(raf); if (r) r.dispose(); };
+}
+
+/* ---------- sign up (with the challenge) and log in ---------- */
+let draft = null;
+function openAuth(tab) {
+  const login = tab === 'login';
+  if (!draft) draft = { username: '', displayName: '', email: '', look: { build: Math.random() < 0.5 ? 'f' : 'm', skin: Math.floor(Math.random() * 6), hair: Math.floor(Math.random() * 5), hairColor: Math.floor(Math.random() * 5) } };
+  let stop = null;
+  openModal(`<h2>${login ? 'Welcome back' : 'Join the tribe'}</h2>
+    <div class="tabs"><button data-t="login" class="${login ? 'on' : ''}">Log in</button><button data-t="register" class="${login ? '' : 'on'}">Create account</button></div>
+    <form id="authForm" novalidate>
+      <label>${login ? 'Username or email' : 'Username'}<input name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" required value="${login ? '' : esc(draft.username)}"></label>
+      ${login ? '' : `<label>Name on your avatar<input name="displayName" maxlength="30" required placeholder="The name everyone will see" value="${esc(draft.displayName)}"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required value="${esc(draft.email)}"><small class="note">Only used to send you the results.</small></label>`}
+      <label>Password<input name="password" type="password" autocomplete="${login ? 'current-password' : 'new-password'}" required></label>
+      ${login ? '' : `<div><p class="lbl">Your avatar</p>${lookPicker(draft.look)}</div>`}
+      <p class="err" role="alert"></p>
+      <button class="btn" type="submit">${login ? 'Log in' : 'Next: the fire-making challenge'}</button>
+      ${login ? '' : '<p class="note">Every castaway earns their spot — win a quick fire-making challenge to finish signing up.</p>'}
+    </form>`, '', () => { if (stop) stop(); });
+  if (!login) stop = bindLook(sheet, draft.look, '#ff7a1a');
+  sheet.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => openAuth(b.dataset.t); });
+  const form = $('#authForm', sheet), err = form.querySelector('.err');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true; err.textContent = '';
+    const data = Object.fromEntries(new FormData(form));
+    try {
+      if (login) {
+        adopt(await api.login(data)); closeModal(); render();
+        toast(`Welcome back, ${S.me.name}.`);
+        if (!S.season) openSeasons();
+        return;
+      }
+      Object.assign(draft, { username: data.username, displayName: data.displayName, email: data.email });
+      const body = { ...data, look: draft.look };
+      await api.checkSignup(body);
+      openChallenge({
+        gate: true,
+        onWin: async ms => {
+          adopt(await api.register({ ...body, challengeMs: ms }));
+          draft = null; render();
+          toast(`Welcome to the island, ${S.me.name}.`);
+        },
+        back: () => openAuth('register')
+      });
+    } catch (x) { err.textContent = x.message; btn.disabled = false; }
+  };
+}
+
+function openProfile() {
+  const me = S.me; if (!me) return;
+  const L = { ...me.look };
+  let stop = null;
+  openModal(`<h2>${esc(me.name)}</h2><p class="sub">@${esc(me.username)} · ${esc(me.email || '')}<br>Best fire-making time: <b>${me.bestMs ? fmtMs(me.bestMs) : '—'}</b></p>
+    <p class="lbl">Your avatar</p>${lookPicker(L)}
+    <p class="err" role="alert"></p>
+    <div class="navrow"><button class="btn ghost" id="lo">Log out</button><button class="btn" id="sv">Save my avatar</button></div>`, '', () => { if (stop) stop(); });
+  stop = bindLook(sheet, L, me.color);
+  $('#sv', sheet).onclick = async () => { if (await act(api.setLook(L), 'Your avatar is updated.')) closeModal(); };
+  $('#lo', sheet).onclick = async () => { api.seasonId = null; if (await act(api.logout(), 'Logged out.')) { closeModal(); if (view !== 'orbit') goTo('orbit'); } };
+}
+
+function openJoin() {
+  if (!S.me) return openAuth('login');
+  if (!S.season) return openSeasons();
+  if (S.me.isHost) { act(api.join(''), `You join the jury of ${S.season.name}.`).then(ok => { if (ok) goTo('jury'); }); return; }
+  openModal(`<h2>Join ${esc(S.season.name)}</h2>
+    <p class="sub">Enter the join code from your host. You'll take a seat on the jury — the host moves the Final 4 into the hot seats.</p>
+    <form id="jf"><label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
+    <p class="err" role="alert"></p><button class="btn" type="submit">Join the vote</button></form>`);
+  $('#jf', sheet).onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.join(new FormData(e.target).get('code'))); closeModal(); render(); toast(`You join the jury of ${S.season.name}.`); goTo('jury'); }
+    catch (x) { sheet.querySelector('.err').textContent = x.message; }
+  };
+}
+
+/* ---------- the fire-making challenge ---------- */
+function leaderboardHtml(highlightMs) {
+  const lb = S.leaderboard || [];
+  if (!lb.length) return '';
+  return `<h3>Fastest fire-makers</h3><ol class="lb">${lb.map(r => `<li class="${highlightMs && r.ms === highlightMs ? 'me' : ''}"><span>${esc(r.name)}</span><b>${fmtMs(r.ms)}</b></li>`).join('')}</ol>`;
+}
+function openChallenge(opts = {}) {
+  const { gate = false, onWin = null, back = null } = opts;
+  let raf = 0, closed = false;
+  const keyH = e => { if (e.code === 'Space' && !closed) { e.preventDefault(); strike(); } };
+  openModal(`<h2>Fire-making challenge</h2>
+    <p class="sub">Strike the flint to heat the tinder. Keep the heat inside the gold band and the flame grows — the wind moves the band, and striking too hard smothers it. Burn through the rope to win.</p>
+    <div class="game"><canvas id="cg" width="720" height="400" aria-label="Fire-making challenge"></canvas></div>
+    <div class="grow"><button class="btn big" id="strike">Strike the flint</button></div>
+    <p class="note" style="text-align:center">Tap the button or the fire, or press Space.</p>
+    <div id="cgEnd"></div>`, 'wide', () => { closed = true; cancelAnimationFrame(raf); removeEventListener('keydown', keyH); });
+  addEventListener('keydown', keyH);
+  const cv = $('#cg', sheet), g = cv.getContext('2d'), W = 720, H = 400, end = $('#cgEnd', sheet);
+  let heat, fire, t0, elapsed, state, sparks, msg, burn, last = performance.now();
+  const zoneLo = () => 36 + Math.sin(elapsed / 1700) * 9 + Math.sin(elapsed / 690) * 4;
+  const reset = () => { heat = 0; fire = 0; t0 = 0; elapsed = 0; state = 'ready'; sparks = []; msg = 'Strike the flint to begin'; burn = 0; end.innerHTML = ''; $('#strike', sheet).disabled = false; };
+  function strike() {
+    if (state === 'won' || state === 'lost') return;
+    if (state === 'ready') { state = 'play'; t0 = performance.now(); }
+    heat = Math.min(100, heat + 13);
+    for (let i = 0; i < 10; i++) sparks.push({ x: W / 2 + (Math.random() - 0.5) * 24, y: H - 74, vx: (Math.random() - 0.5) * 240, vy: -Math.random() * 260 - 60, l: 0.45 + Math.random() * 0.4 });
+  }
+  $('#strike', sheet).onclick = strike;
+  cv.onpointerdown = e => { e.preventDefault(); strike(); };
+
+  async function won(ms) {
+    $('#strike', sheet).disabled = true;
+    end.innerHTML = `<p class="winner" style="text-align:center">Fire in ${fmtMs(ms)}</p><p class="err" role="alert"></p>`;
+    const err = end.querySelector('.err');
+    try {
+      if (onWin) { end.insertAdjacentHTML('beforeend', '<p class="note" style="text-align:center">Creating your account…</p>'); await onWin(ms); }
+      else if (S.me) adopt(await api.challenge(ms));
+      const best = S.me && S.me.bestMs;
+      end.innerHTML = `<p class="winner" style="text-align:center">Fire in ${fmtMs(ms)}</p>
+        <p class="sub" style="text-align:center">${gate ? `You've earned your spot, ${esc(S.me.name)}.` : S.me ? (best === ms ? 'That\'s your new best time!' : `Your best is ${fmtMs(best)}.`) : 'Create an account to post your time on the board.'}</p>
+        ${leaderboardHtml(S.me ? best : 0)}
+        <div class="navrow">${gate ? '<span></span>' : '<button class="btn ghost" id="again">Play again</button>'}<button class="btn" id="done">${gate ? 'Join a vote' : 'Done'}</button></div>`;
+      const ag = $('#again', sheet); if (ag) ag.onclick = reset;
+      $('#done', sheet).onclick = () => { closeModal(); if (gate) openSeasons(); };
+    } catch (x) {
+      end.innerHTML = `<p class="err" role="alert">${esc(x.message)}</p><div class="navrow">${back ? '<button class="btn ghost" id="bk">Back to sign-up</button>' : ''}<button class="btn" id="again">Try again</button></div>`;
+      $('#again', sheet).onclick = reset; const bk = $('#bk', sheet); if (bk) bk.onclick = back;
+      err.textContent = '';
+    }
+  }
+
+  function flameShape(x, y, w, h, col, k) {
+    g.fillStyle = col; g.beginPath(); g.moveTo(x - w, y);
+    g.bezierCurveTo(x - w * 1.1, y - h * 0.45, x - w * 0.3 + Math.sin(k) * w * 0.3, y - h * 0.7, x + Math.sin(k * 1.3) * w * 0.35, y - h);
+    g.bezierCurveTo(x + w * 0.3 + Math.sin(k * 0.7) * w * 0.3, y - h * 0.7, x + w * 1.1, y - h * 0.45, x + w, y);
+    g.closePath(); g.fill();
+  }
+  function draw(now) {
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1424'); sky.addColorStop(0.75, '#22170f'); sky.addColorStop(1, '#3a2615');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#4a3420'; g.fillRect(0, H - 50, W, 50);
+    const fx = W / 2, fy = H - 66, fh = 8 + fire * 2.9, k = now / 90;
+    const glow = g.createRadialGradient(fx, fy - fh * 0.3, 4, fx, fy - fh * 0.3, 60 + fire * 2.4);
+    glow.addColorStop(0, `rgba(255,140,40,${0.15 + fire / 180})`); glow.addColorStop(1, 'rgba(255,120,30,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    // posts and rope
+    g.fillStyle = '#9c7a45'; g.fillRect(150, 50, 16, H - 92); g.fillRect(554, 50, 16, H - 92);
+    g.strokeStyle = '#d9c08b'; g.lineWidth = 5; g.lineCap = 'round';
+    const ry = 78;
+    if (state === 'won') {
+      const d = Math.min(1, burn * 1.6) * 150;
+      g.beginPath(); g.moveTo(166, ry); g.quadraticCurveTo(250, ry + d * 0.6, 300, ry + d); g.stroke();
+      g.beginPath(); g.moveTo(554, ry); g.quadraticCurveTo(470, ry + d * 0.6, 420, ry + d); g.stroke();
+    } else {
+      const scorch = Math.max(0, (fire - 70) / 30);
+      g.beginPath(); g.moveTo(166, ry); g.lineTo(554, ry); g.stroke();
+      if (scorch > 0) { g.strokeStyle = `rgba(40,20,10,${scorch})`; g.beginPath(); g.moveTo(fx - 30 * scorch, ry); g.lineTo(fx + 30 * scorch, ry); g.stroke(); }
+    }
+    // tinder nest
+    g.fillStyle = '#5e4326'; g.beginPath(); g.ellipse(fx, fy + 8, 70, 18, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#3a2614'; g.lineWidth = 3;
+    for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(fx - 64 + i * 16, fy + 16); g.lineTo(fx - 20 + i * 6, fy - 6); g.stroke(); }
+    if (fire > 0.5) {
+      const w = 14 + fire * 0.5;
+      flameShape(fx, fy, w, fh, '#ff4a10', k); flameShape(fx, fy, w * 0.7, fh * 0.78, '#ff9a2a', k + 1); flameShape(fx, fy, w * 0.38, fh * 0.5, '#fff0a8', k + 2);
+    } else if (heat > 5) { g.fillStyle = `rgba(255,120,40,${heat / 120})`; g.beginPath(); g.arc(fx, fy, 6 + heat / 10, 0, 7); g.fill(); }
+    // sparks
+    g.fillStyle = '#ffc061';
+    for (const p of sparks) { g.globalAlpha = Math.max(0, p.l * 1.6); g.fillRect(p.x, p.y, 3, 3); }
+    g.globalAlpha = 1;
+    // heat meter
+    const mx = 640, my = 60, mh = 270, zl = zoneLo();
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(mx, my, 34, mh);
+    g.fillStyle = 'rgba(255,192,97,.35)'; g.fillRect(mx, my + mh * (1 - (zl + 40) / 100), 34, mh * 0.4);
+    const hc = heat > zl + 40 ? '#e04a3a' : heat >= zl ? '#ffc061' : '#ff7a1a';
+    g.fillStyle = hc; g.fillRect(mx + 6, my + mh * (1 - heat / 100), 22, mh * heat / 100);
+    g.strokeStyle = '#ffc061'; g.lineWidth = 2; g.strokeRect(mx, my + mh * (1 - (zl + 40) / 100), 34, mh * 0.4);
+    g.fillStyle = '#f3e7cf'; g.font = '600 15px "Work Sans", sans-serif'; g.textAlign = 'center'; g.fillText('Heat', mx + 17, my + mh + 24);
+    // fire progress
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(40, 60, 34, mh);
+    g.fillStyle = '#ff7a1a'; g.fillRect(46, 60 + mh * (1 - fire / 100), 22, mh * fire / 100);
+    g.fillStyle = '#f3e7cf'; g.fillText('Fire', 57, 60 + mh + 24);
+    // text
+    g.font = '800 26px Cinzel, Georgia, serif'; g.fillText(state === 'won' ? 'FIRE!' : state === 'lost' ? 'Your fire went out' : (elapsed / 1000).toFixed(1) + 's', W / 2, 40);
+    g.font = '500 17px "Work Sans", sans-serif'; g.fillStyle = state === 'won' ? '#ffc061' : '#f3e7cf';
+    g.fillText(state === 'won' ? `Rope burned through in ${fmtMs(elapsed)}` : state === 'lost' ? `Time's up — ${CHALLENGE_LIMIT_MS / 1000} seconds` : msg, W / 2, H - 16);
+  }
+  function loop(now) {
+    if (closed) return;
+    const dt = Math.min(0.25, (now - last) / 1000); last = now;
+    if (state === 'play') {
+      elapsed = now - t0;
+      heat = Math.max(0, heat - 28 * dt);
+      const lo = zoneLo(); if (heat >= lo && heat <= lo + 40) { fire += 12 * dt; msg = 'Perfect — keep that rhythm'; }
+      else if (heat > lo + 40) { fire -= 12 * dt; msg = 'Too hard — you\'re smothering it'; }
+      else { fire -= 5 * dt; msg = fire > 1 ? 'Faster — the tinder is cooling' : 'Strike faster to catch a spark'; }
+      fire = clamp(fire, 0, 100);
+      if (fire >= 100) { state = 'won'; elapsed = Math.round(elapsed); won(elapsed); }
+      else if (elapsed > CHALLENGE_LIMIT_MS) {
+        state = 'lost'; $('#strike', sheet).disabled = true;
+        end.innerHTML = '<div class="navrow"><span class="note">Keep the heat inside the gold band — follow it as the wind moves it.</span><button class="btn" id="again">Try again</button></div>';
+        $('#again', sheet).onclick = reset;
+      }
+    }
+    if (state === 'won') { burn += dt; fire = 100; }
+    for (const p of sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.l -= dt; }
+    sparks = sparks.filter(p => p.l > 0);
+    draw(now);
+    raf = requestAnimationFrame(loop);
+  }
+  reset();
+  raf = requestAnimationFrame(loop);
+}
+
+/* ---------- finalist writes their case ---------- */
+function openPitchEditor() {
+  const mine = S.finalists.find(f => f.id === S.me.id); if (!mine) return;
+  openModal(`<h2>Your case to the jury</h2>
+    <p class="sub">Why should the jury vote for you? Your moves, your loyalty, your challenge wins — this shows on the plaque above your hot seat, and jurors can read it any time.</p>
+    <form id="pf"><textarea name="text" maxlength="2000" placeholder="Jury, here's why I deserve your vote…">${esc(mine.pitch)}</textarea>
+    <p class="count"><span id="cnt">0</span> / 2,000</p><p class="err" role="alert"></p>
+    <button class="btn" type="submit">Save my case</button></form>`);
+  const ta = sheet.querySelector('textarea'), cnt = $('#cnt', sheet);
+  const upd = () => { cnt.textContent = ta.value.length.toLocaleString(); }; ta.oninput = upd; upd();
+  $('#pf', sheet).onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.savePitch(ta.value)); closeModal(); render(); toast('Your case is posted on your plaque.'); }
+    catch (err) { sheet.querySelector('.err').textContent = err.message; }
+  };
+}
+
+/* ---------- reading cases ---------- */
+function answersBy(fid) {
+  return S.questions.flatMap(q => q.answers.filter(a => a.finalistId === fid).map(a => ({ q, a })));
+}
+function openReader(id) {
+  const list = S.finalists; let i = list.findIndex(f => f.id === id); if (i < 0) return;
+  const draw = () => {
+    const f = list[i], me = S.me, qa = answersBy(f.id);
+    const canVote = me && me.role === 'jury' && S.votingOpen && !S.revealed && !me.voted;
+    openModal(`<p class="kicker">Hot seat ${i + 1} of ${S.seats}</p><h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
+      <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? esc(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
+      ${f.pitchAt ? `<p class="meta">Last updated ${esc(fmtDate(f.pitchAt))}</p>` : ''}
+      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the Final 4'}: ${esc(q.text)}</p><p class="a">${esc(a.text)}</p></div>`).join('')}` : ''}
+      <div class="navrow">
+        <span style="display:flex;gap:8px">${list.length > 1 ? '<button class="btn ghost sm" id="prev">‹ Previous</button><button class="btn ghost sm" id="next">Next ›</button>' : ''}</span>
+        ${canVote ? '<button class="btn sm" id="rv">Ready to vote</button>' : ''}
+      </div>`);
+    const p = $('#prev', sheet), n = $('#next', sheet), rv = $('#rv', sheet);
+    if (p) p.onclick = () => { i = (i + list.length - 1) % list.length; draw(); };
+    if (n) n.onclick = () => { i = (i + 1) % list.length; draw(); };
+    if (rv) rv.onclick = () => { closeModal(); startVote(); };
+  };
+  draw();
+}
+function openCases() {
+  const fs = S.finalists;
+  openModal(`<h2>The cases</h2><p class="sub">What each of the Final 4 is telling the jury.</p>
+    <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(f.pitch.slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the Final 4 yet.</p>'}</div>`);
+  sheet.querySelectorAll('[data-id]').forEach(b => { b.onclick = () => openReader(b.dataset.id); });
+}
+
+/* ---------- jury questions ---------- */
+function openQuestions() {
+  const me = S.me, isJ = me && me.role === 'jury', isF = me && me.role === 'finalist', locked = S.revealed || !!(S.season && S.season.endedAt);
+  const mine = isJ ? S.questions.find(q => q.jurorId === me.id) : null;
+  const mineLocked = mine && mine.answers.length > 0;
+  const qs = S.questions;
+  const ask = isJ && !locked ? `<form id="askf" class="askbox">
+      <h3 style="margin-top:0">${mine ? 'Your question' : 'Ask the Final 4 a question'}</h3>
+      ${mineLocked ? `<p class="pitch">${esc(mine.text)}</p><p class="note">Someone has answered, so your question is locked.</p>` : `
+      <label>To<select name="to"><option value="">All of the Final 4</option>${S.finalists.map(f => `<option value="${esc(f.id)}" ${mine && mine.toId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+      <label>Question<textarea name="text" maxlength="600" style="min-height:110px" placeholder="What do you want them to answer before you vote?">${mine ? esc(mine.text) : ''}</textarea></label>
+      <p class="note">Each juror gets one question. You can edit it until someone answers.</p><p class="err" role="alert"></p>
+      <button class="btn" type="submit">${mine ? 'Update my question' : 'Send my question'}</button>`}</form>` : '';
+  const list = qs.length ? qs.map(q => {
+    const forMe = isF && !locked && (!q.toId || q.toId === me.id), myA = isF ? q.answers.find(a => a.finalistId === me.id) : null;
+    return `<div class="qcard">
+      <p class="q"><b>${esc(q.jurorName)}</b> asks ${q.toName ? esc(q.toName) : 'the Final 4'}:</p><p class="qt">${esc(q.text)}</p>
+      ${q.answers.filter(a => !(forMe && a.finalistId === me.id)).map(a => `<div class="qa"><p class="q"><b>${esc(a.name)}</b> answered</p><p class="a">${esc(a.text)}</p></div>`).join('')}
+      ${forMe ? `<form class="ansf" data-q="${esc(q.id)}"><label>Your answer<textarea name="text" maxlength="1500" style="min-height:90px">${myA ? esc(myA.text) : ''}</textarea></label><p class="err" role="alert"></p><button class="btn sm" type="submit">${myA ? 'Update my answer' : 'Post my answer'}</button></form>` : ''}
+      ${!q.answers.length && !forMe ? '<p class="note">No answers yet.</p>' : ''}
+    </div>`;
+  }).join('') : '<p class="sub">No jury questions yet.</p>';
+  openModal(`<h2>Jury questions</h2><p class="sub">Jurors question the Final 4 before the vote. Everyone can read the answers.</p>${ask}<div class="qlist">${list}</div>`, 'wide');
+  const af = $('#askf', sheet);
+  if (af && af.text) af.onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.ask(af.text.value, af.to.value || null)); render(); toast('Your question is posted for the Final 4.'); openQuestions(); }
+    catch (x) { af.querySelector('.err').textContent = x.message; }
+  };
+  sheet.querySelectorAll('.ansf').forEach(f => {
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try { adopt(await api.answer(f.dataset.q, f.text.value)); render(); toast('Your answer is posted.'); openQuestions(); }
+      catch (x) { f.querySelector('.err').textContent = x.message; }
+    };
+  });
+}
+
+/* ---------- the vote: walk to the booth, write on the parchment, pick from the dropdown ---------- */
+function startVote() {
+  if (S.finalists.length < 2) { toast('The vote opens once the host seats at least two finalists.'); return; }
+  goTo('booth', 2.2);
+  ctl.onArrive = openVote;
+  toast('You walk to the voting booth…');
+}
+const parchmentBg = (() => {
+  let c = null;
+  return (w, h) => {
+    if (c && c.width === w) return c;
+    c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    g.fillStyle = '#e6cf9c'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${120 + Math.random() * 60},${90 + Math.random() * 40},40,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, Math.random() * 40, 1); }
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * w, y = Math.random() * h, r = 20 + Math.random() * 90;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(150,100,40,.10)'); gr.addColorStop(1, 'rgba(150,100,40,0)');
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.7);
+    v.addColorStop(0, 'rgba(80,45,10,0)'); v.addColorStop(0.8, 'rgba(90,50,10,.35)'); v.addColorStop(1, 'rgba(50,25,5,.85)');
+    g.fillStyle = v; g.fillRect(0, 0, w, h);
+    return c;
+  };
+})();
+const INKS = [['Charcoal', '#2a1d12'], ['Blood red', '#8e1b12'], ['Ochre', '#b0601c'], ['Indigo', '#25365f']];
+function openVote() {
+  let voted = false;
+  openModal(`<h2>Write your vote</h2>
+    <p class="sub">Write the name on the parchment — and draw anything else you like. Then pick the same person in the dropdown: that's the official vote.</p>
+    <div class="vote">
+      <div class="pwrap"><canvas id="parch" width="900" height="560" aria-label="Parchment to draw your vote on"></canvas></div>
+      <div class="side">
+        <div class="tools">${INKS.map(([n, c], i) => `<button class="ink ${i ? '' : 'on'}" data-c="${c}" style="--c:${c}" aria-label="${n} ink"></button>`).join('')}</div>
+        <div class="tools"><div class="seg"><button data-s="5" class="on">Fine</button><button data-s="11">Bold</button></div>
+          <button class="btn ghost sm" id="undo">Undo</button><button class="btn ghost sm" id="clr">Clear</button></div>
+        <label class="official">Official vote<select id="pick"><option value="">Choose a finalist…</option>${S.finalists.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>
+        <p class="note">Votes are final and stay sealed in the urn until the host reads them.</p>
+        <p class="err" role="alert"></p>
+        <button class="btn big" id="cast" disabled>Cast my vote</button>
+      </div>
+    </div>`, 'wide', () => { if (!voted && view === 'booth') goTo('jury'); });
+  const cv = $('#parch', sheet), g = cv.getContext('2d');
+  let ink = INKS[0][1], size = 5, strokes = [], cur = null;
+  const drawStroke = (s, from) => {
+    g.strokeStyle = s.c; g.fillStyle = s.c; g.lineWidth = s.w; g.lineCap = 'round'; g.lineJoin = 'round';
+    const p = s.p;
+    if (p.length === 1) { g.beginPath(); g.arc(p[0][0], p[0][1], s.w / 2, 0, 7); g.fill(); return; }
+    const st = Math.max(from - 1, 0);
+    g.beginPath(); g.moveTo(p[st][0], p[st][1]);
+    for (let i = Math.max(from, 1); i < p.length; i++) {
+      const mx = (p[i - 1][0] + p[i][0]) / 2, my = (p[i - 1][1] + p[i][1]) / 2;
+      g.quadraticCurveTo(p[i - 1][0], p[i - 1][1], mx, my);
+    }
+    g.stroke();
+  };
+  const redraw = () => { g.drawImage(parchmentBg(cv.width, cv.height), 0, 0); for (const s of strokes) drawStroke(s, 0); };
+  redraw();
+  const pick = $('#pick', sheet), cast = $('#cast', sheet), err = sheet.querySelector('.err');
+  const check = () => { cast.disabled = !pick.value || !strokes.length; err.textContent = !strokes.length && pick.value ? 'Write the name on the parchment first.' : ''; };
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); cur = { c: ink, w: size, p: [pt(e)] }; strokes.push(cur); drawStroke(cur, 0); check(); };
+  cv.onpointermove = e => { if (!cur) return; cur.p.push(pt(e)); if (cur.p.length % 40 === 0) redraw(); else drawStroke(cur, cur.p.length - 2); };
+  cv.onpointerup = cv.onpointercancel = () => { if (cur) { cur = null; redraw(); } };
+  sheet.querySelectorAll('.ink').forEach(b => { b.onclick = () => { ink = b.dataset.c; sheet.querySelectorAll('.ink').forEach(x => x.classList.toggle('on', x === b)); }; });
+  sheet.querySelectorAll('.seg button').forEach(b => { b.onclick = () => { size = +b.dataset.s; sheet.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b)); }; });
+  $('#undo', sheet).onclick = () => { strokes.pop(); redraw(); check(); };
+  $('#clr', sheet).onclick = () => { strokes = []; redraw(); check(); };
+  pick.onchange = check;
+  armed(cast, 'Tap again to lock it in — votes are final', async () => {
+    try {
+      adopt(await api.vote(pick.value, cv.toDataURL('image/jpeg', 0.82)));
+      voted = true; closeModal(); render();
+      toast('You fold the parchment and drop it in the urn.');
+      setTimeout(() => goTo('jury'), 700);
+    } catch (e) { err.textContent = e.message; }
+  });
+}
+
+/* ---------- reading the votes ---------- */
+async function fallbackParchment(name) {
+  try { await document.fonts.load('700 90px Kalam'); } catch (e) { /* default font */ }
+  const c = document.createElement('canvas'); c.width = 900; c.height = 560; const g = c.getContext('2d');
+  g.drawImage(parchmentBg(900, 560), 0, 0);
+  g.fillStyle = '#2a1d12'; g.font = '700 110px Kalam, cursive'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.save(); g.translate(450, 280); g.rotate(-0.05); g.fillText(name, 0, 0); g.restore();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+function openReveal() {
+  const R = S.results || [];
+  let i = -1;
+  const colorOf = id => (S.finalists.find(f => f.id === id) || {}).color || '#999';
+  const names = [...new Map([...S.finalists.map(f => [f.id, f.name]), ...R.map(r => [r.finalistId, r.finalistName])]).entries()];
+  const draw = async () => {
+    const shown = R.slice(0, i + 1), counts = {};
+    shown.forEach(r => { counts[r.finalistId] = (counts[r.finalistId] || 0) + 1; });
+    const max = Math.max(1, ...Object.values(counts));
+    const tally = `<div class="tally">${names.map(([id, n]) => `<div class="trow" style="--c:${esc(colorOf(id))}"><span>${esc(n)}</span><span class="meter"><i style="width:${(counts[id] || 0) / max * 100}%"></i></span><b>${counts[id] || 0}</b></div>`).join('')}</div>`;
+    let body;
+    if (!R.length) body = '<p class="sub">No votes were cast.</p>';
+    else if (i < 0) body = `<p class="sub">${R.length} parchment${R.length === 1 ? '' : 's'} in the urn. I'll read the votes.</p><button class="btn big" id="nx">Read the first vote</button>`;
+    else {
+      const r = R[i], img = r.drawing || await fallbackParchment(r.finalistName), done = i === R.length - 1;
+      let end = '';
+      if (done) {
+        const top = Math.max(...Object.values(counts)), leaders = names.filter(([id]) => counts[id] === top).map(([, n]) => n);
+        end = leaders.length === 1 ? `<p class="winner">${esc(leaders[0])} is the Sole Survivor</p>` : `<p class="winner">A tie: ${leaders.map(esc).join(' & ')}</p><p class="sub">The host breaks the tie.</p>`;
+      }
+      body = `<img alt="Parchment vote for ${esc(r.finalistName)}" src="${img}"><p class="cap">${esc(r.finalistName)}</p><p class="meta">Vote ${i + 1} of ${R.length}</p>${end}${done ? '' : '<button class="btn big" id="nx">Next vote</button>'}`;
+    }
+    openModal(`<div class="reveal"><h2>Reading the votes</h2>${body}${i >= 0 ? tally : ''}</div>`, 'wide');
+    const nx = $('#nx', sheet); if (nx) nx.onclick = () => { i++; draw(); };
+  };
+  draw();
+}
+
+/* ---------- host controls: code, seating, end + email ---------- */
+function openHost() {
+  if (!S.me || !S.me.isHost || !S.season) return;
+  const s = S.season, ended = !!s.endedAt, mem = S.members || [];
+  const F = mem.filter(m => m.role === 'finalist'), J = mem.filter(m => m.role === 'jury'), lockSeats = ended || S.revealed;
+  const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}</small></span><span class="acts">${moves}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
+  openModal(`<h2>Host controls</h2><p class="sub">${esc(s.name)} · only you see this panel.</p>
+    ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
+    <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
+    <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
+    <h3>The vote</h3>
+    ${ended ? '' : `<div class="hrow"><span>Voting is <b>${S.votingOpen ? 'open' : 'closed'}</b></span><button class="btn sm ghost" id="hv">${S.votingOpen ? 'Close voting' : 'Open voting'}</button></div>`}
+    <div class="hrow"><span>${S.votesCast} of ${J.length} jurors voted · ${S.revealed ? 'votes revealed' : 'sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
+    <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>End the vote</b><br><small>Closes voting, reveals the votes to everyone and emails the results to every member.</small>'}</span>
+      ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">End vote &amp; email results</button>'}</div>
+    <div class="hrow"><span>Start the vote over<br><small>Erases every vote${ended ? ' and reopens the season' : ''}.</small></span><button class="btn sm danger" id="hx">Reset all votes</button></div>
+    <h3>Seating</h3>
+    <p class="lbl">Final 4 (${F.length} of ${S.seats})</p>
+    <div class="members">${F.map(m => row(m, lockSeats ? '' : `<button class="btn ghost sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('') || '<p class="note">No one in the hot seats yet — move jurors up below.</p>'}</div>
+    <p class="lbl">Jury (${J.length})</p>
+    <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to Final 4</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
+    ${lockSeats || !(s.others || []).length ? '' : `<div class="addrow"><select id="addWho"><option value="">Add a site member…</option>${s.others.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (@${esc(u.username)})</option>`).join('')}</select><button class="btn ghost sm" id="addJ">Add to jury</button><button class="btn ghost sm" id="addF" ${F.length >= S.seats ? 'disabled' : ''}>Add to Final 4</button></div>`}`, 'wide');
+  const again = () => openHost();
+  const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
+  $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };
+  armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });
+  sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the Final 4.' : 'Moved to the jury.')) again(); }; });
+  sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
+  const addWho = $('#addWho', sheet);
+  const add = role => async () => { if (!addWho.value) return toast('Pick a member first.'); if (await act(api.host('seat', { userId: addWho.value, role }), 'Member added.')) again(); };
+  if (addWho) { $('#addJ', sheet).onclick = add('jury'); $('#addF', sheet).onclick = add('finalist'); }
+  const hv = $('#hv', sheet); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting closed.' : 'Voting is open.')) again(); };
+  const hr = $('#hr', sheet); if (hr) hr.onclick = async () => { const on = !S.revealed; if (await act(api.host('reveal', { on }), on ? 'The votes are ready to read.' : 'Results hidden.')) { if (on) openReveal(); else again(); } };
+  const en = $('#end', sheet); if (en) armed(en, 'Tap again — this ends the vote for good', async () => { en.textContent = 'Ending and emailing…'; if (await act(api.host('end'), 'The vote is over.')) { toast(S.season.emailNote || 'The vote is over.'); again(); } });
+  const rs = $('#rs', sheet); if (rs) armed(rs, 'Tap again to email everyone', async () => { if (await act(api.host('email'))) { toast(S.season.emailNote); again(); } });
+  const sm = $('#seeMail', sheet); if (sm) sm.onclick = () => {
+    const m = api.lastEmail;
+    openModal(`<h2>The results email</h2><p class="sub">To ${m.recipients.length ? m.recipients.map(r => esc(r.name)).join(', ') : 'every member'}</p><p class="lbl">Subject: ${esc(m.subject)}</p><pre class="mail">${esc('Hi there,\n\n' + m.text)}</pre><div class="navrow"><button class="btn ghost" id="bk">Back</button></div>`, 'wide');
+    $('#bk', sheet).onclick = again;
+  };
+  armed($('#hx', sheet), 'Tap again — this erases every vote', async () => { if (await act(api.host('reset-votes'), 'All votes erased.')) again(); });
+}
+
+/* ---------- my votes: join with a code, switch, and (admins) start new ones ---------- */
+function openSeasons() {
+  if (!S.me) return openAuth('login');
+  const label = { voting: 'Voting open', closed: 'Voting closed', revealed: 'Votes revealed', ended: 'Ended' };
+  const yr = new Date().getFullYear() + (new Date().getMonth() > 9 ? 1 : 0);
+  openModal(`<h2>My votes</h2><p class="sub">Each vote is its own final tribal — its own jury, Final 4, questions and results. Join as many as you're invited to.</p>
+    <form id="jcf" class="askbox"><h3 style="margin-top:0">Join a vote</h3>
+      <label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="From your host — 6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
+      <p class="note">You'll take a seat on the jury. The host moves the Final 4 into the hot seats.</p>
+      <p class="err" role="alert"></p><button class="btn" type="submit">Join the vote</button></form>
+    <h3>${S.me.isAdmin ? 'All votes' : 'Your votes'}</h3>
+    <div class="members">${S.seasons.map(x => `<div class="mrow"><span>${esc(x.name)} <small>${label[x.status]}${x.joined ? '' : ' · not seated'}${x.code ? ' · code ' + esc(x.code) : ''}</small></span><span class="acts">${S.season && x.id === S.season.id ? '<span class="pill">Viewing</span>' : `<button class="btn ghost sm" data-go="${esc(x.id)}">Enter</button>`}</span></div>`).join('') || '<p class="note">You haven\'t joined a vote yet.</p>'}</div>
+    <h3>Host your own vote</h3>
+    <form id="nsf"><label>Name<input name="name" maxlength="60" required placeholder="e.g. O'Connor Sponsored Survivor ${yr}"></label>
+    <p class="note">You'll be its host: you get a join code to share, seat the Final 4 and end the vote.</p>
+    <p class="err" role="alert"></p><button class="btn" type="submit">Create the vote</button></form>`, 'wide');
+  sheet.querySelectorAll('[data-go]').forEach(b => { b.onclick = async () => { api.seasonId = b.dataset.go; if (await act(api.state())) { closeModal(); if (view !== 'orbit') goTo('orbit'); toast('Now in ' + S.season.name + '.'); } }; });
+  $('#jcf', sheet).onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.joinCode(new FormData(e.target).get('code'))); closeModal(); render(); toast(`You join the jury of ${S.season.name}.`); goTo('jury'); }
+    catch (x) { e.target.querySelector('.err').textContent = x.message; }
+  };
+  const nsf = $('#nsf', sheet);
+  if (nsf) nsf.onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.createSeason(new FormData(e.target).get('name'))); render(); toast(`${S.season.name} is open. Join code: ${S.season.code}`); openHost(); }
+    catch (x) { nsf.querySelector('.err').textContent = x.message; }
+  };
+}
+
+/* =========================================================
+   START
+   ========================================================= */
+const api = await makeApi();
+api.seasonId = pref.get('ryoft-season');
+try { adopt(await api.state()); } catch (e) { adopt({ me: null, seasons: [], leaderboard: [], season: null }); }
+$('#dock').classList.add('hide');
+render();
+if (api.demo) {
+  const d = $('#demo'); d.hidden = false;
+  d.innerHTML = '<details><summary>Preview mode · sample code <b>TIKI26</b></summary><p>Sample players; accounts and votes stay in this browser. Your first account is the admin. Sign up, then join the sample vote with code <b>TIKI26</b>.</p><button id="rst">Reset preview</button></details>';
+  if (innerWidth >= 640) d.querySelector('details').open = true;
+  $('#rst').onclick = () => { api.reset(); location.reload(); };
+}
+camera.position.copy(flyCurve.getPointAt(0)); camera.lookAt(0, 0, 0);
+window.__ryoftStarted = true;
+tick();
+setTimeout(startFly, 300);
+setInterval(async () => {
+  if (api.demo || document.hidden || modal.classList.contains('open')) return;
+  try { adopt(await api.state()); render(); } catch (e) { /* offline for a moment */ }
+}, 15000);
