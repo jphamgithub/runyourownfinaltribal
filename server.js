@@ -50,7 +50,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4']]) {
+  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER']]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -65,11 +65,11 @@ const nodemailer = require('nodemailer');
   const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at };
   const season = r => r && { id: r.id, name: r.name, code: r.code, hostId: r.host_id, votingOpen: !!r.voting_open, revealed: !!r.revealed, revealOrder: JSON.parse(r.reveal_order), createdAt: r.created_at, endedAt: r.ended_at, emailedAt: r.emailed_at, emailNote: r.email_note,
     idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null, banner: r.banner || '', finalSeats: r.final_seats || 4 };
-  const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
+  const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, flameUntil: r.flame_until || 0, name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
   const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at, idol: !!r.idol });
-  const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look FROM members m JOIN users u ON u.id = m.user_id';
+  const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look, u.flame_until FROM members m JOIN users u ON u.id = m.user_id';
   const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats' };
-  const USER_COLS = { bestMs: 'best_ms', look: 'look' };
+  const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until' };
   const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
   const patch = async (table, cols, id, p) => {
     const keys = Object.keys(p).filter(k => cols[k]);
@@ -243,6 +243,7 @@ const nodemailer = require('nodemailer');
     return null;
   }));
 
+  app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
   app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
   app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats)).id; }));

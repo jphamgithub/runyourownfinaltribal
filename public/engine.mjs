@@ -33,6 +33,8 @@ export function cleanLook(l) {
   const n = (v, max) => { v = Math.floor(Number(v)); return Number.isFinite(v) && v >= 0 && v < max ? v : 0; };
   return { build: l.build === 'm' ? 'm' : 'f', skin: n(l.skin, LOOK.skin), hair: n(l.hair, LOOK.hair), hairColor: n(l.hairColor, LOOK.hairColor) };
 }
+export async function igniteMe(store, me) { need(me); await store.updateUser(me.id, { flameUntil: Date.now() + 2 * 3600e3 }); }
+const flameOf = m => (m.flameUntil && m.flameUntil > Date.now() ? m.flameUntil : 0);
 export async function updateLook(store, me, look) { need(me); (await store.updateUser(me.id, { look: cleanLook(look) })); }
 
 export async function validateSignup(b, store) {
@@ -321,8 +323,8 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
-    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt })),
-    jurors: members.filter(m => m.role === 'jury').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m) })),
+    jurors: members.filter(m => m.role === 'jury').map(m => ({ flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
@@ -368,7 +370,7 @@ export class MemoryStore {
   insertSeason(s) { const x = { id: this.nid('s'), ...s }; this.d.seasons.push(x); return { ...x }; }
   updateSeason(id, p) { Object.assign(this.d.seasons.find(x => x.id === id), p); }
   listUsers() { return this.d.users.filter(u => u.hash !== undefined).slice().sort((a, b) => a.displayName.localeCompare(b.displayName)); }
-  _join(m) { const u = this.getUserById(m.userId) || {}; return { ...m, name: u.displayName, username: u.username, email: u.email, look: cleanLook(u.look) }; }
+  _join(m) { const u = this.getUserById(m.userId) || {}; return { ...m, flameUntil: u.flameUntil || 0, name: u.displayName, username: u.username, email: u.email, look: cleanLook(u.look) }; }
   getMember(sid, uid) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); return m ? this._join(m) : null; }
   listMembers(sid) { return this.d.members.filter(x => x.seasonId === sid).sort((a, b) => a.roleAt - b.roleAt).map(m => this._join(m)); }
   upsertMember(m) {

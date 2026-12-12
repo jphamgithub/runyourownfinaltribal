@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +42,7 @@ function realApi() {
     setLook: look => call('POST', 'look' + qs(), { look }),
     challenge: ms => call('POST', 'challenge' + qs(), { ms }),
     createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
+    flame: () => call('POST', 'flame', {}),
     mySeat: role => call('POST', sp('myseat'), { role }),
     join: code => call('POST', sp('join'), { code }),
     joinCode: (code, watch) => call('POST', 'join', { code, watch: !!watch }),
@@ -89,6 +90,7 @@ function demoApi() {
     setLook: run(async l => await updateLook(store, me(), l)),
     challenge: run(async ms => await recordRun(store, me(), ms)),
     createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
+    flame: run(async () => await igniteMe(store, me())),
     mySeat: run(async r => await setMySeat(store, me(), api.seasonId, r)),
     join: run(async code => await joinSeason(store, me(), api.seasonId, code)),
     joinCode: run(async (code, watch) => { api.seasonId = await joinByCode(store, me(), code, watch ? 'spectator' : 'jury'); }),
@@ -773,6 +775,7 @@ function makeShark() {
   return g;
 }
 const seaShark = makeShark(); seaShark.scale.setScalar(1.3); scene.add(seaShark);
+const sharkHit = new THREE.Mesh(new THREE.SphereGeometry(4.2, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); seaShark.add(sharkHit);
 const wake = new THREE.Mesh(new THREE.RingGeometry(0.6, 3.2, 20), new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.22, depthWrite: false }));
 wake.rotation.x = -Math.PI / 2; scene.add(wake);
 const spit = new THREE.Group(); spit.position.set(FIRE.x, 1.55, FIRE.z); spit.visible = false; scene.add(spit);
@@ -785,29 +788,35 @@ const spit = new THREE.Group(); spit.position.set(FIRE.x, 1.55, FIRE.z); spit.vi
 let sharkCooking = false;
 const fireHit = new THREE.Mesh(new THREE.SphereGeometry(1.6, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); fireHit.position.set(FIRE.x, 1, FIRE.z); scene.add(fireHit);
 // Ten quick taps on the fire set the player's head ablaze for two hours.
-const CROWN_KEY = 'ryoft-crown';
 let fireTaps = [];
-const crownUntil = () => { const v = +pref.get(CROWN_KEY + ':' + (S && S.me ? S.me.id : '')) || 0; return v > Date.now() ? v : 0; };
+function catchShark() {
+  if (sharkCooking) return toast('One shark is enough for the fire. Let him cook.');
+  sharkCooking = true; spit.visible = true; seaShark.visible = false; wake.visible = false;
+  toast('Got him! You haul the shark in and set him over the fire.');
+  setTimeout(() => { sharkCooking = false; spit.visible = false; seaShark.visible = true; wake.visible = true; toast('The shark is eaten. Another one has been spotted offshore…'); }, 45000);
+}
 function tapFire() {
-  sharkCooking = !sharkCooking; spit.visible = sharkCooking;
-  toast(sharkCooking ? 'You spear a shark and set him over the fire. Dinner!' : 'The shark slips off the spit and swims away. Rude.');
   const now = performance.now(); fireTaps = fireTaps.filter(t => now - t < 3000); fireTaps.push(now);
-  if (fireTaps.length === 7) toast('The fire is getting hungry for attention…');
+  f_wob = 0.3;
+  if (fireTaps.length === 5) toast('The fire flickers. Keep going…');
   if (fireTaps.length >= 10) {
     fireTaps = [];
     if (!S || !S.me) return toast('Log in first — the fire only crowns castaways.');
-    pref.set(CROWN_KEY + ':' + S.me.id, String(Date.now() + 2 * 3600e3));
-    applyCrown(); toast('🔥 The fire chooses you. Your head is ablaze for two hours.');
+    api.flame().then(st => { adopt(st); render(); toast('🔥 The fire chooses you. Your head is ablaze for two hours — everyone can see it.'); }).catch(e => toast(e.message));
   }
 }
+let f_wob = 0;
 const crownSprites = new Map();
+function flameOfAvatar(av) {
+  const id = av.userData.pid; if (!S || !id) return 0;
+  const p = S.finalists.find(x => x.id === id) || S.jurors.find(x => x.id === id);
+  return p && p.flame > Date.now() ? p.flame : 0;
+}
 function applyCrown() {
-  const on = S && S.me && crownUntil();
-  const mine = S && S.me ? (hotAvatars.concat([...juryAvatars.values()])).filter(a => a.userData.pid === S.me.id) : [];
-  for (const [av, sp] of crownSprites) if (!on || !mine.includes(av)) { sp.parent && sp.parent.remove(sp); crownSprites.delete(av); }
-  if (!on) return;
-  for (const av of mine) {
-    if (crownSprites.has(av) || !av.userData.head) continue;
+  const avs = hotAvatars.concat([...juryAvatars.values()]);
+  for (const [av, sp] of crownSprites) if (!avs.includes(av) || !flameOfAvatar(av)) { sp.parent && sp.parent.remove(sp); crownSprites.delete(av); }
+  for (const av of avs) {
+    if (crownSprites.has(av) || !av.userData.head || !flameOfAvatar(av)) continue;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff7a1a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
     sp.scale.set(0.5, 0.75, 1); sp.position.set(0, 0.2, 0); av.userData.head.add(sp);
     const inner = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -815,7 +824,7 @@ function applyCrown() {
     crownSprites.set(av, sp);
   }
 }
-setInterval(() => { if (S && crownSprites.size && !crownUntil()) applyCrown(); }, 20000);
+setInterval(() => { if (S) applyCrown(); }, 15000);
 
 /* =========================================================
    SYNC SCENE WITH STATE
@@ -967,6 +976,7 @@ function pick(e) {
   if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
   for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
   if (ray.intersectObject(hostMan, true).length) return openHostMenu();
+  if (seaShark.visible && ray.intersectObject(sharkHit, false).length) return catchShark();
   if (ray.intersectObject(fireHit, false).length) return tapFire();
   const hit = ray.intersectObjects(pickables, true)[0];
   if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
