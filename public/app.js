@@ -919,12 +919,50 @@ function juryPose() {
   // portrait phones sit a little closer and higher so the Final 4 aren't tiny behind the fire
   return camera.aspect < 1 ? { pos: V(0, 4.3, FIRE.z - 5.2), look: V(0, 1.5, 5) } : { pos: V(0, 3.9, FIRE.z - 7.5), look: V(0, 1.45, 5) };
 }
+// free roam: walk the island on foot (WASD / arrow keys, or the on-screen stick on a phone; drag to look)
+const roam = { x: 0, z: -12, yaw: 0, pitch: -0.05, vx: 0, vz: 0 };
+const roamDir = () => V(Math.sin(roam.yaw) * Math.cos(roam.pitch), Math.sin(roam.pitch), Math.cos(roam.yaw) * Math.cos(roam.pitch));
+const roamPose = () => { const pos = V(roam.x, 1.7, roam.z); return { pos, look: pos.clone().add(roamDir().multiplyScalar(10)) }; };
+const keys = new Set();
+const typing = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '') || modal.classList.contains('open');
+addEventListener('keydown', e => { if (!typing()) { const k = e.key.toLowerCase(); if ('wasd'.includes(k) && k.length === 1 || e.key.startsWith('Arrow')) { keys.add(k); if (ctl.mode === 'roam') e.preventDefault(); } } });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+function startRoam() {
+  const c = camera.position, r = Math.min(Math.hypot(c.x - FIRE.x, c.z - FIRE.z), 26);
+  const a = Math.atan2(c.x - FIRE.x, c.z - FIRE.z);
+  roam.x = FIRE.x + Math.sin(a) * Math.max(r, 7); roam.z = FIRE.z + Math.cos(a) * Math.max(r, 7);
+  roam.yaw = Math.atan2(FIRE.x - roam.x, FIRE.z - roam.z); roam.pitch = -0.08;
+  goToPose(roamPose(), 'roam');
+}
+const roamBtn = document.createElement('button'); roamBtn.id = 'roamBtn'; roamBtn.type = 'button'; roamBtn.hidden = true; document.body.appendChild(roamBtn);
+const stick = document.createElement('div'); stick.id = 'stick'; stick.hidden = true; stick.innerHTML = '<i></i>'; document.body.appendChild(stick);
+function syncRoamUi() {
+  const on = ctl.mode === 'roam' || view === 'roam';
+  roamBtn.hidden = !showLabels || view === 'booth' || view === 'jury';
+  roamBtn.textContent = on ? '⟲ Back to the fire' : '🧭 Free roam';
+  stick.hidden = !(on && matchMedia('(pointer: coarse)').matches);
+}
+roamBtn.onclick = () => { if (view === 'roam') goTo('orbit'); else startRoam(); syncRoamUi(); };
+{ // on-screen stick
+  let id = null, cx = 0, cy = 0; const knob = stick.firstChild;
+  const set = (x, y) => { const m = Math.hypot(x, y), k = m > 1 ? 1 / m : 1; roam.vx = x * k; roam.vz = y * k; knob.style.transform = `translate(${x * k * 34}px,${y * k * 34}px)`; };
+  stick.addEventListener('pointerdown', e => { id = e.pointerId; stick.setPointerCapture(id); const r = stick.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; set((e.clientX - cx) / 40, (e.clientY - cy) / 40); e.stopPropagation(); });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === id) set((e.clientX - cx) / 40, (e.clientY - cy) / 40); });
+  const end = e => { if (e.pointerId === id) { id = null; set(0, 0); } };
+  stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+}
 const boothPose = () => ({ pos: V(BOOTH.x + 2.5, 2.1, BOOTH.z + 0.3), look: V(BOOTH.x, 1.1, BOOTH.z) });
+function goToPose(to, after, dur = 1.4) {
+  ctl.onArrive = null;
+  Object.assign(ctl, { from: { pos: camera.position.clone(), look: look.clone() }, to, t: 0, after, mode: 'move', yaw: 0, pitch: 0, dur: REDUCED ? 0.01 : dur });
+  view = after; renderDock(); syncRoamUi();
+}
 function goTo(mode, dur = 1.8) {
   ctl.onArrive = null;
   const to = mode === 'orbit' ? orbitPose() : mode === 'jury' ? juryPose() : boothPose();
   Object.assign(ctl, { from: { pos: camera.position.clone(), look: look.clone() }, to, t: 0, after: mode, mode: 'move', yaw: 0, pitch: 0, dur: REDUCED ? 0.01 : dur });
-  view = mode; updateOwnAvatar(); renderDock();
+  view = mode; updateOwnAvatar(); renderDock(); syncRoamUi();
 }
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 const flyCurve = new THREE.CatmullRomCurve3([V(190, 70, 95), V(120, 46, 62), V(70, 26, 34), V(36, 13, 13), V(23, 9.5, 8)]);
@@ -940,7 +978,7 @@ function endFly() {
   flown = true;
   if (ctl.mode === 'fly' && !REDUCED) goTo('orbit', 1.4);
   else { const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look); ctl.mode = 'orbit'; view = 'orbit'; }
-  showLabels = true;
+  showLabels = true; syncRoamUi();
   $('#intro').classList.add('gone'); $('#dock').classList.remove('hide');
   renderDock();
 }
@@ -957,12 +995,25 @@ function updateCam(dt) {
     if (ctl.t >= 1) endFly();
   } else if (ctl.mode === 'move') {
     ctl.t += dt / ctl.dur; const e = ease(Math.min(ctl.t, 1));
+    if (ctl.after === 'roam') ctl.to = roamPose();
     camera.position.lerpVectors(ctl.from.pos, ctl.to.pos, e); look.lerpVectors(ctl.from.look, ctl.to.look, e);
     if (ctl.t >= 1) { ctl.mode = ctl.after; if (ctl.onArrive) { const f = ctl.onArrive; ctl.onArrive = null; f(); } }
   } else if (ctl.mode === 'orbit') {
     ctl.idle += dt;
     if (ctl.idle > 8 && !REDUCED) ctl.theta += dt * 0.035;
     const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look);
+  } else if (ctl.mode === 'roam') {
+    const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - roam.vz;
+    const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + roam.vx;
+    if (f || r) {
+      const sp = 4.6 * dt, m = Math.hypot(f, r) > 1 ? Math.hypot(f, r) : 1;
+      roam.x += (Math.sin(roam.yaw) * f + Math.cos(roam.yaw) * -r) * sp / m; roam.z += (Math.cos(roam.yaw) * f - Math.sin(roam.yaw) * -r) * sp / m;
+      let dx = roam.x - FIRE.x, dz = roam.z - FIRE.z, d = Math.hypot(dx, dz);
+      if (d < 2.6) { dx = dx / (d || 1) * 2.6; dz = dz / (d || 1) * 2.6; roam.x = FIRE.x + dx; roam.z = FIRE.z + dz; }
+      if (d > 62) { roam.x = FIRE.x + dx / d * 62; roam.z = FIRE.z + dz / d * 62; }
+    }
+    const p = roamPose(); camera.position.copy(p.pos); look.copy(p.look);
+    fovTarget = camera.aspect < 1 ? 72 : 62;
   } else if (ctl.mode === 'jury' || ctl.mode === 'booth') {
     const p = ctl.mode === 'jury' ? juryPose() : boothPose();
     camera.position.copy(p.pos);
@@ -990,6 +1041,7 @@ canvas.addEventListener('pointermove', e => {
   dragDist += Math.abs(dx) + Math.abs(dy); ctl.idle = 0;
   if (ptrs.size === 2) { if (ctl.mode === 'orbit') ctl.radius = clamp(radius0 * pinch0 / Math.max(pinchDist(), 1), 11, 44); return; }
   if (ctl.mode === 'orbit') { ctl.theta -= dx * 0.005; ctl.phi = clamp(ctl.phi - dy * 0.004, 0.5, 1.32); }
+  else if (ctl.mode === 'roam') { roam.yaw -= dx * 0.005; roam.pitch = clamp(roam.pitch - dy * 0.004, -0.9, 0.9); }
   else if (ctl.mode === 'jury' || ctl.mode === 'booth') { ctl.yaw = clamp(ctl.yaw - dx * 0.003, -1, 1); ctl.pitch = clamp(ctl.pitch - dy * 0.002, -0.35, 0.35); }
 });
 const endPtr = e => {
