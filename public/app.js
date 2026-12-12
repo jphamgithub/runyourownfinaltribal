@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +31,7 @@ function realApi() {
     return j;
   };
   const api = { demo: false, seasonId: null };
-  const qs = () => api.seasonId ? '?season=' + encodeURIComponent(api.seasonId) : '';
+  const qs = () => { const p = new URLSearchParams(); if (api.seasonId) p.set('season', api.seasonId); if (api.watchCode) p.set('watch', api.watchCode); const t = p.toString(); return t ? '?' + t : ''; };
   const sp = p => `seasons/${encodeURIComponent(api.seasonId)}/${p}`;
   return Object.assign(api, {
     state: () => call('GET', 'state' + qs()),
@@ -41,13 +41,15 @@ function realApi() {
     logout: () => call('POST', 'logout' + qs(), {}),
     setLook: look => call('POST', 'look' + qs(), { look }),
     challenge: ms => call('POST', 'challenge' + qs(), { ms }),
-    createSeason: name => call('POST', 'seasons', { name }),
+    createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
+    mySeat: role => call('POST', sp('myseat'), { role }),
     join: code => call('POST', sp('join'), { code }),
-    joinCode: code => call('POST', 'join', { code }),
+    joinCode: (code, watch) => call('POST', 'join', { code, watch: !!watch }),
     savePitch: text => call('POST', sp('pitch'), { text }),
     ask: (text, toId) => call('POST', sp('question'), { text, toId }),
     answer: (questionId, text) => call('POST', sp('answer'), { questionId, text }),
     vote: (finalistId, drawing) => call('POST', sp('vote'), { finalistId, drawing }),
+    setBanner: text => call('POST', sp('banner'), { text }),
     claimIdol: () => call('POST', sp('idol/claim'), {}),
     giveIdol: userId => call('POST', sp('idol/give'), { userId }),
     host: (action, body = {}) => call('POST', sp('host/' + action), body)
@@ -69,7 +71,7 @@ function demoApi() {
   };
   const me = () => session ? store.getUserById(session) : null;
   const api = { demo: true, seasonId: null, lastEmail: null };
-  const st = () => stateFor(store, me(), api.seasonId);  // async: callers await it
+  const st = () => stateFor(store, me(), api.seasonId, api.watchCode);  // async: callers await it
   const run = fn => async (...a) => {
     try { await fn(...a); } catch (e) { throw new Error(e.message); }
     save(); return st();
@@ -86,11 +88,13 @@ function demoApi() {
     logout: run(async () => { session = null; }),
     setLook: run(async l => await updateLook(store, me(), l)),
     challenge: run(async ms => await recordRun(store, me(), ms)),
-    createSeason: run(async name => { api.seasonId = (await createSeason(store, me(), name)).id; }),
+    createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
+    mySeat: run(async r => await setMySeat(store, me(), api.seasonId, r)),
     join: run(async code => await joinSeason(store, me(), api.seasonId, code)),
-    joinCode: run(async code => { api.seasonId = await joinByCode(store, me(), code); }),
+    joinCode: run(async (code, watch) => { api.seasonId = await joinByCode(store, me(), code, watch ? 'spectator' : 'jury'); }),
     savePitch: run(async t => await savePitch(store, me(), api.seasonId, t)),
     ask: run(async (t, to) => await askQuestion(store, me(), api.seasonId, t, to)),
+    setBanner: run(async t => await setBanner(store, me(), api.seasonId, t)),
     claimIdol: run(async () => await claimIdol(store, me(), api.seasonId)),
     giveIdol: run(async u => await giveIdol(store, me(), api.seasonId, u)),
     answer: run(async (q, t) => await answerQuestion(store, me(), api.seasonId, q, t)),
@@ -349,10 +353,17 @@ for (const x of [-7.6, 7.6]) scene.add(mesh(new THREE.CylinderGeometry(0.22, 0.2
 const logStoolMat = std(0x5b3a20);
 const deck = mesh(new THREE.BoxGeometry(13, 0.35, 2.8), std(0x6b4a2b), 0, 0.175, 5.3);
 scene.add(deck);
-const hotTorches = SEATS.map(p => {
-  scene.add(mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.5, 12), logStoolMat, p.x, p.y + 0.25, p.z));
+const hotStools = [], hotTorches = SEATS.map(p => {
+  const st = mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.5, 12), logStoolMat, p.x, p.y + 0.25, p.z); scene.add(st); hotStools.push(st);
   return torch(p.x, 7.3, 2.6, 0.62);
 });
+const seatXs = n => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * -2.8);
+function layoutSeats(n) {
+  const xs = seatXs(n);
+  hotStools.forEach((st, i) => { st.visible = i < n; if (i < n) st.position.x = xs[i]; });
+  hotTorches.forEach((t, i) => { if (t && t.position) { t.visible = i < n; if (i < n) t.position.x = xs[i]; } });
+  return xs;
+}
 
 // ---- jury bench (two arcs) ----
 const juryGroup = new THREE.Group(); scene.add(juryGroup);
@@ -449,7 +460,7 @@ function buildJuryBench(n) {
 
 /* ---- the hidden idol: a small tree-mail post somewhere outside the fence ---- */
 const idolObj = new THREE.Group(); idolObj.visible = false; scene.add(idolObj);
-const idolHit = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+const idolHit = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
 let idolGlint;
 {
   const post = mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 6), std(0x6b4a2b), 0, 0.47, 0); idolObj.add(post);
@@ -458,23 +469,117 @@ let idolGlint;
   const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.1), new THREE.MeshStandardMaterial({ color: 0xb3261e, side: THREE.DoubleSide, roughness: 0.9 }));
   cloth.position.set(-0.08, 0.88, 0); idolObj.add(cloth);
   idolGlint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-  idolGlint.scale.set(0.5, 0.5, 1); idolGlint.position.set(0.13, 0.95, 0.1); idolObj.add(idolGlint);
+  idolGlint.scale.set(0.8, 0.8, 1); idolGlint.position.set(0.13, 0.95, 0.1); idolObj.add(idolGlint);
   idolHit.position.y = 0.6; idolObj.add(idolHit);
 }
 let idolSeason = null, idolWiggle = 0, idolTaps = [];
+// Everything hidden outside the fence is re-rolled on every page load and for every vote.
+const rockMat = std(0x4b5048), fernMat = std(0x2d5a2a);
+function addCover(g) {
+  const r = mesh(new THREE.IcosahedronGeometry(0.3, 0), rockMat, 0.34, 0.1, 0.12); r.scale.set(1, 0.6, 0.9); g.add(r);
+  const f = mesh(new THREE.ConeGeometry(0.2, 0.5, 5), fernMat, -0.3, 0.22, 0.2); g.add(f);
+}
+const FINDS = [];
+function makeFind(kind) {
+  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  const mound = mesh(new THREE.SphereGeometry(0.28, 10, 6), std(0xcdb27a), 0, 0, 0); mound.scale.y = 0.3; g.add(mound);
+  if (kind === 'bottle') {
+    const b = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.34, 10), std(0x7fd0c0, { transparent: true, opacity: 0.75, roughness: 0.15 }), 0, 0.12, 0); b.rotation.z = Math.PI / 2 - 0.2; g.add(b);
+    const c = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), std(0x8a5a2b), 0.19, 0.16, 0); c.rotation.z = Math.PI / 2; g.add(c);
+  } else if (kind === 'tiki') {
+    g.add(mesh(new THREE.BoxGeometry(0.2, 0.46, 0.2), std(0x6b4a2b), 0, 0.25, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.26, 0.2, 0.22), std(0x5a3b22), 0, 0.58, 0));
+    for (const x of [-0.06, 0.06]) g.add(mesh(new THREE.BoxGeometry(0.05, 0.04, 0.02), std(0x120b06), x, 0.6, 0.12));
+  } else if (kind === 'shell') {
+    const sh = mesh(new THREE.ConeGeometry(0.12, 0.3, 8), std(0xf1c9b5, { roughness: 0.4 }), 0, 0.1, 0); sh.rotation.z = Math.PI / 2; g.add(sh);
+    g.add(mesh(new THREE.SphereGeometry(0.1, 10, 8), std(0xe9b9a2, { roughness: 0.4 }), -0.14, 0.1, 0));
+  } else {
+    const body = mesh(new THREE.SphereGeometry(0.13, 10, 8), std(0xb3321e), 0, 0.1, 0); body.scale.set(1.3, 0.55, 1); g.add(body);
+    for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.SphereGeometry(0.06, 8, 6), std(0xc23e26), x, 0.12, 0.12));
+  }
+  addCover(g);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.3; g.add(hit);
+  const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff1b8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  glint.scale.set(0.55, 0.55, 1); glint.position.y = 0.35; g.add(glint);
+  const f = { g, hit, kind, glint, taps: [], wig: 0, period: 5 + Math.random() * 4, phase: Math.random() * 9 };
+  FINDS.push(f); return f;
+}
+['bottle', 'tiki', 'shell', 'shell', 'crab'].forEach(makeFind);
 function placeIdol(seasonId) {
   if (seasonId === idolSeason) return;
   idolSeason = seasonId;
-  idolObj.visible = !!seasonId;
+  idolObj.visible = !!seasonId; FINDS.forEach(f => { f.g.visible = !!seasonId; f.taps = []; });
   if (!seasonId) return;
-  // same hiding spot for everyone in this vote, different for every vote
-  const h = hashOf('idol:' + seasonId), h2 = hashOf(seasonId + ':spot');
-  let a = (h % 3600) / 3600 * Math.PI * 2;
-  if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.45) a += 0.9;           // not in the entrance
-  const r = 16.9 + (h2 % 100) / 100 * 2.4;
-  idolObj.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-  idolObj.rotation.y = (h2 % 628) / 100;
+  const taken = [];
+  const put = (g, rot = true) => {
+    for (let k = 0; k < 60; k++) {
+      let a = Math.random() * Math.PI * 2;
+      if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.45) continue;           // keep the entrance clear
+      const r = 17.6 + Math.random() * 12.5, x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (taken.some(t => Math.hypot(t[0] - x, t[1] - z) < 9)) continue;
+      taken.push([x, z]); g.position.set(x, 0, z); g.rotation.y = Math.random() * 6.28; return;
+    }
+  };
+  put(idolObj); FINDS.forEach(f => put(f.g));
 }
+const FORTUNES = [
+  'The tiki grins. A voice says: "Never trust a man who won\'t share his rice."',
+  'Carved into the base: "Alliances are just promises with a deadline."',
+  'A tiny scroll reads: "He who rations the fire, rations the vote."',
+  'The tiki blinks. You swear it did. Nobody will believe you.'];
+const WHISPERS = ['You hold the shell to your ear. It whispers: "…swap the vote…"  Probably nothing.', 'Inside the shell: the sound of someone arguing about who really did the work around camp.', 'The shell is just a shell. But it\'s a very nice shell.', 'You hear the ocean… and someone quietly eating the last of the coconut.'];
+const PINCHES = ['The crab pinches your ego and scuttles off. Fair.', 'Ow! The crab just voted you out of the sand.', 'A crab. It has no alliances and no mercy.'];
+const pickOf = a => a[Math.floor(Math.random() * a.length)];
+async function tapFind(f) {
+  const now = performance.now();
+  f.taps = f.taps.filter(t => now - t < 3500); f.taps.push(now); f.wig = 0.5;
+  if (f.taps.length < 2) return toast(f.kind === 'crab' ? 'Something skitters under the rock…' : 'Something glints in the sand…');
+  f.taps = [];
+  if (f.kind === 'bottle') return openBannerEditor();
+  toast(f.kind === 'tiki' ? pickOf(FORTUNES) : f.kind === 'shell' ? pickOf(WHISPERS) : pickOf(PINCHES));
+}
+function openBannerEditor() {
+  if (!S.me) return toast('A message in a bottle! Log in to write back.');
+  if (!S.season || (!S.me.role && !S.me.isHost)) return toast('A message in a bottle — but only people in this vote can answer it.');
+  if (S.season.endedAt) return toast('The note inside is faded. This season is over.');
+  openModal(`<h2>A message in a bottle</h2><p class="sub">It says: <i>“Name your tribe. Hang the new name over Tribal Council for everyone in this vote to see.”</i></p>
+    <form id="bf"><label>Tribe name<input name="t" maxlength="40" autocomplete="off" value="${esc(S.season.banner || '')}" placeholder="${esc(S.season.name)}"></label>
+    <p class="err" role="alert"></p><button class="btn" type="submit">Hang the banner</button></form>`);
+  $('#bf', sheet).onsubmit = async e => {
+    e.preventDefault();
+    try { adopt(await api.setBanner(new FormData(e.target).get('t'))); closeModal(); render(); toast('The banner is up at Tribal Council.'); }
+    catch (x) { sheet.querySelector('.err').textContent = x.message; }
+  };
+}
+
+/* ---- the tribe banner, hung from the arch behind the hot seats ---- */
+const bannerCv = document.createElement('canvas'); bannerCv.width = 1024; bannerCv.height = 170;
+const bannerTex = new THREE.CanvasTexture(bannerCv); bannerTex.colorSpace = THREE.SRGBColorSpace; bannerTex.anisotropy = 4;
+let bannerText = null;
+function drawBanner(text) {
+  const g = bannerCv.getContext('2d'), w = bannerCv.width, h = bannerCv.height;
+  g.fillStyle = '#6e2a1a'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#e1b96e'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+  g.fillStyle = '#f3e3b9'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 96; g.font = `800 ${size}px Cinzel, Georgia, serif`;
+  while (g.measureText(text).width > w - 90 && size > 28) { size -= 4; g.font = `800 ${size}px Cinzel, Georgia, serif`; }
+  g.fillText(text, w / 2, h / 2 + 4);
+  bannerTex.needsUpdate = true;
+}
+const bannerGroup = new THREE.Group(); bannerGroup.visible = false; scene.add(bannerGroup);
+{
+  const mat = new THREE.MeshBasicMaterial({ map: bannerTex, toneMapped: false });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.5), mat); front.position.set(0, 3.55, 8.0); front.rotation.y = Math.PI; bannerGroup.add(front);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.5), mat); back.position.set(0, 3.55, 8.6); bannerGroup.add(back);
+  for (const x of [-4.1, 4.1]) bannerGroup.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5), std(0xb89a62), x, 4.6, 8.3));
+}
+function updateBanner() {
+  bannerGroup.visible = !!S.season;
+  if (!S.season) return;
+  const t = (S.season.banner || S.season.name || '').toUpperCase();
+  if (t !== bannerText) { bannerText = t; drawBanner(t); }
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bannerText) drawBanner(bannerText); });
 
 /* ---- avatars: seated castaways with real proportions ---- */
 const SKIN = [0xf3d2b3, 0xe6b48c, 0xc98e62, 0xa86b43, 0x7d4a2c, 0x56331f];
@@ -578,7 +683,7 @@ const labels = new Map();
 function setLabel(key, obj, y, html, cls, onClick) {
   let L = labels.get(key);
   if (!L) { const el = document.createElement(onClick ? 'button' : 'div'); labelBox.appendChild(el); L = { el }; labels.set(key, L); }
-  Object.assign(L, { obj, y, w: 0, prio: /empty/.test(cls) ? 1 : /plaque/.test(cls) ? 3 : /nametag/.test(cls) ? 2 : 0 });
+  Object.assign(L, { obj, y, w: 0, prio: /speech/.test(cls) ? 9 : /empty/.test(cls) ? 1 : /plaque/.test(cls) ? 3 : /nametag/.test(cls) ? 2 : 0 });
   L.el.className = 'tag ' + cls; L.el.innerHTML = html;
   L.el.onclick = onClick || null;
   return L;
@@ -615,6 +720,45 @@ function placeLabels() {
   setLabel('booth', anchor, 0, 'Voting booth', 'booth-tag');
 }
 
+/* ---- the host's spot: a stand-in host on a stool beside the fire ---- */
+const HOST_POS = V(8.6, 0, 0.6);
+const hostSpot = new THREE.Group(); scene.add(hostSpot);
+hostSpot.add(mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.5, 14), std(0x5b3a20), HOST_POS.x, 0.25, HOST_POS.z));
+const hostMat = mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.04, 20), std(0x7a2f1d), HOST_POS.x, 0.02, HOST_POS.z, false); hostSpot.add(hostMat);
+const hostMan = makeAvatar('theHost', '#c9a46a', null, 'host');
+hostMan.position.set(HOST_POS.x, 0.5, HOST_POS.z); hostMan.lookAt(0, 0.5, -2); scene.add(hostMan);
+const HOST_LINES = [
+  'Welcome to Tribal Council. Please keep your hands, feet and alliances inside the circle.',
+  'I have seen grown adults cry over a single grain of rice.',
+  'The fire represents your life here. So, uh, protect it. Or whatever.',
+  'Fun fact: the torches are real. The chill is mandatory.',
+  'Somebody here has been very quiet. Suspiciously quiet.',
+  'Blindsides are like surprise parties, except somebody goes home.',
+  'I get paid in coconuts. Don\'t ask about the exchange rate.',
+  'Voting is easy: write a name, regret it later.',
+  'If you hear rattling outside the fence, that\'s either an idol or a raccoon.',
+  'Do I have a hidden immunity idol? I\'d tell you, but then you\'d vote for me.',
+  'Tonight, the jury will be gracious, forgiving, and absolutely not bitter.',
+  'Pro tip: smile at the finalists. It confuses them.',
+  'That\'s a nice buff. Is it dry-clean only?',
+  'Remember, the person sitting next to you is exactly as nervous as you are. Except me. I\'m perfect.',
+  'The tribe has questions. The tribe also has snacks. Only one of those is true.',
+  'Hot take: the best strategy is bringing good snacks.',
+  'Stop poking me. I\'m a professional.',
+  'I once saw a person win with nothing but a fire and a dream. And a really good speech.',
+  'Pssst. Check behind the rocks. Or don\'t. I\'m not your boss.',
+  'Want to hear a secret? It\'s that I have no idea what\'s going on either.'];
+let hostSaid = -1, hostTimer = 0;
+function hostSpeak() {
+  let k; do { k = Math.floor(Math.random() * HOST_LINES.length); } while (k === hostSaid);
+  hostSaid = k;
+  setLabel('hostsay', hostMan, 1.75, esc(HOST_LINES[k]), 'speech');
+  clearTimeout(hostTimer); hostTimer = setTimeout(() => dropLabels('hostsay'), 5200);
+}
+hostMan.traverse(o => { o.userData.isHost = true; });
+setLabel('hostman', hostMan, 1.5, '<b>The Host</b><span>Tap for a word</span>', 'plaque host', hostSpeak).el.style.setProperty('--c', '#c9a46a');
+
+
 /* =========================================================
    SYNC SCENE WITH STATE
    ========================================================= */
@@ -624,13 +768,15 @@ let hotSig = null, jurySig = null;
 
 function syncScene() {
   placeIdol(S.season ? S.season.id : null);
+  updateBanner();
   const fs = S.finalists;
-  const hs = S.seasonKey + '#' + fs.map(f => [f.id, f.name, f.color, JSON.stringify(f.look), f.pitch ? 1 : 0].join(':')).join('|');
+  const hs = S.seasonKey + '#' + S.seats + '#' + fs.map(f => [f.id, f.name, f.color, JSON.stringify(f.look), f.pitch ? 1 : 0].join(':')).join('|');
   if (hs !== hotSig) {
     hotSig = hs;
     hotAvatars.forEach(a => scene.remove(a)); hotAvatars.length = 0; pickables.length = 0;
     dropLabels('hot');
-    SEATS.forEach((p, i) => {
+    const xs = layoutSeats(S.seats);
+    xs.map(x => V(x, 0.35, 5)).forEach((p, i) => {
       const f = fs[i];
       const av = f ? makeAvatar(f.id, f.color, f.look) : makeAvatar('host' + i, '#86a9d2', null, 'host');
       av.position.set(p.x, p.y + 0.5, p.z); av.lookAt(p.x * 0.4, av.position.y, -9);
@@ -641,7 +787,7 @@ function syncScene() {
         setLabel('hot' + i, av, 1.5, `<b>${esc(f.name)}</b><span>${f.pitch ? 'Read their case' : 'Case coming soon'}</span>`, 'plaque', () => openReader(f.id))
           .el.style.setProperty('--c', f.color);
       } else {
-        setLabel('hot' + i, av, 1.5, '<b>Hot seat open</b><span>The host seats the Final 4</span>', 'plaque empty');
+        setLabel('hot' + i, av, 1.5, `<b>Hot seat open</b><span>The host seats the Final ${S.seats}</span>`, 'plaque empty');
       }
     });
   }
@@ -760,6 +906,8 @@ function pick(e) {
   if (!showLabels) return;
   ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }, camera);
   if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
+  for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
+  if (ray.intersectObject(hostMan, true).length) return hostSpeak();
   const hit = ray.intersectObjects(pickables, true)[0];
   if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
 }
@@ -790,7 +938,12 @@ function animate(t, dt) {
   if (idolObj.visible) {
     idolWiggle = Math.max(0, idolWiggle - dt);
     idolObj.children[1].rotation.z = idolObj.children[2].rotation.z = Math.sin(t * 45) * 0.18 * idolWiggle;
-    const g = (t % 9) / 9; idolGlint.material.opacity = g > 0.94 ? Math.sin((g - 0.94) / 0.06 * Math.PI) * 0.9 : 0;
+    const g = (t % 4.5) / 4.5; idolGlint.material.opacity = g > 0.88 ? Math.sin((g - 0.88) / 0.12 * Math.PI) : 0;
+  }
+  for (const f of FINDS) {
+    if (!f.g.visible) continue;
+    f.wig = Math.max(0, f.wig - dt); f.g.children[1].rotation.z = Math.sin(t * 40) * 0.15 * f.wig;
+    const u = ((t + f.phase) % f.period) / f.period; f.glint.material.opacity = u > 0.93 ? Math.sin((u - 0.93) / 0.07 * Math.PI) * 0.7 : 0;
   }
   for (const f of flames) {
     const k = t * 9 + f.phase;
@@ -898,7 +1051,7 @@ function renderBar() {
         : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Voting closed'} · ${voted} of ${S.jurors.length} jurors voted`;
   const who = $('#who');
   if (S.me) {
-    const role = !S.season ? 'Castaway' : S.me.role === 'finalist' ? 'Final 4' : S.me.role === 'jury' ? 'Jury' : 'Not in this vote';
+    const role = !S.season ? 'Castaway' : S.me.role === 'finalist' ? 'Final ' + S.seats : S.me.role === 'jury' ? 'Jury' : S.me.role === 'spectator' ? 'Watching' : 'Not in this vote';
     who.innerHTML = `<button class="chip" id="meChip" title="Your avatar and challenge time"><span class="dot" style="background:${esc(S.me.color)}"></span><span>${esc(S.me.name)}<small>${role}${S.me.isHost ? ' · Host' : S.me.isAdmin ? ' · Admin' : ''}</small></span></button>`;
     $('#meChip').onclick = openProfile;
   } else who.innerHTML = '';
@@ -908,11 +1061,15 @@ $('#seasonSel').onchange = async e => { api.seasonId = e.target.value; if (await
 function renderDock() {
   if (!S) return;
   const me = S.me, b = [];
-  let hint = '';
-  if (!me) { b.push(['Log in', 'login', 'ghost'], ['Create account', 'register', '']); hint = 'Log in or create an account to enter your vote.'; }
+  let hint = '', hintBtn = false;
+  if (!me && S.season) { b.push(['Read the cases', 'cases', ''], ['Log in to join', 'login', 'ghost'], ['Create account', 'register', 'ghost'], ['Stop watching', 'unwatch', 'ghost']); hint = 'You\'re watching ' + S.season.name + ' as a guest.'; }
+  else if (!me) { b.push(['Create account', 'register', ''], ['Log in', 'login', 'ghost'], ['Watch with a code', 'watchcode', 'ghost']); hint = 'Log in or create an account — or watch a vote as a guest with its code.'; }
   else if (!S.season) { b.push(['Join a vote', 'votes', '']); hint = 'Join a vote with the code from your host, or host your own.'; }
-  else if (!me.role) { if (!S.season.endedAt) b.push(['Take a seat in this vote', 'join', '']); hint = 'You\'re hosting this vote — take a seat on the jury too if you\'re voting.'; }
-  else if (me.role === 'finalist') {
+  else if (!me.role) { if (!S.season.endedAt) { b.push(['Choose your seat', 'seat', 'gold']); hintBtn = true; } hint = 'You\'re hosting this vote.'; }
+  else if (me.role === 'spectator') {
+    if (!S.season.endedAt && !S.revealed) b.push(['Join the jury', 'tojury', '']);
+    hint = 'You\'re watching this vote. You can read everything but not vote.';
+  } else if (me.role === 'finalist') {
     const open = S.questions.filter(q => (!q.toId || q.toId === me.id) && !q.answers.some(a => a.finalistId === me.id)).length;
     b.push(['Edit my case', 'pitch', ''], [open ? `Answer the jury (${open})` : 'Jury questions', 'questions', open ? 'gold' : 'ghost']);
     hint = 'You\'re in the hot seat. The jury reads your case on the plaque above you.';
@@ -922,24 +1079,30 @@ function renderDock() {
       if (S.votingOpen && !S.revealed && me.votesLeft > 0) b.push([me.voted ? 'Play your idol vote' : 'Ready to vote', 'ready', me.voted ? 'gold' : '']);
       b.push(['Stand up', 'overview', 'ghost']);
     }
+    if (!me.voted && !S.season.endedAt && !S.revealed) b.push(['Just watch', 'towatch', 'ghost']);
     const mine = S.questions.find(q => q.jurorId === me.id);
     b.push([mine ? 'Jury questions' : 'Ask the Final 4', 'questions', 'ghost']);
     hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? 'Your vote is locked in the urn.' : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
-  if (S.season) b.push(['Read the cases', 'cases', 'ghost']);
+  if (me && me.isHost && me.role && S.season && !S.season.endedAt && !S.revealed) b.push(['Change my seat', 'seat', 'ghost']);
+  if (S.season && me) b.push(['Read the cases', 'cases', 'ghost']);
   if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
+  b.push(['Leaderboard', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
   const dock = $('#dock');
   let shown = b, more = [];
-  if (innerWidth < 640 && b.length > 3) { shown = b.slice(0, 2); more = b.slice(2); }
+  const cap = !me ? 3 : 2;
+  if (innerWidth < 640 && b.length > cap + 1) { shown = b.slice(0, cap); more = b.slice(cap); }
   dockMore = more;
   dock.innerHTML = shown.map(([t, a, c]) => `<button class="btn ${c}" data-a="${a}">${t}</button>`).join('') + (more.length ? '<button class="btn ghost" data-a="more">More</button>' : '');
   dock.querySelectorAll('button').forEach(x => { x.onclick = () => ACTIONS[x.dataset.a](); });
-  $('#hint').textContent = showLabels ? hint : '';
+  const hn = $('#hint');
+  if (showLabels && hintBtn) { hn.innerHTML = `${esc(hint)}<br><button class="btn gold" id="seatNow">Sit on the jury or take a Final ${S.seats} seat</button>`; $('#seatNow').onclick = openSeat; }
+  else hn.textContent = showLabels ? hint : '';
 }
 
 let dockMore = [];
@@ -955,6 +1118,12 @@ const ACTIONS = {
   login: () => openAuth('login'),
   register: () => openAuth('register'),
   join: () => openJoin(),
+  seat: () => openSeat(),
+  watchcode: () => openWatch(),
+  unwatch: async () => { api.watchCode = null; pref.set('ryoft-watch', ''); api.seasonId = null; pref.set('ryoft-season', ''); await act(api.state(), 'You stopped watching.'); goTo('orbit'); },
+  tojury: async () => { if (await act(api.mySeat('jury'), 'You join the jury.')) goTo('jury'); },
+  towatch: async () => { if (await act(api.mySeat('spectator'), 'You\'re just watching now. Join the jury again any time.')) { if (view !== 'orbit') goTo('orbit'); } },
+  board: () => openBoard(),
   pitch: () => openPitchEditor(),
   sit: () => { goTo('jury'); toast('You take your seat on the jury.'); },
   overview: () => goTo('orbit'),
@@ -1027,7 +1196,7 @@ function openAuth(tab) {
     const data = Object.fromEntries(new FormData(form));
     try {
       if (login) {
-        adopt(await api.login(data)); closeModal(); render();
+        api.watchCode = null; pref.set('ryoft-watch', ''); adopt(await api.login(data)); closeModal(); render();
         toast(`Welcome back, ${S.me.name}.`);
         if (!S.season) openSeasons();
         return;
@@ -1038,7 +1207,7 @@ function openAuth(tab) {
       openChallenge({
         gate: true,
         onWin: async ms => {
-          adopt(await api.register({ ...body, challengeMs: ms }));
+          api.watchCode = null; pref.set('ryoft-watch', ''); adopt(await api.register({ ...body, challengeMs: ms }));
           draft = null; render();
           toast(`Welcome to the island, ${S.me.name}.`);
         },
@@ -1061,10 +1230,50 @@ function openProfile() {
   $('#lo', sheet).onclick = async () => { api.seasonId = null; if (await act(api.logout(), 'Logged out.')) { closeModal(); if (view !== 'orbit') goTo('orbit'); } };
 }
 
+function openSeat() {
+  if (!S.me || !S.season || !S.me.isHost) return;
+  const full = S.finalists.length >= S.seats && S.me.role !== 'finalist';
+  openModal(`<h2>Choose your seat</h2><p class="sub">You're hosting <b>${esc(S.season.name)}</b>. Where do you want to sit? You can change this until the votes are read.</p>
+    <div class="morelist"><button class="btn big ${S.me.role === 'jury' ? 'ghost' : ''}" data-r="jury">${S.me.role === 'jury' ? 'Stay on the jury' : 'Sit on the jury'}</button>
+    <button class="btn big ghost" data-r="finalist" ${full ? 'disabled' : ''}>${S.me.role === 'finalist' ? 'Stay in the Final 4' : full ? 'Final 4 is full — free a hot seat first' : `Take a hot seat (Final ${S.seats})`}</button></div>
+    <button class="btn ghost big" data-r="spectator" style="margin-top:10px">${S.me.role === 'spectator' ? 'Keep watching' : 'Just watch for now'}</button><p class="err" role="alert"></p>`);
+  sheet.querySelectorAll('[data-r]').forEach(b => { b.onclick = async () => {
+    const role = b.dataset.r;
+    if (role === S.me.role) return closeModal();
+    if (role === 'spectator' && !S.me.role) return closeModal();
+    if (await act(api.host('seat', { userId: S.me.id, role }), role === 'jury' ? 'You join the jury.' : role === 'spectator' ? 'You\'re just watching.' : 'You take a hot seat — write your case!')) { closeModal(); if (role === 'jury') goTo('jury'); else if (role === 'finalist') openPitchEditor(); }
+    else sheet.querySelector('.err').textContent = 'That seat didn\'t work — try again.';
+  }; });
+}
+
+function openWatch() {
+  openModal(`<h2>Watch a vote</h2><p class="sub">Enter the join code from the host to watch as a guest. You can read the Final cases and questions, but not vote.</p>
+    <form id="wf"><label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
+    <p class="err" role="alert"></p><button class="btn" type="submit">Watch</button></form>`);
+  $('#wf', sheet).onsubmit = async e => {
+    e.preventDefault();
+    const c = new FormData(e.target).get('code').trim().toUpperCase();
+    try {
+      api.watchCode = c; api.seasonId = null;
+      adopt(await api.state());
+      if (!S.season) { api.watchCode = null; throw new Error('No vote uses that code — check it with your host.'); }
+      pref.set('ryoft-watch', c); closeModal(); render(); goTo('orbit'); toast(`You're watching ${S.season.name}.`);
+    } catch (x) { api.watchCode = null; sheet.querySelector('.err').textContent = x.message; try { adopt(await api.state()); render(); } catch (e2) { /* ignore */ } }
+  };
+}
+
+function openBoard() {
+  const lb = leaderboardHtml(0);
+  openModal(`<h2>Fire-making leaderboard</h2><p class="sub">The fastest times from the mini challenge. Lower is better.</p>${lb || '<p>Nobody has lit a fire yet. Be the first!</p>'}
+    <div class="morelist" style="margin-top:14px">${S.me ? '<button class="btn" id="playc">Play the challenge</button>' : '<button class="btn" id="logc">Log in to play</button>'}</div>`);
+  const pc = $('#playc', sheet); if (pc) pc.onclick = () => { closeModal(); openChallenge(); };
+  const lc = $('#logc', sheet); if (lc) lc.onclick = () => { closeModal(); openAuth('login'); };
+}
+
 function openJoin() {
   if (!S.me) return openAuth('login');
   if (!S.season) return openSeasons();
-  if (S.me.isHost) { act(api.join(''), `You join the jury of ${S.season.name}.`).then(ok => { if (ok) goTo('jury'); }); return; }
+  if (S.me.isHost) return openSeat();
   openModal(`<h2>Join ${esc(S.season.name)}</h2>
     <p class="sub">Enter the join code from your host. You'll take a seat on the jury — the host moves the Final 4 into the hot seats.</p>
     <form id="jf"><label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
@@ -1441,6 +1650,7 @@ function openHost() {
   if (!S.me || !S.me.isHost || !S.season) return;
   const s = S.season, ended = !!s.endedAt, mem = S.members || [];
   const F = mem.filter(m => m.role === 'finalist'), J = mem.filter(m => m.role === 'jury'), lockSeats = ended || S.revealed;
+  const W = mem.filter(m => m.role === 'spectator');
   const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}</small></span><span class="acts">${moves}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
   openModal(`<h2>Host controls</h2><p class="sub">${esc(s.name)} · only you see this panel.</p>
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
@@ -1456,12 +1666,15 @@ function openHost() {
       <span class="acts"><button class="btn ghost sm" id="idolT">${s.idol && s.idol.active ? 'Switch off' : 'Switch on'}</button>${s.idol && s.idol.foundBy ? '<button class="btn ghost sm" id="idolR">Re-hide it</button>' : ''}</span></div>
     <div class="hrow"><span>Start the vote over<br><small>Erases every vote${ended ? ' and reopens the season' : ''}.</small></span><button class="btn sm danger" id="hx">Reset all votes</button></div>
     <h3>Seating</h3>
-    <p class="lbl">Final 4 (${F.length} of ${S.seats})</p>
+    ${lockSeats ? '' : `<div class="hrow"><span>Final size<br><small>How many players sit in the hot seats.</small></span><span class="acts"><select id="fsz">${[2, 3, 4].map(n => `<option value="${n}" ${n === S.seats ? 'selected' : ''}>Final ${n}</option>`).join('')}</select></span></div>`}
+    <p class="lbl">Final ${S.seats} (${F.length} of ${S.seats})</p>
     <div class="members">${F.map(m => row(m, lockSeats ? '' : `<button class="btn ghost sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('') || '<p class="note">No one in the hot seats yet — move jurors up below.</p>'}</div>
     <p class="lbl">Jury (${J.length})</p>
     <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to Final 4</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
+    ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
     ${lockSeats || !(s.others || []).length ? '' : `<div class="addrow"><select id="addWho"><option value="">Add a site member…</option>${s.others.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (@${esc(u.username)})</option>`).join('')}</select><button class="btn ghost sm" id="addJ">Add to jury</button><button class="btn ghost sm" id="addF" ${F.length >= S.seats ? 'disabled' : ''}>Add to Final 4</button></div>`}`, 'wide');
   const again = () => openHost();
+  const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
   $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };
   armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });
@@ -1493,12 +1706,13 @@ function openSeasons() {
     <form id="jcf" class="askbox"><h3 style="margin-top:0">Join a vote</h3>
       <label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="From your host — 6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
       <p class="note">You'll take a seat on the jury. The host moves the Final 4 into the hot seats.</p>
-      <p class="err" role="alert"></p><button class="btn" type="submit">Join the vote</button></form>
+      <p class="err" role="alert"></p><div class="morelist"><button class="btn" type="submit">Join the jury</button><button class="btn ghost" type="button" id="wcb">Just watch it</button></div></form>
     <h3>${S.me.isAdmin ? 'All votes' : 'Your votes'}</h3>
     <div class="members">${S.seasons.map(x => `<div class="mrow"><span>${esc(x.name)} <small>${label[x.status]}${x.joined ? '' : ' · not seated'}${x.code ? ' · code ' + esc(x.code) : ''}</small></span><span class="acts">${S.season && x.id === S.season.id ? '<span class="pill">Viewing</span>' : `<button class="btn ghost sm" data-go="${esc(x.id)}">Enter</button>`}</span></div>`).join('') || '<p class="note">You haven\'t joined a vote yet.</p>'}</div>
     <h3>Host your own vote</h3>
     <form id="nsf"><label>Name<input name="name" maxlength="60" required placeholder="e.g. O'Connor Sponsored Survivor ${yr}"></label>
-    <p class="note">You'll be its host: you get a join code to share, seat the Final 4 and end the vote.</p>
+    <label>Final size<select name="seats"><option value="4">Final 4</option><option value="3">Final 3</option><option value="2">Final 2</option></select></label>
+    <p class="note">You'll be its host: you get a join code to share, seat the finalists and end the vote.</p>
     <p class="err" role="alert"></p><button class="btn" type="submit">Create the vote</button></form>`, 'wide');
   sheet.querySelectorAll('[data-go]').forEach(b => { b.onclick = async () => { api.seasonId = b.dataset.go; if (await act(api.state())) { closeModal(); if (view !== 'orbit') goTo('orbit'); toast('Now in ' + S.season.name + '.'); } }; });
   $('#jcf', sheet).onsubmit = async e => {
@@ -1506,10 +1720,14 @@ function openSeasons() {
     try { adopt(await api.joinCode(new FormData(e.target).get('code'))); closeModal(); render(); toast(`You join the jury of ${S.season.name}.`); goTo('jury'); }
     catch (x) { e.target.querySelector('.err').textContent = x.message; }
   };
+  $('#wcb', sheet).onclick = async () => {
+    const c = $('#jcf input[name=code]', sheet).value; if (!c.trim()) return toast('Enter the join code first.');
+    try { adopt(await api.joinCode(c, true)); closeModal(); render(); goTo('orbit'); toast(`You're watching ${S.season.name}.`); } catch (x) { toast(x.message); }
+  };
   const nsf = $('#nsf', sheet);
   if (nsf) nsf.onsubmit = async e => {
     e.preventDefault();
-    try { adopt(await api.createSeason(new FormData(e.target).get('name'))); render(); toast(`${S.season.name} is open. Join code: ${S.season.code}`); openHost(); }
+    try { { const fd = new FormData(e.target); adopt(await api.createSeason(fd.get('name'), fd.get('seats'))); } render(); toast(`${S.season.name} is open. Join code: ${S.season.code}`); openHost(); }
     catch (x) { nsf.querySelector('.err').textContent = x.message; }
   };
 }
@@ -1519,6 +1737,7 @@ function openSeasons() {
    ========================================================= */
 const api = await makeApi();
 api.seasonId = pref.get('ryoft-season');
+api.watchCode = pref.get('ryoft-watch') || null;
 try { adopt(await api.state()); } catch (e) { adopt({ me: null, seasons: [], leaderboard: [], season: null }); }
 $('#dock').classList.add('hide');
 render();

@@ -50,7 +50,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0']]) {
+  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4']]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -64,11 +64,11 @@ const nodemailer = require('nodemailer');
   const newId = p => p + crypto.randomBytes(6).toString('hex');
   const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at };
   const season = r => r && { id: r.id, name: r.name, code: r.code, hostId: r.host_id, votingOpen: !!r.voting_open, revealed: !!r.revealed, revealOrder: JSON.parse(r.reveal_order), createdAt: r.created_at, endedAt: r.ended_at, emailedAt: r.emailed_at, emailNote: r.email_note,
-    idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null };
+    idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null, banner: r.banner || '', finalSeats: r.final_seats || 4 };
   const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
   const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at, idol: !!r.idol });
   const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look FROM members m JOIN users u ON u.id = m.user_id';
-  const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at' };
+  const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats' };
   const USER_COLS = { bestMs: 'best_ms', look: 'look' };
   const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
   const patch = async (table, cols, id, p) => {
@@ -94,8 +94,8 @@ const nodemailer = require('nodemailer');
     getSeason: async id => season(await one('SELECT * FROM seasons WHERE id = ?', id)),
     insertSeason: async s => {
       const id = newId('s');
-      await run('INSERT INTO seasons (id, name, code, host_id, voting_open, revealed, reveal_order, created_at) VALUES (?,?,?,?,?,?,?,?)',
-        id, s.name, s.code, s.hostId, +s.votingOpen, +s.revealed, '[]', s.createdAt);
+      await run('INSERT INTO seasons (id, name, code, host_id, voting_open, revealed, reveal_order, created_at, final_seats) VALUES (?,?,?,?,?,?,?,?,?)',
+        id, s.name, s.code, s.hostId, +s.votingOpen, +s.revealed, '[]', s.createdAt, s.finalSeats || 4);
       return store.getSeason(id);
     },
     updateSeason: (id, p) => patch('seasons', SEASON_COLS, id, p),
@@ -194,7 +194,8 @@ const nodemailer = require('nodemailer');
       const me = await currentUser(req);
       const who = await fn(req, res, me, req.body || {});
       const fresh = who === undefined ? (me && await store.getUserById(me.id)) : who;
-      res.json(await E.stateFor(store, fresh, req.params.id || req.query.season || (req.body && req.body.season)));
+      if (!fresh && req.query.watch) { const a = limited(req, 90, 'Too many tries — wait a few minutes.'); a.n++; }
+      res.json(await E.stateFor(store, fresh, req.params.id || req.query.season || (req.body && req.body.season), req.query.watch));
     } catch (e) {
       if (e instanceof E.GameError) return res.status(e.status).json({ error: e.message });
       console.error(e);
@@ -244,12 +245,14 @@ const nodemailer = require('nodemailer');
 
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
   app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
-  app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name)).id; }));
-  app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code); }));
+  app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats)).id; }));
+  app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code, b.watch ? 'spectator' : 'jury'); }));
   app.post('/api/seasons/:id/join', handle(async (req, res, me, b) => { await E.joinSeason(store, me, req.params.id, b.code); }));
   app.post('/api/seasons/:id/pitch', handle(async (req, res, me, b) => { await E.savePitch(store, me, req.params.id, b.text); }));
   app.post('/api/seasons/:id/question', handle(async (req, res, me, b) => { await E.askQuestion(store, me, req.params.id, b.text, b.toId); }));
   app.post('/api/seasons/:id/answer', handle(async (req, res, me, b) => { await E.answerQuestion(store, me, req.params.id, b.questionId, b.text); }));
+  app.post('/api/seasons/:id/myseat', handle(async (req, res, me, b) => { await E.setMySeat(store, me, req.params.id, b.role); }));
+  app.post('/api/seasons/:id/banner', handle(async (req, res, me) => { await E.setBanner(store, me, req.params.id, (req.body || {}).text); }));
   app.post('/api/seasons/:id/idol/claim', handle(async (req, res, me) => { await E.claimIdol(store, me, req.params.id); }));
   app.post('/api/seasons/:id/idol/give', handle(async (req, res, me, b) => { await E.giveIdol(store, me, req.params.id, b.userId); }));
   app.post('/api/seasons/:id/vote', handle(async (req, res, me, b) => { await E.castVote(store, me, req.params.id, b.finalistId, b.drawing); }));
