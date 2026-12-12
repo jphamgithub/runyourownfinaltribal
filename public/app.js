@@ -1784,7 +1784,7 @@ function openHost() {
     <p class="lbl">Jury (${J.length})</p>
     <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to Final 4</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
-    ${lockSeats || !(s.others || []).length ? '' : `<div class="addrow"><select id="addWho"><option value="">Add a site member…</option>${s.others.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (@${esc(u.username)})</option>`).join('')}</select><button class="btn ghost sm" id="addJ">Add to jury</button><button class="btn ghost sm" id="addF" ${F.length >= S.seats ? 'disabled' : ''}>Add to Final 4</button></div>`}`, 'wide');
+    <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>
   const again = () => openHost();
   const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
@@ -1792,9 +1792,6 @@ function openHost() {
   armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });
   sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the Final 4.' : 'Moved to the jury.')) again(); }; });
   sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
-  const addWho = $('#addWho', sheet);
-  const add = role => async () => { if (!addWho.value) return toast('Pick a member first.'); if (await act(api.host('seat', { userId: addWho.value, role }), 'Member added.')) again(); };
-  if (addWho) { $('#addJ', sheet).onclick = add('jury'); $('#addF', sheet).onclick = add('finalist'); }
   $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
   const hv = $('#hv', sheet); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting closed.' : 'Voting is open.')) again(); };

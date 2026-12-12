@@ -112,6 +112,7 @@ async function seat(store, s, userId, role) {
   const u = (await store.getUserById(userId)); if (!u) fail('That member no longer exists.', 404);
   const members = (await store.listMembers(s.id)), votes = (await store.listVotes(s.id));
   const m = members.find(x => x.userId === userId);
+  if (!m && !(s.hostId === userId)) fail('Only people who joined this vote with its code can be seated.');
   if (m && m.role === role) return;
   if (votes.some(v => v.jurorId === userId)) fail(`${u.displayName} already voted, so they stay on the jury.`);
   if (m && m.role === 'finalist' && votes.some(v => v.finalistId === userId)) fail(`Jurors already voted for ${u.displayName} — reset the votes first.`);
@@ -346,7 +347,6 @@ export async function stateFor(store, me, seasonId, watchCode) {
     season.idol = { active: idolOn(s), holder: nm(s.idolHolder), foundBy: nm(s.idolFoundBy), foundAt: s.idolFoundAt || null, played: allVotes.some(v => v.idol) };
     season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
     const inSeason = new Set(members.map(m => m.userId));
-    season.others = (await store.listUsers()).filter(u => !inSeason.has(u.id)).map(u => ({ id: u.id, username: u.username, name: u.displayName }));
   }
   out.season = season;
   return out;
