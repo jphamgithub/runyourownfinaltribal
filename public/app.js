@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,6 +48,8 @@ function realApi() {
     ask: (text, toId) => call('POST', sp('question'), { text, toId }),
     answer: (questionId, text) => call('POST', sp('answer'), { questionId, text }),
     vote: (finalistId, drawing) => call('POST', sp('vote'), { finalistId, drawing }),
+    claimIdol: () => call('POST', sp('idol/claim'), {}),
+    giveIdol: userId => call('POST', sp('idol/give'), { userId }),
     host: (action, body = {}) => call('POST', sp('host/' + action), body)
   });
 }
@@ -89,6 +91,8 @@ function demoApi() {
     joinCode: run(async code => { api.seasonId = await joinByCode(store, me(), code); }),
     savePitch: run(async t => await savePitch(store, me(), api.seasonId, t)),
     ask: run(async (t, to) => await askQuestion(store, me(), api.seasonId, t, to)),
+    claimIdol: run(async () => await claimIdol(store, me(), api.seasonId)),
+    giveIdol: run(async u => await giveIdol(store, me(), api.seasonId, u)),
     answer: run(async (q, t) => await answerQuestion(store, me(), api.seasonId, q, t)),
     vote: run(async (f, d) => await castVote(store, me(), api.seasonId, f, d)),
     host: run(async (a, b = {}) => {
@@ -443,6 +447,35 @@ function buildJuryBench(n) {
   scene.add(bushes);
 }
 
+/* ---- the hidden idol: a small tree-mail post somewhere outside the fence ---- */
+const idolObj = new THREE.Group(); idolObj.visible = false; scene.add(idolObj);
+const idolHit = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+let idolGlint;
+{
+  const post = mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 6), std(0x6b4a2b), 0, 0.47, 0); idolObj.add(post);
+  const box = mesh(new THREE.BoxGeometry(0.26, 0.2, 0.2), std(0xffffff, { map: wovenTex }), 0.13, 0.78, 0); idolObj.add(box);
+  const lid = mesh(new THREE.BoxGeometry(0.28, 0.04, 0.22), std(0x5a3b22), 0.13, 0.9, 0); idolObj.add(lid);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.1), new THREE.MeshStandardMaterial({ color: 0xb3261e, side: THREE.DoubleSide, roughness: 0.9 }));
+  cloth.position.set(-0.08, 0.88, 0); idolObj.add(cloth);
+  idolGlint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  idolGlint.scale.set(0.5, 0.5, 1); idolGlint.position.set(0.13, 0.95, 0.1); idolObj.add(idolGlint);
+  idolHit.position.y = 0.6; idolObj.add(idolHit);
+}
+let idolSeason = null, idolWiggle = 0, idolTaps = [];
+function placeIdol(seasonId) {
+  if (seasonId === idolSeason) return;
+  idolSeason = seasonId;
+  idolObj.visible = !!seasonId;
+  if (!seasonId) return;
+  // same hiding spot for everyone in this vote, different for every vote
+  const h = hashOf('idol:' + seasonId), h2 = hashOf(seasonId + ':spot');
+  let a = (h % 3600) / 3600 * Math.PI * 2;
+  if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.45) a += 0.9;           // not in the entrance
+  const r = 16.9 + (h2 % 100) / 100 * 2.4;
+  idolObj.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+  idolObj.rotation.y = (h2 % 628) / 100;
+}
+
 /* ---- avatars: seated castaways with real proportions ---- */
 const SKIN = [0xf3d2b3, 0xe6b48c, 0xc98e62, 0xa86b43, 0x7d4a2c, 0x56331f];
 const HAIRC = [0x17100b, 0x3e2615, 0x6e4524, 0xa9743c, 0xdcbb78, 0x8f949b];
@@ -545,7 +578,7 @@ const labels = new Map();
 function setLabel(key, obj, y, html, cls, onClick) {
   let L = labels.get(key);
   if (!L) { const el = document.createElement(onClick ? 'button' : 'div'); labelBox.appendChild(el); L = { el }; labels.set(key, L); }
-  Object.assign(L, { obj, y });
+  Object.assign(L, { obj, y, w: 0, prio: /empty/.test(cls) ? 1 : /plaque/.test(cls) ? 3 : /nametag/.test(cls) ? 2 : 0 });
   L.el.className = 'tag ' + cls; L.el.innerHTML = html;
   L.el.onclick = onClick || null;
   return L;
@@ -554,7 +587,7 @@ function dropLabels(prefix) { for (const [k, L] of labels) if (k.startsWith(pref
 const tmpV = new THREE.Vector3();
 let showLabels = false;
 function placeLabels() {
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = innerHeight, shown = [];
   for (const L of labels.values()) {
     L.obj.getWorldPosition(tmpV); tmpV.y += L.y;
     const d = camera.position.distanceTo(tmpV);
@@ -564,6 +597,17 @@ function placeLabels() {
     const s = clamp(16 / d, 0.5, 1.15) * clamp(w / 820, 0.62, 1);
     L.el.style.transform = `translate(${((tmpV.x + 1) / 2 * w).toFixed(1)}px,${((1 - tmpV.y) / 2 * h).toFixed(1)}px) translate(-50%,-100%) scale(${s.toFixed(3)})`;
     L.el.style.zIndex = String(2000 - Math.round(d * 20));
+    if (!L.w || L.mw !== w) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; L.mw = w; }
+    const x = (tmpV.x + 1) / 2 * w, yy = (1 - tmpV.y) / 2 * h;
+    shown.push({ L, d, box: { l: x - L.w * s / 2 - 3, r: x + L.w * s / 2 + 3, t: yy - L.h * s - 2, b: yy + 2 } });
+  }
+  // keep labels readable: when two overlap, the more important (then nearer) one wins
+  shown.sort((a, b) => b.L.prio - a.L.prio || a.d - b.d);
+  const kept = [];
+  for (const { L, box } of shown) {
+    const hit = kept.some(k => box.l < k.r && box.r > k.l && box.t < k.b && box.b > k.t);
+    L.el.style.visibility = hit ? 'hidden' : '';
+    if (!hit) kept.push(box);
   }
 }
 {
@@ -579,6 +623,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
+  placeIdol(S.season ? S.season.id : null);
   const fs = S.finalists;
   const hs = S.seasonKey + '#' + fs.map(f => [f.id, f.name, f.color, JSON.stringify(f.look), f.pitch ? 1 : 0].join(':')).join('|');
   if (hs !== hotSig) {
@@ -700,7 +745,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
   dragDist += Math.abs(dx) + Math.abs(dy); ctl.idle = 0;
   if (ptrs.size === 2) { if (ctl.mode === 'orbit') ctl.radius = clamp(radius0 * pinch0 / Math.max(pinchDist(), 1), 11, 44); return; }
-  if (ctl.mode === 'orbit') { ctl.theta -= dx * 0.005; ctl.phi = clamp(ctl.phi - dy * 0.004, 0.5, 1.42); }
+  if (ctl.mode === 'orbit') { ctl.theta -= dx * 0.005; ctl.phi = clamp(ctl.phi - dy * 0.004, 0.5, 1.32); }
   else if (ctl.mode === 'jury' || ctl.mode === 'booth') { ctl.yaw = clamp(ctl.yaw - dx * 0.003, -1, 1); ctl.pitch = clamp(ctl.pitch - dy * 0.002, -0.35, 0.35); }
 });
 const endPtr = e => {
@@ -714,9 +759,26 @@ const ray = new THREE.Raycaster();
 function pick(e) {
   if (!showLabels) return;
   ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }, camera);
+  if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
   const hit = ray.intersectObjects(pickables, true)[0];
   if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
 }
+// It takes three taps in a row: one stray tap only makes it wobble.
+async function tapIdol() {
+  const now = performance.now();
+  idolTaps = idolTaps.filter(t => now - t < 4000); idolTaps.push(now);
+  idolWiggle = 0.6;
+  if (idolTaps.length === 2) toast('Something rattles inside…');
+  if (idolTaps.length < 3) return;
+  idolTaps = [];
+  if (!S.me) return toast('Log in to see what\'s inside.');
+  if (!S.season || !S.me.role) return toast('Only players in this vote can open it.');
+  if (S.season.my && S.season.my.idol) return openIdol(false);
+  try { idolClaiming = true; adopt(await api.claimIdol()); render(); openIdol(true); }
+  catch (e) { toast(e.message); }
+  finally { idolClaiming = false; }
+}
+let idolClaiming = false;
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -725,6 +787,11 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 function animate(t, dt) {
+  if (idolObj.visible) {
+    idolWiggle = Math.max(0, idolWiggle - dt);
+    idolObj.children[1].rotation.z = idolObj.children[2].rotation.z = Math.sin(t * 45) * 0.18 * idolWiggle;
+    const g = (t % 9) / 9; idolGlint.material.opacity = g > 0.94 ? Math.sin((g - 0.94) / 0.06 * Math.PI) * 0.9 : 0;
+  }
   for (const f of flames) {
     const k = t * 9 + f.phase;
     f.parts.forEach((m, i) => { m.scale.set(1 + Math.sin(k * 1.3 + i) * 0.08, 1 + Math.sin(k + i * 2) * 0.16 + Math.sin(k * 2.7) * 0.06, 1); m.rotation.y = k * 0.2 * (i + 1); });
@@ -796,12 +863,16 @@ function armed(btn, label, fn) {
     try { await fn(); } finally { if (btn.isConnected) btn.disabled = false; }
   };
 }
+let adoptedOnce = false;
 const EMPTY_SEASON = { seats: 4, finalists: [], jurors: [], votingOpen: false, revealed: false, votesCast: 0, results: null, members: null, questions: [], isHost: false, my: null };
 function adopt(res) {
   const s = res.season;
+  const hadIdol = !!(S && S.season && s && S.season.id === s.id && S.season.my && S.season.my.idol);
   S = { ...res, ...EMPTY_SEASON, ...(s || {}), season: s, seasonKey: s ? s.id : 'none' };
-  if (S.me) S.me = { ...res.me, role: s && s.my ? s.my.role : null, voted: !!(s && s.my && s.my.voted), color: s && s.my ? s.my.color : '#c9a46a', isHost: !!(s && s.isHost) };
+  if (S.me) S.me = { ...res.me, role: s && s.my ? s.my.role : null, voted: !!(s && s.my && s.my.voted), votesLeft: s && s.my ? s.my.votesLeft || 0 : 0, idol: s && s.my ? s.my.idol : null, color: s && s.my ? s.my.color : '#c9a46a', isHost: !!(s && s.isHost) };
   if (s) { api.seasonId = s.id; pref.set('ryoft-season', s.id); }
+  if (!hadIdol && S.me && S.me.idol && !idolClaiming && adoptedOnce) setTimeout(() => toast('Psst… someone slipped you a hidden immunity idol. Tap “Your idol”.'), 400);
+  adoptedOnce = true;
   return S;
 }
 async function act(promise, okMsg) {
@@ -846,17 +917,18 @@ function renderDock() {
     b.push(['Edit my case', 'pitch', ''], [open ? `Answer the jury (${open})` : 'Jury questions', 'questions', open ? 'gold' : 'ghost']);
     hint = 'You\'re in the hot seat. The jury reads your case on the plaque above you.';
   } else if (me.role === 'jury') {
-    if (view !== 'jury' && view !== 'booth') b.push(['Take your seat on the jury', 'sit', '']);
+    if (view !== 'jury' && view !== 'booth') b.push([innerWidth < 640 ? 'Sit on the jury' : 'Take your seat on the jury', 'sit', '']);
     else {
-      if (S.votingOpen && !S.revealed && !me.voted) b.push(['Ready to vote', 'ready', '']);
+      if (S.votingOpen && !S.revealed && me.votesLeft > 0) b.push([me.voted ? 'Play your idol vote' : 'Ready to vote', 'ready', me.voted ? 'gold' : '']);
       b.push(['Stand up', 'overview', 'ghost']);
     }
     const mine = S.questions.find(q => q.jurorId === me.id);
     b.push([mine ? 'Jury questions' : 'Ask the Final 4', 'questions', 'ghost']);
-    hint = me.voted ? 'Your vote is locked in the urn.' : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
+    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? 'Your vote is locked in the urn.' : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
   if (S.season) b.push(['Read the cases', 'cases', 'ghost']);
+  if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
@@ -878,6 +950,7 @@ function openMore() {
 let lastW = innerWidth;
 addEventListener('resize', () => { if ((innerWidth < 640) !== (lastW < 640)) renderDock(); lastW = innerWidth; });
 const ACTIONS = {
+  idol: () => openIdol(false),
   more: () => openMore(),
   login: () => openAuth('login'),
   register: () => openAuth('register'),
@@ -1162,7 +1235,7 @@ function openReader(id) {
   const list = S.finalists; let i = list.findIndex(f => f.id === id); if (i < 0) return;
   const draw = () => {
     const f = list[i], me = S.me, qa = answersBy(f.id);
-    const canVote = me && me.role === 'jury' && S.votingOpen && !S.revealed && !me.voted;
+    const canVote = me && me.role === 'jury' && S.votingOpen && !S.revealed && me.votesLeft > 0;
     openModal(`<p class="kicker">Hot seat ${i + 1} of ${S.seats}</p><h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
       <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? esc(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
       ${f.pitchAt ? `<p class="meta">Last updated ${esc(fmtDate(f.pitchAt))}</p>` : ''}
@@ -1251,7 +1324,8 @@ const parchmentBg = (() => {
 const INKS = [['Charcoal', '#2a1d12'], ['Blood red', '#8e1b12'], ['Ochre', '#b0601c'], ['Indigo', '#25365f']];
 function openVote() {
   let voted = false;
-  openModal(`<h2>Write your vote</h2>
+  const idolVote = S.me.voted;
+  openModal(`<h2>${idolVote ? 'Your idol vote' : 'Write your vote'}</h2>
     <p class="sub">Write the name on the parchment — and draw anything else you like. Then pick the same person in the dropdown: that's the official vote.</p>
     <div class="vote">
       <div class="pwrap"><canvas id="parch" width="900" height="560" aria-label="Parchment to draw your vote on"></canvas></div>
@@ -1296,9 +1370,32 @@ function openVote() {
     try {
       adopt(await api.vote(pick.value, cv.toDataURL('image/jpeg', 0.82)));
       voted = true; closeModal(); render();
-      toast('You fold the parchment and drop it in the urn.');
+      toast(idolVote ? 'Your second parchment slides into the urn. Nobody saw a thing.' : S.me.votesLeft > 0 ? 'In the urn. You still hold the idol — you can cast one more vote.' : 'You fold the parchment and drop it in the urn.');
       setTimeout(() => goTo('jury'), 700);
     } catch (e) { err.textContent = e.message; }
+  });
+}
+
+/* ---------- the hidden idol scroll ---------- */
+function openIdol(fresh) {
+  const idol = S.me && S.me.idol; if (!idol) return;
+  const others = [...S.jurors.map(p => ({ ...p, r: 'Jury' })), ...S.finalists.map(p => ({ ...p, r: 'Final 4' }))].filter(p => p.id !== S.me.id);
+  openModal(`<div class="scrollbody">
+    <p class="kicker">${fresh ? 'Tucked inside the tree mail…' : 'Your secret'}</p>
+    <h2>Hidden Immunity Idol</h2>
+    <p>${idol.active ? 'This idol gives <b>one extra vote</b> at this Final Tribal.' : 'The host has switched this idol off — right now it has no power.'}${idol.played ? ' You already played it.' : ''}</p>
+    <p>Keep it secret. Keep it and cast your extra vote when you vote, or slip it to another player. Only the host can see who holds it.</p>
+    ${S.me.role === 'finalist' && !idol.played ? '<p class="note">Finalists don\'t vote, so it\'s worth most in a juror\'s hands.</p>' : ''}
+    ${idol.played ? '' : `<div class="give"><select id="giveTo" aria-label="Give the idol to"><option value="">Give it to…</option>${others.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.r})</option>`).join('')}</select><button class="btn ghost" id="giveBtn">Hand it over</button></div>`}
+    <p class="err" role="alert"></p>
+    <div class="navrow"><span></span><button class="btn" id="keepIt">${idol.played ? 'Close' : 'Keep it'}</button></div></div>`, 'scrollsheet');
+  $('#keepIt', sheet).onclick = () => { closeModal(); if (fresh) toast('The idol is yours. Tell no one.'); };
+  const gb = $('#giveBtn', sheet);
+  if (gb) armed(gb, 'Tap again — you can\'t take it back', async () => {
+    const to = $('#giveTo', sheet).value;
+    if (!to) { sheet.querySelector('.err').textContent = 'Pick who gets it first.'; return; }
+    const name = (others.find(p => p.id === to) || {}).name || 'them';
+    if (await act(api.giveIdol(to), `You slipped the idol to ${name}.`)) closeModal();
   });
 }
 
@@ -1354,6 +1451,9 @@ function openHost() {
     <div class="hrow"><span>${S.votesCast} of ${J.length} jurors voted · ${S.revealed ? 'votes revealed' : 'sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
     <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>End the vote</b><br><small>Closes voting, reveals the votes to everyone and emails the results to every member.</small>'}</span>
       ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">End vote &amp; email results</button>'}</div>
+    <h3>Hidden idol</h3>
+    <div class="hrow"><span><b>${s.idol && s.idol.active ? 'On' : 'Off'}</b> · ${s.idol && s.idol.holder ? `held by <b>${esc(s.idol.holder)}</b>${s.idol.foundBy && s.idol.foundBy !== s.idol.holder ? ` (found by ${esc(s.idol.foundBy)})` : ''}${s.idol.played ? ' · extra vote cast' : ''}` : s.idol && s.idol.foundBy ? 'found' : 'still hidden outside the circle'}<br><small>Whoever holds it gets one extra vote. Switching it off cancels that vote, even after it's been cast.</small></span>
+      <span class="acts"><button class="btn ghost sm" id="idolT">${s.idol && s.idol.active ? 'Switch off' : 'Switch on'}</button>${s.idol && s.idol.foundBy ? '<button class="btn ghost sm" id="idolR">Re-hide it</button>' : ''}</span></div>
     <div class="hrow"><span>Start the vote over<br><small>Erases every vote${ended ? ' and reopens the season' : ''}.</small></span><button class="btn sm danger" id="hx">Reset all votes</button></div>
     <h3>Seating</h3>
     <p class="lbl">Final 4 (${F.length} of ${S.seats})</p>
@@ -1370,6 +1470,8 @@ function openHost() {
   const addWho = $('#addWho', sheet);
   const add = role => async () => { if (!addWho.value) return toast('Pick a member first.'); if (await act(api.host('seat', { userId: addWho.value, role }), 'Member added.')) again(); };
   if (addWho) { $('#addJ', sheet).onclick = add('jury'); $('#addF', sheet).onclick = add('finalist'); }
+  $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
+  const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
   const hv = $('#hv', sheet); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting closed.' : 'Voting is open.')) again(); };
   const hr = $('#hr', sheet); if (hr) hr.onclick = async () => { const on = !S.revealed; if (await act(api.host('reveal', { on }), on ? 'The votes are ready to read.' : 'Results hidden.')) { if (on) openReveal(); else again(); } };
   const en = $('#end', sheet); if (en) armed(en, 'Tap again — this ends the vote for good', async () => { en.textContent = 'Ending and emailing…'; if (await act(api.host('end'), 'The vote is over.')) { toast(S.season.emailNote || 'The vote is over.'); again(); } });

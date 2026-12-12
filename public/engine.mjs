@@ -71,7 +71,7 @@ export async function createSeason(store, me, name) {
   if (!me.isAdmin && (await store.listSeasons()).filter(x => x.hostId === me.id && !x.endedAt).length >= 5) fail('You already host 5 open votes — end one before starting another.');
   name = String(name || '').trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 60) fail('Give the season a name of 2–60 characters, like "O\'Connor Sponsored Survivor 2027".');
-  return (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '' }));
+  return (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '', idolActive: true, idolHolder: null, idolFoundBy: null, idolFoundAt: null }));
 }
 
 function pickColor(members) {
@@ -126,16 +126,53 @@ export async function savePitch(store, me, seasonId, text) {
   (await store.upsertMember({ ...m, pitch: text, pitchAt: Date.now() }));
 }
 
+/* ---------- the hidden immunity idol ----------
+   Every vote hides one idol outside the council circle. Whoever finds it can keep it
+   (one extra vote) or secretly hand it to another player. The host can switch it off at
+   any time; while it's off, an extra vote already cast doesn't count. */
+export const idolOn = s => s.idolActive !== false;
+const countable = (s, votes) => votes.filter(v => !v.idol || idolOn(s));
+
+export async function claimIdol(store, me, seasonId) {
+  need(me);
+  const s = await getSeason(store, seasonId);
+  if (!(await store.getMember(s.id, me.id))) fail('Only players in this vote can claim what\'s hidden here.');
+  if (s.revealed || s.endedAt) fail('The votes have been read — whatever was here is worthless now.');
+  if (!idolOn(s) || s.idolHolder || s.idolFoundBy) fail('You dig through it… but it\'s empty. Someone got here first.');
+  await store.updateSeason(s.id, { idolHolder: me.id, idolFoundBy: me.id, idolFoundAt: Date.now() });
+}
+
+export async function giveIdol(store, me, seasonId, toUserId) {
+  need(me);
+  const s = await getSeason(store, seasonId);
+  if (s.idolHolder !== me.id) fail('You don\'t hold the idol.');
+  if (s.revealed || s.endedAt) fail('The votes have been read — the idol can\'t move now.');
+  if ((await store.listVotes(s.id)).some(v => v.idol && v.jurorId === me.id)) fail('You already played the idol.');
+  if (toUserId === me.id) fail('You already hold it.');
+  const to = await store.getMember(s.id, toUserId);
+  if (!to) fail('Pick a player in this vote.');
+  await store.updateSeason(s.id, { idolHolder: to.userId });
+}
+
+// How many votes this person may still cast: one, plus one more while they hold an active idol.
+function votesLeft(s, me, votes) {
+  const mine = votes.filter(v => v.jurorId === me.id);
+  const allowed = 1 + (idolOn(s) && s.idolHolder === me.id ? 1 : 0);
+  return Math.max(0, allowed - mine.length);
+}
+
 export async function castVote(store, me, seasonId, finalistId, drawing) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
   if (!m || m.role !== 'jury') fail('Only jurors vote.');
   if (!s.votingOpen || s.revealed || s.endedAt) fail('Voting is closed.');
-  if ((await store.listVotes(s.id)).some(v => v.jurorId === me.id)) fail('You already voted — the parchment is in the urn.');
+  const votes = await store.listVotes(s.id);
+  if (votesLeft(s, me, votes) < 1) fail('You already voted — the parchment is in the urn.');
+  const isIdolVote = votes.some(v => v.jurorId === me.id);
   const f = (await store.getMember(s.id, finalistId));
   if (!f || f.role !== 'finalist') fail('Choose one of the Final 4 in the dropdown.');
   if (drawing != null && (typeof drawing !== 'string' || drawing.length > 700000 || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(drawing))) fail('That parchment drawing could not be saved — try again.');
-  (await store.insertVote({ seasonId: s.id, jurorId: me.id, finalistId: f.userId, finalistName: f.name, drawing: drawing || null, at: Date.now() }));
+  (await store.insertVote({ seasonId: s.id, jurorId: me.id, finalistId: f.userId, finalistName: f.name, drawing: drawing || null, at: Date.now(), idol: isIdolVote }));
 }
 
 /* ---------- jury questions ---------- */
@@ -171,7 +208,7 @@ export async function answerQuestion(store, me, seasonId, questionId, text) {
 export async function tally(store, s) {
   const rows = new Map();
   for (const m of (await store.listMembers(s.id))) if (m.role === 'finalist') rows.set(m.userId, { id: m.userId, name: m.name, n: 0 });
-  for (const v of (await store.listVotes(s.id))) { const r = rows.get(v.finalistId) || { id: v.finalistId, name: v.finalistName, n: 0 }; r.n++; rows.set(v.finalistId, r); }
+  for (const v of countable(s, await store.listVotes(s.id))) { const r = rows.get(v.finalistId) || { id: v.finalistId, name: v.finalistName, n: 0 }; r.n++; rows.set(v.finalistId, r); }
   return [...rows.values()].sort((a, b) => b.n - a.n);
 }
 
@@ -215,9 +252,12 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       up({ name }); return {};
     }
     case 'seat': await seat(store, s, body.userId, body.role); return {};
+    case 'idol': await up({ idolActive: !!body.on }); return {};
+    case 'idol-rehide': await store.deleteIdolVotes(s.id); await up({ idolHolder: null, idolFoundBy: null, idolFoundAt: null, idolActive: true }); return {};
     case 'clear-seat': {
       if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.');
       if (!(await store.getMember(s.id, body.userId))) fail('That member isn\'t in this season.', 404);
+      if (s.idolHolder === body.userId) await up({ idolHolder: null, idolFoundBy: null, idolFoundAt: null });
       (await store.deleteVotes(s.id, body.userId)); (await store.deleteQA(s.id, body.userId)); (await store.deleteMember(s.id, body.userId));
       const left = new Set((await store.listVotes(s.id)).map(v => v.id));
       up({ revealOrder: s.revealOrder.filter(id => left.has(id)) });
@@ -245,7 +285,7 @@ export async function stateFor(store, me, seasonId) {
     season: null
   };
   if (!s) return out;
-  const members = (await store.listMembers(s.id)), votes = (await store.listVotes(s.id));
+  const members = (await store.listMembers(s.id)), allVotes = (await store.listVotes(s.id)), votes = countable(s, allVotes);
   const voted = new Set(votes.map(v => v.jurorId)), host = isHost(s, me), mine = me && members.find(m => m.userId === me.id);
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: FINAL_SEATS,
@@ -253,7 +293,8 @@ export async function stateFor(store, me, seasonId) {
     finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt })),
     jurors: members.filter(m => m.role === 'jury').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
-    my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id) } : null,
+    my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
+      idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
     results: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
   const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
@@ -267,6 +308,8 @@ export async function stateFor(store, me, seasonId) {
   }
   if (host) {
     Object.assign(season, { code: s.code, emailedAt: s.emailedAt, emailNote: s.emailNote || '' });
+    const nm = id => (members.find(m => m.userId === id) || {}).name || null;
+    season.idol = { active: idolOn(s), holder: nm(s.idolHolder), foundBy: nm(s.idolFoundBy), foundAt: s.idolFoundAt || null, played: allVotes.some(v => v.idol) };
     season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
     const inSeason = new Set(members.map(m => m.userId));
     season.others = (await store.listUsers()).filter(u => !inSeason.has(u.id)).map(u => ({ id: u.id, username: u.username, name: u.displayName }));
@@ -303,6 +346,7 @@ export class MemoryStore {
   }
   deleteMember(sid, uid) { this.d.members = this.d.members.filter(x => !(x.seasonId === sid && x.userId === uid)); }
   listVotes(sid) { return this.d.votes.filter(v => v.seasonId === sid).sort((a, b) => a.at - b.at); }
+  deleteIdolVotes(sid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || !v.idol); }
   insertVote(v) { this.d.votes.push({ id: this.nid('v'), ...v }); }
   deleteVotes(sid, uid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || (uid != null && v.jurorId !== uid && v.finalistId !== uid)); }
   listQuestions(sid) { return this.d.questions.filter(q => q.seasonId === sid).sort((a, b) => a.at - b.at).map(q => ({ ...q })); }

@@ -179,7 +179,7 @@ button,.btn,.tag{touch-action:manipulation}
 @media(max-width:640px){
   .demo{top:auto;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 60px);left:10px;right:auto;max-width:calc(100% - 20px);font-size:12px;padding:5px 9px}
   #dock{gap:8px}
-  #dock .btn{flex:1 1 0;min-width:0;padding:0 10px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #dock .btn{flex:1 1 0;min-width:0;padding:4px 8px;font-size:14px;line-height:1.15;white-space:normal;text-align:center}
   .hint{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 96px);font-size:13px}
   #intro{bottom:22vh}
   .brand b{font-size:15px}.brand span{font-size:12px}
@@ -193,3 +193,14 @@ button,.btn,.tag{touch-action:manipulation}
   .codebox b{font-size:22px}
   .trow{grid-template-columns:90px 1fr 24px}
 }
+
+/* the idol scroll */
+.sheet.scrollsheet{background:radial-gradient(ellipse at center,#efdcae 0%,#e3c78e 70%,#b98a4c 100%);color:#2a1b10;border:3px solid #7a5230;width:min(520px,100%)}
+.sheet.scrollsheet h2{color:#7a2410}
+.sheet.scrollsheet .kicker,.sheet.scrollsheet .note{color:#5c4026}
+.sheet.scrollsheet .x{color:#5c4026}
+.sheet.scrollsheet select{background:#f6ead0;color:#2a1b10;border-color:#a07a4a}
+.sheet.scrollsheet .btn.ghost{background:#f3e3bd;color:#2a1b10;border-color:#a07a4a}
+.sheet.scrollsheet .err{color:#a1261b}
+.scrollbody p{font-size:17px}
+.give{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.give select{flex:1 1 200px}
