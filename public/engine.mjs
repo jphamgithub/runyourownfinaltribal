@@ -33,6 +33,48 @@ export function cleanLook(l) {
   const n = (v, max) => { v = Math.floor(Number(v)); return Number.isFinite(v) && v >= 0 && v < max ? v : 0; };
   return { build: l.build === 'm' ? 'm' : 'f', skin: n(l.skin, LOOK.skin), hair: n(l.hair, LOOK.hair), hairColor: n(l.hairColor, LOOK.hairColor) };
 }
+/* ---- the cheese moon and messages in the sand ---- */
+const MOON_BITES = 14, MOON_GONE_MS = 2 * 3600e3, lastBite = new Map();
+export function moonView(s) {
+  const m = s.moon || {}, now = Date.now();
+  const astro = !!m.astro;   // once the moon has blown up, the astronaut stays for good
+  if (m.boom && now > m.boom + MOON_GONE_MS) return { bites: [], boomAt: 0, goneUntil: 0, max: MOON_BITES, astro };
+  return { bites: m.b || [], boomAt: m.boom || 0, goneUntil: m.boom ? m.boom + MOON_GONE_MS : 0, max: MOON_BITES, astro };
+}
+async function needAccess(store, me, s) {
+  need(me);
+  if (!(await store.getMember(s.id, me.id)) && !isHost(s, me)) fail('Join this vote with its code first.', 403);
+}
+export async function biteMoon(store, me, seasonId, x, y) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  x = +x; y = +y; if (!(Math.hypot(x, y) <= 1)) fail('Aim at the moon.');
+  const now = Date.now(); if (now - (lastBite.get(me.id) || 0) < 1500) fail('Chew a little slower…', 429);
+  lastBite.set(me.id, now);
+  let v = moonView(s);
+  if (v.goneUntil) fail('The moon is gone for a while.');
+  const bites = [...v.bites, [Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round((0.15 + Math.random() * 0.1) * 100) / 100]];
+  const boom = bites.length >= MOON_BITES;
+  const m = { b: bites, boom: boom ? now : 0, astro: v.astro || boom };
+  await store.updateSeason(s.id, { moon: m });
+}
+const SAND_PER_USER = 3, SAND_PER_SEASON = 80;
+export async function addSand(store, me, seasonId, b) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  const x = +b.x, z = +b.z, rot = +b.rot;
+  if (![x, z, rot].every(Number.isFinite)) fail('Bad spot.');
+  const d = Math.hypot(x, z + 2);
+  if (d < 34 || d > 64) fail('Write on the outer beach — walk further from the fire.');
+  const strokes = (Array.isArray(b.strokes) ? b.strokes : []).slice(0, 14).map(st => (Array.isArray(st) ? st : []).slice(0, 200).map(p => [Math.max(0, Math.min(255, p[0] | 0)), Math.max(0, Math.min(255, p[1] | 0))]));
+  const pts = strokes.reduce((a, st) => a + st.length, 0);
+  if (pts < 2) fail('Draw something first.');
+  if (pts > 900) fail('That is a lot of sand — keep it simpler.');
+  const all = await store.listSand(s.id), mine = all.filter(m => m.userId === me.id);
+  const drop = [...(mine.length >= SAND_PER_USER ? mine.slice(0, mine.length - SAND_PER_USER + 1) : [])];
+  if (all.length - drop.length >= SAND_PER_SEASON) drop.push(all.find(m => !drop.includes(m)));
+  for (const m of drop) if (m) await store.deleteSand(m.id);
+  await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
+}
+
 export async function igniteMe(store, me) { need(me); await store.updateUser(me.id, { flameUntil: Date.now() + 2 * 3600e3 }); }
 const flameOf = m => (m.flameUntil && m.flameUntil > Date.now() ? m.flameUntil : 0);
 export async function updateLook(store, me, look) { need(me); (await store.updateUser(me.id, { look: cleanLook(look) })); }
@@ -329,7 +371,8 @@ export async function stateFor(store, me, seasonId, watchCode) {
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
-    banner: s.banner || '',
+    banner: s.banner || '', moon: moonView(s),
+    sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
     results: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
   const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
@@ -365,6 +408,9 @@ export class MemoryStore {
   anyAdmin() { return this.d.users.some(u => u.isAdmin); }
   insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
   updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  listSand(sid) { return (this.d.sand = this.d.sand || []).filter(m => m.seasonId === sid).sort((a, b) => a.at - b.at).map(m => ({ ...m, name: (this.getUserById(m.userId) || {}).displayName || '?' })); }
+  addSand(m) { (this.d.sand = this.d.sand || []).push({ id: this.nid('x'), ...m }); }
+  deleteSand(id) { this.d.sand = (this.d.sand || []).filter(m => m.id !== id); }
   listSeasons() { return this.d.seasons.map(s => ({ ...s })); }
   getSeason(id) { const s = this.d.seasons.find(x => x.id === id); return s ? { ...s } : null; }
   insertSeason(s) { const x = { id: this.nid('s'), ...s }; this.d.seasons.push(x); return { ...x }; }

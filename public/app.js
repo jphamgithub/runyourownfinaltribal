@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +43,8 @@ function realApi() {
     challenge: ms => call('POST', 'challenge' + qs(), { ms }),
     createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
     flame: () => call('POST', 'flame', {}),
+    moonBite: (x, y) => call('POST', sp('moon'), { x, y }),
+    sand: b => call('POST', sp('sand'), b),
     mySeat: role => call('POST', sp('myseat'), { role }),
     join: code => call('POST', sp('join'), { code }),
     joinCode: (code, watch) => call('POST', 'join', { code, watch: !!watch }),
@@ -91,6 +93,8 @@ function demoApi() {
     challenge: run(async ms => await recordRun(store, me(), ms)),
     createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
     flame: run(async () => await igniteMe(store, me())),
+    moonBite: run(async (x, y) => await biteMoon(store, me(), api.seasonId, x, y)),
+    sand: run(async b => await addSand(store, me(), api.seasonId, b)),
     mySeat: run(async r => await setMySeat(store, me(), api.seasonId, r)),
     join: run(async code => await joinSeason(store, me(), api.seasonId, code)),
     joinCode: run(async (code, watch) => { api.seasonId = await joinByCode(store, me(), code, watch ? 'spectator' : 'jury'); }),
@@ -198,6 +202,7 @@ function mesh(geo, mat, x = 0, y = 0, z = 0, cast = true) {
 }
 
 // ---- sky, stars, moon ----
+let moonSprite = null, moonGlow = null;
 const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { top: { value: new THREE.Color(0x020409) }, hor: { value: new THREE.Color(0x1d2b4d) }, low: { value: new THREE.Color(0x0b1424) } },
@@ -213,10 +218,10 @@ scene.add(sky);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 })));
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(14, 32, 16), new THREE.MeshBasicMaterial({ color: 0xf6f0d8, fog: false }));
-  moon.position.set(-210, 170, -330); scene.add(moon);
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: null, transparent: true, fog: false, depthWrite: false }));
+  moon.scale.set(32, 32, 1); moon.position.set(-210, 170, -330); scene.add(moon); moonSprite = moon;
   const mg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x9fb4ff, transparent: true, opacity: 0.5, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
-  mg.scale.set(140, 140, 1); mg.position.copy(moon.position); scene.add(mg);
+  mg.scale.set(140, 140, 1); mg.position.copy(moon.position); scene.add(mg); moonGlow = mg;
 }
 
 // ---- lights ----
@@ -856,6 +861,160 @@ function applyCrown() {
 }
 setInterval(() => { if (S) applyCrown(); }, 15000);
 
+
+/* ---- the cheese moon: tap it to take a bite (saved on the server); enough bites and it blows up ---- */
+const moonCv = document.createElement('canvas'); moonCv.width = moonCv.height = 512;
+const moonTex = new THREE.CanvasTexture(moonCv); moonTex.colorSpace = THREE.SRGBColorSpace;
+let moonKey = '', moonWasGone = null, moonBoom = null;
+function drawMoon(bites) {
+  const g = moonCv.getContext('2d'), R = 244;
+  g.clearRect(0, 0, 512, 512);
+  const grd = g.createRadialGradient(220, 210, 30, 256, 256, R); grd.addColorStop(0, '#fff3b8'); grd.addColorStop(0.7, '#f3d46a'); grd.addColorStop(1, '#d9b24a');
+  g.fillStyle = grd; g.beginPath(); g.arc(256, 256, R, 0, 7); g.fill();
+  const holes = [[150, 170, 34], [330, 140, 26], [300, 300, 44], [170, 330, 28], [250, 230, 18], [380, 250, 20], [120, 260, 16], [260, 400, 24], [350, 380, 15], [210, 110, 14]];
+  for (const [x, y, r] of holes) { g.fillStyle = '#c9a03c'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#e5c25a'; g.beginPath(); g.arc(x - r * 0.2, y - r * 0.2, r * 0.8, 0, 7); g.fill(); }
+  g.globalCompositeOperation = 'destination-out';
+  for (const [x, y, r] of bites) { // x,y in -1..1 on the disc, r as a share of the radius
+    const cx = 256 + x * R, cy = 256 - y * R, rr = r * R;
+    g.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283, k = rr * (0.78 + ((i * 37 + bites.length * 11) % 10) / 24); g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * k, cy + Math.sin(a) * k); } g.closePath(); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  moonTex.needsUpdate = true;
+}
+function tapMoon(uv) {
+  const x = (uv.x - 0.5) * 2 * (512 / 488), y = (uv.y - 0.5) * 2 * (512 / 488);
+  if (Math.hypot(x, y) > 1) return;
+  if (!S || !S.me || !S.season) return toast(S && S.season ? 'Log in to take a bite out of the moon.' : 'Join a vote, then you can take a bite out of the moon.');
+  if (!S.me.role && !S.me.isHost) return toast('Join this vote to take a bite.');
+  api.moonBite(x, y).then(st => { adopt(st); render(); const m = S.season.moon; if (!m.goneUntil) toast(`Nom. A chunk of cheese is gone — ${m.bites.length} of ${m.max}.`); }).catch(e => toast(e.message));
+}
+const boomParts = [];
+function startBoom() {
+  const origin = moonSprite.position.clone();
+  const parts = [];
+  for (let i = 0; i < 40; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: i % 3 ? 0xffd86b : 0xfff3c4, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    sp.position.copy(origin); sp.scale.setScalar(6 + Math.random() * 10); scene.add(sp);
+    const d = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(18 + Math.random() * 50);
+    parts.push({ sp, d });
+  }
+  const a = new THREE.Group();
+  a.add(mesh(new THREE.CapsuleGeometry(1.3, 2.2, 4, 10), std(0xf3f3f3, { roughness: 0.6 }), 0, 0, 0));
+  a.add(mesh(new THREE.SphereGeometry(1.35, 14, 10), std(0xf8f8f8, { roughness: 0.4 }), 0, 2.2, 0));
+  a.add(mesh(new THREE.SphereGeometry(1.0, 12, 8), std(0x1b2a44, { roughness: 0.15, metalness: 0.6 }), 0, 2.3, 0.7));
+  for (const x of [-1.6, 1.6]) { const arm = mesh(new THREE.CapsuleGeometry(0.4, 1.6, 4, 8), std(0xf3f3f3), x, 0.4, 0); arm.rotation.z = x > 0 ? -0.9 : 0.9; a.add(arm); }
+  a.position.copy(origin); a.scale.setScalar(1.6); scene.add(a);
+  const dir = V(origin.x, 0, origin.z).normalize(), land = V(dir.x * 150, -0.5, dir.z * 150);
+  moonBoom = { t: 0, origin, land, parts, astro: a, rings: [], phase: 'boom' };
+  toast('💥 The cheese moon exploded! Something is falling out of the sky…');
+}
+function tickMoon(dt, t) {
+  if (!moonBoom) return;
+  const B = moonBoom; B.t += dt;
+  for (const p of B.parts) { p.sp.position.addScaledVector(p.d, dt * Math.max(0, 1 - B.t / 3)); p.sp.material.opacity = Math.max(0, 1 - B.t / 3); }
+  const u = clamp((B.t - 0.4) / 6, 0, 1), e = u * u;
+  if (B.phase === 'boom' || B.phase === 'fall') {
+    B.astro.position.lerpVectors(B.origin, B.land, e); B.astro.position.y += Math.sin(u * Math.PI) * 40;
+    B.astro.rotation.set(B.t * 3, B.t * 2, B.t * 1.4);
+    if (u >= 1) {
+      B.phase = 'splash'; B.ts = B.t;
+      for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.6, 32), new THREE.MeshBasicMaterial({ color: 0xdff0ff, transparent: true, opacity: 0.8, depthWrite: false, fog: false })); r.rotation.x = -Math.PI / 2; r.position.set(B.land.x, -0.3, B.land.z); scene.add(r); B.rings.push(r); }
+      toast('🌊 SPLASH! An astronaut crashed into the ocean.');
+    }
+  } else {
+    const k = B.t - B.ts;
+    B.rings.forEach((r, i) => { const kk = Math.max(0, k - i * 0.5); r.scale.setScalar(1 + kk * 14); r.material.opacity = Math.max(0, 0.8 - kk * 0.28); });
+    B.astro.position.y = k < 2.5 ? -0.3 + Math.sin(k * 3) * 0.25 : -0.3 - (k - 2.5) * 1.2; B.astro.rotation.set(0.3, B.t, Math.sin(k * 2) * 0.3);
+    if (k > 6) { astroSit.visible = true; for (const r of B.rings) scene.remove(r); for (const p of B.parts) scene.remove(p.sp); scene.remove(B.astro); moonBoom = null; }
+  }
+}
+// After the crash the astronaut stays for good: he sits in a random corner of the council circle, watching the vote.
+const ASTRO_SPOTS = [[-9.5, -10.5], [1.5, -13.5], [9.5, -10.5], [-12, 7.5], [12.5, 8.5]];
+const astroSit = new THREE.Group(); astroSit.visible = false; scene.add(astroSit);
+{
+  const spot = ASTRO_SPOTS[Math.floor(Math.random() * ASTRO_SPOTS.length)];
+  astroSit.position.set(spot[0], 0, spot[1]); astroSit.lookAt(FIRE.x, 0, FIRE.z);
+  const w = std(0xf4f4f4, { roughness: 0.55 }), d = std(0x9aa3ad, { roughness: 0.6 });
+  astroSit.add(mesh(new THREE.BoxGeometry(1.1, 0.55, 1.1), std(0x6b4a2b), 0, 0.28, 0));
+  astroSit.add(mesh(new THREE.CapsuleGeometry(0.34, 0.55, 4, 10), w, 0, 1.05, 0));                         // body
+  const pack = mesh(new THREE.BoxGeometry(0.5, 0.6, 0.22), d, 0, 1.1, -0.34); astroSit.add(pack);
+  const hel = mesh(new THREE.SphereGeometry(0.34, 14, 10), w, 0, 1.78, 0.02); astroSit.add(hel);
+  astroSit.add(mesh(new THREE.SphereGeometry(0.25, 12, 8), std(0x1b2a44, { roughness: 0.12, metalness: 0.7 }), 0, 1.8, 0.14)).children.at(-1).scale.set(1, 0.85, 0.7);
+  for (const x of [-0.17, 0.17]) { const lg = mesh(new THREE.CapsuleGeometry(0.14, 0.5, 4, 8), w, x, 0.62, 0.42); lg.rotation.x = Math.PI / 2 - 0.2; astroSit.add(lg); astroSit.add(mesh(new THREE.BoxGeometry(0.2, 0.14, 0.3), d, x, 0.4, 0.78)); }
+  for (const x of [-0.42, 0.42]) { const ar = mesh(new THREE.CapsuleGeometry(0.1, 0.45, 4, 8), w, x, 1.0, 0.2); ar.rotation.x = 0.9; astroSit.add(ar); }
+  const flag = mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.6, 5), std(0xb8b8b8), 0.9, 0.8, 0.2); astroSit.add(flag);
+  astroSit.add(mesh(new THREE.PlaneGeometry(0.6, 0.38), new THREE.MeshBasicMaterial({ color: 0xe1b96e, side: THREE.DoubleSide }), 1.2, 1.45, 0.2));
+  astroSit.userData.hit = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); astroSit.userData.hit.position.y = 1; astroSit.add(astroSit.userData.hit);
+}
+const ASTRO_LINES = ['Mission control, I have a question: why is the cheese gone?', 'I came for the moon. I stayed for the drama.', 'Nobody told me about the jury. I am extremely invested now.', 'Don\'t mind me. Just a stranded astronaut with a front-row seat.', 'In space, no one can hear you blindside.', 'I have seen the dark side of the moon. It is nothing compared to a tied vote.', 'Is this a tribal council? On my planet we call it a meeting that could have been a vote.'];
+setLabel('astro', astroSit, 2.2, '<b>The Astronaut</b><span>Crashed here. Staying for the vote.</span>', 'plaque host', () => toast(pickOf(ASTRO_LINES))).el.style.setProperty('--c', '#cfd8e3');
+function syncMoon() {
+  astroSit.visible = !!(S && S.season && S.season.moon && S.season.moon.astro) && !moonBoom;
+  astroSit.visible = !!(S && S.season && S.season.moon && S.season.moon.astro) && !moonBoom;
+  const m = S && S.season ? S.season.moon : null, gone = !!(m && m.goneUntil && m.goneUntil > Date.now());
+  if (!moonSprite) return;
+  if (gone) {
+    if (moonWasGone === false && !moonBoom) startBoom();
+    else if (moonWasGone === null && m.boomAt && Date.now() - m.boomAt < 30000 && !moonBoom) startBoom();
+    moonSprite.visible = moonGlow.visible = false; moonWasGone = true; return;
+  }
+  moonSprite.visible = moonGlow.visible = true; moonWasGone = false;
+  const bites = m ? m.bites : [], key = JSON.stringify(bites);
+  if (key !== moonKey || !moonSprite.material.map) { moonKey = key; drawMoon(bites); moonSprite.material.map = moonTex; moonSprite.material.needsUpdate = true; }
+}
+setInterval(() => { if (S && S.season && S.season.moon && S.season.moon.goneUntil && Date.now() > S.season.moon.goneUntil) { S.season.moon = { bites: [], boomAt: 0, goneUntil: 0, max: S.season.moon.max }; syncMoon(); } }, 20000);
+
+/* ---- messages in the sand on the outer beach ---- */
+const sandGroup = new THREE.Group(); scene.add(sandGroup);
+let sandKey = '';
+const sandMeshes = [];
+function paintSand(strokes) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.lineCap = g.lineJoin = 'round';
+  for (const [col, w, off] of [['rgba(255,236,196,.75)', 12, -2], ['rgba(110,84,48,.95)', 9, 0]]) {
+    g.strokeStyle = col; g.lineWidth = w;
+    for (const st of strokes) { if (!st.length) continue; g.beginPath(); g.moveTo(st[0][0] + off, st[0][1] + off); for (const p of st.slice(1)) g.lineTo(p[0] + off, p[1] + off); if (st.length === 1) g.lineTo(st[0][0] + off + 0.1, st[0][1] + off); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function syncSand() {
+  const list = S && S.season ? S.season.sand || [] : [], key = JSON.stringify(list.map(m => m.id));
+  if (key === sandKey) return; sandKey = key;
+  while (sandGroup.children.length) { const o = sandGroup.children.pop(); o.traverse(x => { if (x.material && x.material.map) x.material.map.dispose(); }); }
+  sandMeshes.length = 0;
+  for (const m of list) {
+    const grp = new THREE.Group(); grp.position.set(m.x, 0.03, m.z); grp.rotation.y = m.rot + Math.PI;
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshStandardMaterial({ map: paintSand(m.strokes), transparent: true, roughness: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    pl.rotation.x = -Math.PI / 2; pl.userData.sandName = m.name; grp.add(pl); sandGroup.add(grp); sandMeshes.push(pl);
+  }
+}
+function openSandWriter() {
+  if (!S || !S.me || !S.season || (!S.me.role && !S.me.isHost)) return toast('Join this vote to write in its sand.');
+  const d = Math.hypot(roam.x - FIRE.x, roam.z - FIRE.z);
+  if (d < 36 || d > 62) return toast('Walk out to the outer beach (near the water) to write in the sand.');
+  openModal(`<h2>Write in the sand</h2><p class="sub">Draw with your finger. Everyone in this vote will see it on the beach. Each person keeps their latest 3.</p>
+    <canvas id="sandcv" width="256" height="256" style="width:100%;max-width:320px;aspect-ratio:1;border-radius:14px;touch-action:none;background:#b39a68;display:block;margin:0 auto;cursor:crosshair"></canvas>
+    <div class="morelist" style="margin-top:12px"><button class="btn ghost" id="sUndo">Undo</button><button class="btn ghost" id="sClr">Clear</button><button class="btn" id="sGo">Leave it in the sand</button></div><p class="err" role="alert"></p>`);
+  const cv = $('#sandcv', sheet), g = cv.getContext('2d'); let strokes = [], cur = null;
+  const pt = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 255), Math.round((e.clientY - r.top) / r.height * 255)]; };
+  const redraw = () => { g.clearRect(0, 0, 256, 256); g.fillStyle = '#b39a68'; g.fillRect(0, 0, 256, 256); g.strokeStyle = '#4b381d'; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
+    for (const st of strokes) { g.beginPath(); g.moveTo(st[0][0], st[0][1]); for (const p of st.slice(1)) g.lineTo(p[0], p[1]); if (st.length === 1) g.lineTo(st[0][0] + 0.1, st[0][1]); g.stroke(); } };
+  redraw();
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); cur = [pt(e)]; strokes.push(cur); redraw(); };
+  cv.onpointermove = e => { if (!cur) return; const p = pt(e), l = cur[cur.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 3 && cur.length < 190) { cur.push(p); redraw(); } };
+  cv.onpointerup = cv.onpointercancel = () => { cur = null; };
+  $('#sUndo', sheet).onclick = () => { strokes.pop(); redraw(); };
+  $('#sClr', sheet).onclick = () => { strokes = []; redraw(); };
+  $('#sGo', sheet).onclick = async () => {
+    const ahead = roamDir(), x = roam.x + Math.sin(roam.yaw) * 1.6, z = roam.z + Math.cos(roam.yaw) * 1.6;
+    try { adopt(await api.sand({ x, z, rot: roam.yaw, strokes })); closeModal(); render(); toast('Your message is in the sand. It will be there for everyone.'); }
+    catch (e) { sheet.querySelector('.err').textContent = e.message; }
+  };
+}
+moonSprite.material.map = moonTex; drawMoon([]);
+const sandBtn = document.createElement('button'); sandBtn.id = 'sandBtn'; sandBtn.type = 'button'; sandBtn.hidden = true; sandBtn.textContent = '✍ Write in the sand';
+document.body.appendChild(sandBtn); sandBtn.onclick = openSandWriter;
+
 /* =========================================================
    SYNC SCENE WITH STATE
    ========================================================= */
@@ -864,6 +1023,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
+  syncMoon(); syncSand();
   setTimeout(applyCrown, 0);
   placeIdol(S.season ? S.season.id : null);
   updateBanner();
@@ -942,6 +1102,7 @@ function syncRoamUi() {
   roamBtn.hidden = !showLabels || view === 'booth' || view === 'jury';
   roamBtn.textContent = on ? '⟲ Back to the fire' : '🧭 Free roam';
   stick.hidden = !(on && matchMedia('(pointer: coarse)').matches);
+  sandBtn.hidden = !(on && showLabels && S && S.me && S.season);
 }
 roamBtn.onclick = () => { if (view === 'roam') goTo('orbit'); else startRoam(); syncRoamUi(); };
 { // on-screen stick
@@ -1058,6 +1219,9 @@ function pick(e) {
   if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
   for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
   if (ray.intersectObject(hostMan, true).length) return openHostMenu();
+  { const sh = ray.intersectObjects(sandMeshes, false)[0]; if (sh && (!ray.intersectObject(hostMan, true).length)) { const d = sh.distance; const front = ray.intersectObjects(pickables, true)[0]; if (!front || front.distance > d) return toast(`Written in the sand by ${sh.object.userData.sandName}`); } }
+  if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
+  if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
   if (seaShark.visible && ray.intersectObject(sharkHit, false).length) return catchShark();
   if (ray.intersectObject(fireHit, false).length) return tapFire();
@@ -1099,6 +1263,7 @@ function animate(t, dt) {
     seaShark.children[3].rotation.y = Math.sin(t * 3) * 0.45;
     wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
   if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
+  tickMoon(dt, t);
   for (const f of FINDS) {
     if (!f.g.visible) continue;
     f.wig = Math.max(0, f.wig - dt); f.g.children[1].rotation.z = Math.sin(t * 40) * 0.15 * f.wig;

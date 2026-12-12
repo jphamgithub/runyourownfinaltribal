@@ -215,3 +215,7 @@ button,.btn,.tag{touch-action:manipulation}
 #stick i{width:44px;height:44px;border-radius:50%;background:rgba(243,227,185,.55);display:block}
 #stick[hidden],#roamBtn[hidden]{display:none}
 @media (max-width:640px){#roamBtn{top:auto;right:14px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 100px)}}
+
+#sandBtn{position:fixed;right:14px;top:calc(env(safe-area-inset-top,0px) + 164px);z-index:40;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(15,10,6,.78);color:#f3e3b9;font:600 14px/1 Inter,system-ui,sans-serif;backdrop-filter:blur(6px);cursor:pointer}
+#sandBtn[hidden]{display:none}
+@media (max-width:640px){#sandBtn{top:auto;right:14px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 148px)}}
