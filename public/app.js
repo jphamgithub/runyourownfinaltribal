@@ -756,8 +756,66 @@ function hostSpeak() {
   clearTimeout(hostTimer); hostTimer = setTimeout(() => dropLabels('hostsay'), 5200);
 }
 hostMan.traverse(o => { o.userData.isHost = true; });
-setLabel('hostman', hostMan, 1.5, '<b>The Host</b><span>Tap for a word</span>', 'plaque host', hostSpeak).el.style.setProperty('--c', '#c9a46a');
+setLabel('hostman', hostMan, 1.5, '<b>The Host</b><span>Tap for the menu</span>', 'plaque host', openHostMenu).el.style.setProperty('--c', '#c9a46a');
 
+
+
+/* ---- a shark patrols the sea; tap the fire and he's dinner ---- */
+function makeShark() {
+  const g = new THREE.Group(), grey = std(0x6f7f8c, { roughness: 0.5 }), belly = std(0xe6ebee, { roughness: 0.6 });
+  const body = mesh(new THREE.SphereGeometry(1, 14, 10), grey, 0, 0, 0, false); body.scale.set(2.6, 0.62, 0.7); g.add(body);
+  const bel = mesh(new THREE.SphereGeometry(1, 12, 8), belly, 0, -0.18, 0, false); bel.scale.set(2.3, 0.4, 0.62); g.add(bel);
+  const snout = mesh(new THREE.ConeGeometry(0.4, 1.1, 10), grey, 2.8, 0, 0, false); snout.rotation.z = -Math.PI / 2; g.add(snout);
+  const tail = mesh(new THREE.ConeGeometry(0.5, 1.5, 4), grey, -3.2, 0.25, 0, false); tail.rotation.z = Math.PI / 2; tail.scale.z = 0.25; g.add(tail);
+  const fin = mesh(new THREE.ConeGeometry(0.42, 1.2, 4), grey, 0.5, 0.85, 0, false); fin.scale.z = 0.18; fin.rotation.z = 0.25; g.add(fin);
+  for (const z of [-0.55, 0.55]) { const p = mesh(new THREE.ConeGeometry(0.25, 1, 4), grey, 0.8, -0.3, z, false); p.rotation.set(z > 0 ? 1.1 : -1.1, 0, 0.9); p.scale.z = 0.2; g.add(p); }
+  for (const z of [-0.3, 0.3]) g.add(mesh(new THREE.SphereGeometry(0.07, 6, 6), std(0x0a0a0a), 2.0, 0.12, z, false));
+  return g;
+}
+const seaShark = makeShark(); seaShark.scale.setScalar(1.3); scene.add(seaShark);
+const wake = new THREE.Mesh(new THREE.RingGeometry(0.6, 3.2, 20), new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.22, depthWrite: false }));
+wake.rotation.x = -Math.PI / 2; scene.add(wake);
+const spit = new THREE.Group(); spit.position.set(FIRE.x, 1.55, FIRE.z); spit.visible = false; scene.add(spit);
+{
+  const rod = mesh(new THREE.CylinderGeometry(0.04, 0.04, 4.2, 6), std(0x3b2a1a), 0, 0, 0); rod.rotation.z = Math.PI / 2; spit.add(rod);
+  const roast = makeShark(); roast.scale.setScalar(0.34); roast.traverse(o => { if (o.material && o.material.color) o.material = o.material.clone(); });
+  spit.add(roast); spit.userData.roast = roast;
+  for (const x of [-2.1, 2.1]) scene.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.8, 6), std(0x3b2a1a), FIRE.x + x, 0.9, FIRE.z));
+}
+let sharkCooking = false;
+const fireHit = new THREE.Mesh(new THREE.SphereGeometry(1.6, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); fireHit.position.set(FIRE.x, 1, FIRE.z); scene.add(fireHit);
+// Ten quick taps on the fire set the player's head ablaze for two hours.
+const CROWN_KEY = 'ryoft-crown';
+let fireTaps = [];
+const crownUntil = () => { const v = +pref.get(CROWN_KEY + ':' + (S && S.me ? S.me.id : '')) || 0; return v > Date.now() ? v : 0; };
+function tapFire() {
+  sharkCooking = !sharkCooking; spit.visible = sharkCooking;
+  toast(sharkCooking ? 'You spear a shark and set him over the fire. Dinner!' : 'The shark slips off the spit and swims away. Rude.');
+  const now = performance.now(); fireTaps = fireTaps.filter(t => now - t < 3000); fireTaps.push(now);
+  if (fireTaps.length === 7) toast('The fire is getting hungry for attention…');
+  if (fireTaps.length >= 10) {
+    fireTaps = [];
+    if (!S || !S.me) return toast('Log in first — the fire only crowns castaways.');
+    pref.set(CROWN_KEY + ':' + S.me.id, String(Date.now() + 2 * 3600e3));
+    applyCrown(); toast('🔥 The fire chooses you. Your head is ablaze for two hours.');
+  }
+}
+const crownSprites = new Map();
+function applyCrown() {
+  const on = S && S.me && crownUntil();
+  const mine = S && S.me ? (hotAvatars.concat([...juryAvatars.values()])).filter(a => a.userData.pid === S.me.id) : [];
+  for (const [av, sp] of crownSprites) if (!on || !mine.includes(av)) { sp.parent && sp.parent.remove(sp); crownSprites.delete(av); }
+  if (!on) return;
+  for (const av of mine) {
+    if (crownSprites.has(av) || !av.userData.head) continue;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff7a1a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    sp.scale.set(0.5, 0.75, 1); sp.position.set(0, 0.2, 0); av.userData.head.add(sp);
+    const inner = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    inner.scale.set(0.24, 0.4, 1); inner.position.set(0, 0.14, 0.01); sp.add(inner);
+    crownSprites.set(av, sp);
+  }
+}
+setInterval(() => { if (S && crownSprites.size && !crownUntil()) applyCrown(); }, 20000);
 
 /* =========================================================
    SYNC SCENE WITH STATE
@@ -767,6 +825,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
+  setTimeout(applyCrown, 0);
   placeIdol(S.season ? S.season.id : null);
   updateBanner();
   const fs = S.finalists;
@@ -780,7 +839,7 @@ function syncScene() {
       const f = fs[i];
       const av = f ? makeAvatar(f.id, f.color, f.look) : makeAvatar('host' + i, '#86a9d2', null, 'host');
       av.position.set(p.x, p.y + 0.5, p.z); av.lookAt(p.x * 0.4, av.position.y, -9);
-      scene.add(av); hotAvatars.push(av);
+      av.userData.pid = f ? f.id : null; scene.add(av); hotAvatars.push(av);
       if (f) {
         av.traverse(o => { o.userData.fid = f.id; });
         pickables.push(av);
@@ -800,7 +859,7 @@ function syncScene() {
       const seat = juryLayout[i]; if (!seat) return;
       const av = makeAvatar(j.id, j.color, j.look);
       av.position.set(seat.pos.x, seat.lift + 0.5, seat.pos.z); av.lookAt(0, av.position.y, 5);
-      scene.add(av); juryAvatars.set(j.id, av);
+      av.userData.pid = j.id; scene.add(av); juryAvatars.set(j.id, av);
       setLabel('jur' + j.id, av, 1.38, `${esc(j.name)}${j.voted ? '<em>voted</em>' : ''}`, 'nametag').el.style.setProperty('--c', j.color);
     });
   }
@@ -907,7 +966,8 @@ function pick(e) {
   ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }, camera);
   if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
   for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
-  if (ray.intersectObject(hostMan, true).length) return hostSpeak();
+  if (ray.intersectObject(hostMan, true).length) return openHostMenu();
+  if (ray.intersectObject(fireHit, false).length) return tapFire();
   const hit = ray.intersectObjects(pickables, true)[0];
   if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
 }
@@ -940,6 +1000,12 @@ function animate(t, dt) {
     idolObj.children[1].rotation.z = idolObj.children[2].rotation.z = Math.sin(t * 45) * 0.18 * idolWiggle;
     const g = (t % 4.5) / 4.5; idolGlint.material.opacity = g > 0.88 ? Math.sin((g - 0.88) / 0.12 * Math.PI) : 0;
   }
+  { const a = t * 0.045, R = 92 + Math.sin(t * 0.13) * 8;
+    seaShark.position.set(Math.cos(a) * R, -0.55 + Math.sin(t * 1.4) * 0.06, Math.sin(a) * R);
+    seaShark.rotation.y = -a - Math.PI / 2 + Math.PI; seaShark.rotation.z = Math.sin(t * 1.4) * 0.05;
+    seaShark.children[3].rotation.y = Math.sin(t * 3) * 0.45;
+    wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
+  if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
   for (const f of FINDS) {
     if (!f.g.visible) continue;
     f.wig = Math.max(0, f.wig - dt); f.g.children[1].rotation.z = Math.sin(t * 40) * 0.15 * f.wig;
@@ -1228,6 +1294,42 @@ function openProfile() {
   stop = bindLook(sheet, L, me.color);
   $('#sv', sheet).onclick = async () => { if (await act(api.setLook(L), 'Your avatar is updated.')) closeModal(); };
   $('#lo', sheet).onclick = async () => { api.seasonId = null; if (await act(api.logout(), 'Logged out.')) { closeModal(); if (view !== 'orbit') goTo('orbit'); } };
+}
+
+const JOKES = [
+  'Why did the castaway bring a ladder? He heard the stakes were high.',
+  'What\'s a jury member\'s favorite snack? Sour grapes.',
+  'I tried to start a fire with two sticks. Turns out my alliance was more flammable.',
+  'Why don\'t sharks join alliances? They don\'t trust anyone with that many teeth. Also, they\'re sharks.',
+  'The tribe has spoken. It said "pass the rice."',
+  'Q: How many castaways does it take to light a torch? A: One, and eleven opinions about how he did it.',
+  'My strategy is simple: be loyal, be funny, and never be the one holding the matches.',
+  'What do you call a blindside on a beach? Surprisingly sandy.'];
+const TIPS = [
+  'Tip: the person who asks the best question usually wins the jury.',
+  'Tip: keep your case short, specific and a little bit funny.',
+  'Tip: tap things outside the fence. The island has opinions.',
+  'Tip: a hidden idol is worth one extra vote. Finding it takes patience and a sharp eye.',
+  'Tip: jurors can ask one question each. Make it a good one.'];
+function openHostMenu() {
+  openModal(`<h2>The Host</h2><p class="sub">Sit down. The fire\'s warm. What can I do for you?</p>
+    <div class="morelist">
+      <button class="btn" data-h="joke">Tell me a joke</button>
+      <button class="btn ghost" data-h="tip">Give me a tip</button>
+      <button class="btn ghost" data-h="line">Say something dramatic</button>
+      <button class="btn ghost" data-h="board">Fire-making leaderboard</button>
+      <button class="btn ghost" data-h="challenge">Play the fire challenge</button>
+      ${S.me && S.season && !S.me.role ? '<button class="btn ghost" data-h="seat">Choose my seat</button>' : ''}
+      ${S.season ? '<button class="btn ghost" data-h="cases">Read the cases</button>' : ''}
+    </div><p id="hostOut" class="note" style="min-height:3.2em;margin-top:12px"></p>`);
+  const out = $('#hostOut', sheet);
+  sheet.querySelectorAll('[data-h]').forEach(b => { b.onclick = () => {
+    const h = b.dataset.h;
+    if (h === 'joke') out.textContent = pickOf(JOKES);
+    else if (h === 'tip') out.textContent = pickOf(TIPS);
+    else if (h === 'line') out.textContent = pickOf(HOST_LINES);
+    else { closeModal(); ({ board: openBoard, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
+  }; });
 }
 
 function openSeat() {
