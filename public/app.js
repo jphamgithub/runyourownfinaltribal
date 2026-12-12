@@ -786,14 +786,24 @@ const spit = new THREE.Group(); spit.position.set(FIRE.x, 1.55, FIRE.z); spit.vi
   for (const x of [-2.1, 2.1]) scene.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.8, 6), std(0x3b2a1a), FIRE.x + x, 0.9, FIRE.z));
 }
 let sharkCooking = false;
+// Rope lashing the shark to the right-hand post: tap it to untie and free him.
+const ropeKnot = new THREE.Group(); ropeKnot.position.set(FIRE.x + 2.1, 1.35, FIRE.z); ropeKnot.visible = false; scene.add(ropeKnot);
+{ const rm = std(0xc9a35a, { roughness: 0.9 });
+  for (let i = 0; i < 3; i++) { const r = mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 14), rm, 0, -i * 0.07, 0); r.rotation.x = Math.PI / 2; ropeKnot.add(r); }
+  const tail = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 5), rm, 0.12, -0.25, 0); tail.rotation.z = 0.4; ropeKnot.add(tail);
+  const rh = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); ropeKnot.add(rh); ropeKnot.userData.hit = rh; }
+function freeShark() {
+  if (!sharkCooking) return;
+  sharkCooking = false; spit.visible = false; ropeKnot.visible = false; seaShark.visible = true; wake.visible = true;
+  toast('You untie the rope. The shark flops free, glares at you, and swims back out to sea.');
+}
 const fireHit = new THREE.Mesh(new THREE.SphereGeometry(1.6, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); fireHit.position.set(FIRE.x, 1, FIRE.z); scene.add(fireHit);
 // Ten quick taps on the fire set the player's head ablaze for two hours.
 let fireTaps = [];
 function catchShark() {
-  if (sharkCooking) return toast('One shark is enough for the fire. Let him cook.');
-  sharkCooking = true; spit.visible = true; seaShark.visible = false; wake.visible = false;
-  toast('Got him! You haul the shark in and set him over the fire.');
-  setTimeout(() => { sharkCooking = false; spit.visible = false; seaShark.visible = true; wake.visible = true; toast('The shark is eaten. Another one has been spotted offshore…'); }, 45000);
+  if (sharkCooking) return;
+  sharkCooking = true; spit.visible = true; ropeKnot.visible = true; seaShark.visible = false; wake.visible = false;
+  toast('Got him! He\'s roped to the spit over the fire. Tap the rope by the right-hand post to set him free.');
 }
 function tapFire() {
   const now = performance.now(); fireTaps = fireTaps.filter(t => now - t < 3000); fireTaps.push(now);
@@ -976,6 +986,7 @@ function pick(e) {
   if (idolObj.visible && ray.intersectObject(idolHit, false).length) return tapIdol();
   for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
   if (ray.intersectObject(hostMan, true).length) return openHostMenu();
+  if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
   if (seaShark.visible && ray.intersectObject(sharkHit, false).length) return catchShark();
   if (ray.intersectObject(fireHit, false).length) return tapFire();
   const hit = ray.intersectObjects(pickables, true)[0];
@@ -1784,7 +1795,7 @@ function openHost() {
     <p class="lbl">Jury (${J.length})</p>
     <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to Final 4</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
-    <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>
+    <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
   const again = () => openHost();
   const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
