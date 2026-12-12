@@ -613,6 +613,14 @@ const AG = {
   bun: new THREE.SphereGeometry(0.055, 12, 10), band: new THREE.TorusGeometry(0.046, 0.013, 6, 16),
   collar: new THREE.TorusGeometry(0.07, 0.02, 6, 18), tablet: new THREE.BoxGeometry(0.2, 0.012, 0.15)
 };
+const GEO = {
+  glint: new THREE.SphereGeometry(0.0045, 6, 5), lid: new THREE.SphereGeometry(0.021, 10, 8), lash: new THREE.BoxGeometry(0.036, 0.004, 0.008),
+  nostril: new THREE.SphereGeometry(0.0045, 6, 5), lipU: new THREE.SphereGeometry(0.019, 10, 6), lipL: new THREE.SphereGeometry(0.02, 10, 6),
+  smile: new THREE.TorusGeometry(0.02, 0.0025, 5, 12, Math.PI), cheek: new THREE.SphereGeometry(0.03, 10, 8),
+  beard: new THREE.SphereGeometry(0.108, 18, 10, 0, Math.PI * 2, Math.PI * 0.68, Math.PI * 0.32)
+};
+const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), lashMat = new THREE.MeshBasicMaterial({ color: 0x120c08 });
+const nostrilMat = new THREE.MeshBasicMaterial({ color: 0x3a1f18 }), blushMat = new THREE.MeshBasicMaterial({ color: 0xe0776e, transparent: true, opacity: 0.22, depthWrite: false });
 const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.3 });
 const irisMat = new THREE.MeshBasicMaterial({ color: 0x20140c });
 
@@ -625,6 +633,7 @@ function makeAvatar(id, color, look, kind = 'player') {
   const bottoms = std(host ? 0xb39a6e : [0x34465a, 0xc2a878, 0x4a3b2a, 0x5e6446][h % 4], { roughness: 0.9 });
   const hair = std(HAIRC[L.hairColor], { roughness: 0.85 });
   const buff = std(new THREE.Color(color).offsetHSL(0, 0.05, 0.1));
+  const irises = [], lids = [];
   const g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
   const put = (parent, geo, mat, x, y, z, cast = false) => { const m = mesh(geo, mat, x, y, z, cast); parent.add(m); return m; };
 
@@ -657,12 +666,23 @@ function makeAvatar(id, color, look, kind = 'player') {
   put(head, AG.jaw, skin, 0, -0.055, 0.025).scale.set(M ? 1.08 : 0.92, 0.8, 0.95);
   for (const s of [-1, 1]) {
     put(head, AG.eyeW, eyeWhite, s * 0.038, 0.012, 0.094);
-    put(head, AG.iris, irisMat, s * 0.038, 0.012, 0.108);
+    const iris = put(head, AG.iris, irisMat, s * 0.038, 0.012, 0.108); irises.push(iris);
+    put(head, GEO.glint, glintMat, s * 0.038 + 0.007, 0.02, 0.119);
+    const lid = put(head, GEO.lid, skin, s * 0.038, 0.014, 0.1); lid.scale.set(1.0, 0.02, 1.0); lid.visible = false; lids.push(lid);
+    if (!M && !host) { const lash = put(head, GEO.lash, lashMat, s * 0.038, 0.034, 0.104); lash.rotation.z = s * -0.18; }
     const br = put(head, AG.brow, hair, s * 0.039, 0.045, 0.1); br.rotation.z = s * (M ? -0.03 : -0.1);
     if (L.hair !== 1) put(head, AG.ear, skin, s * 0.108, 0, -0.005).scale.set(0.45, 1, 0.8);
   }
   put(head, AG.nose, skin, 0, -0.012, 0.11).rotation.x = Math.PI / 2;
-  put(head, AG.mouth, std(M ? 0x8a4a3e : 0xb04a52), 0, -0.058, 0.098);
+  for (const s of [-1, 1]) put(head, GEO.nostril, nostrilMat, s * 0.011, -0.027, 0.113);
+  const bz = ((M && !host && h % 3 === 0) || host) ? 0.014 : 0;   // sit the mouth in front of any facial hair
+  const lipMat = std(M ? 0x9c6558 : 0xc0646b, { roughness: 0.35 });
+  put(head, GEO.lipU, lipMat, 0, -0.056, 0.094 + bz).scale.set(0.85, 0.4, 0.5);
+  put(head, GEO.lipL, lipMat, 0, -0.064, 0.093 + bz).scale.set(0.8, 0.42, 0.5);
+  const smile = put(head, GEO.smile, std(0x5a2a26), 0, -0.05, 0.096 + bz); smile.rotation.z = Math.PI; smile.scale.set(1, 0.6, 1);
+  for (const s of [-1, 1]) { const ch = put(head, GEO.cheek, blushMat, s * 0.062, -0.028, 0.08); ch.scale.set(0.9, 0.6, 0.1); }
+  // facial hair on some of the men, and a little crow's-feet age for the host
+  if ((M && !host && h % 3 === 0) || host) { const bm = std(HAIRC[L.hairColor], { roughness: 1, transparent: true, opacity: host ? 0.45 : 0.4 }); const bd = put(head, GEO.beard, bm, 0, -0.03, 0.006); bd.scale.set(0.98, 1, 1); }
   // hair
   const hs = L.hair;
   const capOn = (geo, cast) => { const c = put(head, geo, hair, 0, 0.03, -0.012, cast); c.scale.set(1, 1.12, 1.08); c.rotation.x = -0.5; return c; };
@@ -673,7 +693,7 @@ function makeAvatar(id, color, look, kind = 'player') {
     if (hs === 1) { put(head, AG.longBack, hair, 0, -0.1, -0.07); for (const s of [-1, 1]) put(head, AG.longBack, hair, s * 0.1, -0.06, -0.01).scale.set(0.22, 0.85, 0.7); }
     if (hs === 2) put(head, AG.tail, hair, 0, -0.03, -0.15).rotation.x = 0.7;
   }
-  g.userData = { upper, head, phase: (h % 100) / 10 };
+  g.userData = { upper, head, lids, irises, torso, phase: (h % 100) / 10, nextBlink: 2 + (h % 50) / 10 };
   return g;
 }
 
@@ -758,7 +778,7 @@ function hostSpeak() {
   clearTimeout(hostTimer); hostTimer = setTimeout(() => dropLabels('hostsay'), 5200);
 }
 hostMan.traverse(o => { o.userData.isHost = true; });
-setLabel('hostman', hostMan, 1.5, '<b>The Host</b><span>Tap for the menu</span>', 'plaque host', openHostMenu).el.style.setProperty('--c', '#c9a46a');
+setLabel('hostman', hostMan, 1.5, '<b>Jim Post</b><span>Your host · tap for the menu</span>', 'plaque host', openHostMenu).el.style.setProperty('--c', '#c9a46a');
 
 
 
@@ -1050,7 +1070,14 @@ function animate(t, dt) {
   }
   emberGeo.attributes.position.needsUpdate = true;
   foam.material.opacity = 0.14 + Math.sin(t * 0.8) * 0.06;
-  const sway = av => { const u = av.userData; if (!u.upper) return; u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.025; u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.35; };
+  const sway = av => { const u = av.userData; if (!u.upper) return;
+    u.upper.scale.set(1, 1 + Math.sin(t * 1.6 + u.phase) * 0.012, 1 + Math.sin(t * 1.6 + u.phase) * 0.018);
+    if (u.lids) {
+      if (t > u.nextBlink) { u.blinkAt = t; u.nextBlink = t + 2.5 + Math.random() * 4; }
+      const bt = u.blinkAt != null ? (t - u.blinkAt) / 0.16 : 2, cl = bt >= 0 && bt <= 1 ? Math.sin(bt * Math.PI) : 0;
+      for (const l of u.lids) { l.visible = cl > 0.05; l.scale.y = 0.02 + cl * 0.95; }
+      const gl = Math.sin(t * 0.37 + u.phase * 3) * 0.006; for (const i of u.irises) i.position.x += (gl - (i.userData.gx || 0)) , i.userData.gx = gl;
+    } u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.025; u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.35; };
   hotAvatars.forEach(sway); juryAvatars.forEach(sway);
 }
 
@@ -1333,7 +1360,7 @@ const TIPS = [
   'Tip: a hidden idol is worth one extra vote. Finding it takes patience and a sharp eye.',
   'Tip: jurors can ask one question each. Make it a good one.'];
 function openHostMenu() {
-  openModal(`<h2>The Host</h2><p class="sub">Sit down. The fire\'s warm. What can I do for you?</p>
+  openModal(`<h2>Jim Post</h2><p class="sub">Your host. Sit down. The fire\'s warm. What can I do for you?</p>
     <div class="morelist">
       <button class="btn" data-h="joke">Tell me a joke</button>
       <button class="btn ghost" data-h="tip">Give me a tip</button>
