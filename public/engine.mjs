@@ -75,6 +75,26 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+/* ---- presence: who is online right now, and where they are strolling (kept in memory, never saved) ---- */
+const PRES = new Map(), PRES_MS = 20000;
+export async function beat(store, me, seasonId, p) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  const room = PRES.get(s.id) || new Map(); PRES.set(s.id, room);
+  const num = (v, lo, hi, d = 0) => { v = +v; return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+  const x = num(p.x, -70, 70), z = num(p.z, -75, 70), roam = !!(+p.roam) && Math.hypot(x, z + 2) <= 64;
+  const now = Date.now(); room.set(me.id, { x, z, yaw: num(p.yaw, -10, 10), roam, t: now });
+  for (const [id, v] of room) if (now - v.t > PRES_MS) room.delete(id);
+  const members = await store.listMembers(s.id), by = new Map(members.map(m => [m.userId, m]));
+  const out = [];
+  for (const [id, v] of room) {
+    if (id === me.id) continue;
+    let m = by.get(id), name = m ? m.name : null, color = m ? m.color : '#d8a73a', look = m ? m.look : null;
+    if (!m) { const u = await store.getUserById(id); if (!u) continue; name = u.displayName; look = u.look; }
+    out.push({ id, name, color, look: cleanLook(look), role: m ? m.role : 'host', x: v.x, z: v.z, yaw: v.yaw, roam: v.roam });
+  }
+  return { online: out };
+}
+
 /* ---- alliances: private chats between a few members of one vote (the host cannot read them) ---- */
 const ALLY_MAX = 8, ALLY_PER_USER = 3, ALLY_MSGS = 300;
 const canAlly = m => m && (m.role === 'jury' || m.role === 'finalist');

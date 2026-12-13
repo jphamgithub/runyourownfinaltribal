@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +44,7 @@ function realApi() {
     course: ms => call('POST', 'course' + qs(), { ms }),
     emote: e => call('POST', sp('emote'), { e }),
     confession: text => call('POST', sp('confession'), { text }),
+    beat: p => call('GET', sp('presence') + '?' + new URLSearchParams(p)),
     allies: () => call('GET', sp('alliances')),
     newAlly: (name, ids) => call('POST', sp('alliances'), { name, ids }),
     say: (aid, text) => call('POST', sp('alliances/' + encodeURIComponent(aid) + '/say'), { text }),
@@ -100,6 +101,13 @@ function demoApi() {
     course: run(async ms => await recordCourse(store, me(), ms)),
     emote: run(async e => await sendEmote(store, me(), api.seasonId, e)),
     confession: run(async t => await saveConfession(store, me(), api.seasonId, t)),
+    beat: async p => {   // the preview is a one-person world, so a few castaways wander for company
+      const r = await beat(store, me(), api.seasonId, p), t = Date.now() / 1000, st = await stateFor(store, me(), api.seasonId);
+      const pool = [...st.season.finalists, ...st.season.jurors].filter(x => x.id !== (me() || {}).id).slice(0, 3);
+      pool.forEach((m, i) => { const a = t * 0.07 * (i % 2 ? -1 : 1) + i * 2.1, rad = 14 + i * 7 + Math.sin(t * 0.13 + i) * 3;
+        r.online.push({ id: m.id, name: m.name, color: m.color, look: m.look, role: 'jury', x: Math.sin(a) * rad, z: -2 + Math.cos(a) * rad, yaw: a + (i % 2 ? -1 : 1) * Math.PI / 2 + Math.PI, roam: true }); });
+      return r;
+    },
     allies: async () => allianceView(store, me(), api.seasonId),
     newAlly: async (name, ids) => { try { await createAlliance(store, me(), api.seasonId, name, ids); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
     say: async (aid, text) => { try { await sayInAlliance(store, me(), api.seasonId, aid, text); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
@@ -655,7 +663,7 @@ const irisMat = new THREE.MeshBasicMaterial({ color: 0x20140c });
 
 // kind 'host' = the stand-in host who keeps an empty hot seat warm
 function makeAvatar(id, color, look, kind = 'player') {
-  const host = kind === 'host', L = host ? { build: 'm', skin: 1, hair: 0, hairColor: 5 } : cleanLook(look);
+  const stand = kind === 'walker', host = kind === 'host', L = host ? { build: 'm', skin: 1, hair: 0, hairColor: 5 } : cleanLook(look);
   const b = L.build, M = b === 'm', h = hashOf(id);
   const skin = std(SKIN[L.skin], { roughness: 0.55 });
   const top = std(host ? 0x86a9d2 : new THREE.Color(color), { roughness: 0.8 });
@@ -666,6 +674,9 @@ function makeAvatar(id, color, look, kind = 'player') {
   const g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
   const put = (parent, geo, mat, x, y, z, cast = false) => { const m = mesh(geo, mat, x, y, z, cast); parent.add(m); return m; };
 
+  const legsG = [], armsG = []; let torso;
+  const sx = M ? 0.33 : 0.245, arm = host ? top : skin;
+  if (!stand) {
   // legs (origin = seat surface, facing +z)
   put(g, AG.hips, bottoms, 0, 0.07, 0.02);
   for (const s of [-1, 1]) {
@@ -675,10 +686,9 @@ function makeAvatar(id, color, look, kind = 'player') {
     put(g, AG.foot, std(host ? 0x4a3020 : 0x2a1c12), s * 0.1, -0.44, 0.47);
   }
   // torso
-  const torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
   if (host) put(upper, AG.collar, top, 0, 0.76, 0.012).rotation.x = Math.PI / 2;
   // arms resting on the knees
-  const sx = M ? 0.33 : 0.245, arm = host ? top : skin;
   for (const s of [-1, 1]) {
     put(upper, AG.delt, host ? top : skin, s * sx, 0.66, 0).scale.setScalar(M ? 0.078 : 0.058);
     const ua = put(upper, AG.upper[b], arm, s * (sx + 0.01), 0.5, 0.03); ua.rotation.set(-0.14, 0, s * 0.06);
@@ -687,6 +697,23 @@ function makeAvatar(id, color, look, kind = 'player') {
   }
   if (host) { const tb = put(upper, AG.tablet, std(0x222428), 0, 0.33, 0.33); tb.rotation.x = -0.5; }
   else put(upper, AG.band, buff, sx * 0.86, 0.315, 0.24);
+  } else {
+  // a standing figure: the origin is the hip, the feet are 0.93 below it
+  put(g, AG.hips, bottoms, 0, 0.07, 0.0);
+  for (const s of [-1, 1]) {
+    const lg = new THREE.Group(); lg.position.set(s * 0.1, 0.05, 0); g.add(lg); legsG.push(lg);
+    put(lg, AG.thigh[b], M ? bottoms : skin, 0, -0.23, 0, true);
+    if (!M) put(lg, AG.shorts, bottoms, 0, -0.07, 0);
+    put(lg, AG.shin, skin, 0, -0.67, 0.0);
+    put(lg, AG.foot, std(0x2a1c12), 0, -0.9, 0.06);
+  }
+  torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  for (const s of [-1, 1]) {
+    put(upper, AG.delt, skin, s * sx, 0.66, 0).scale.setScalar(M ? 0.078 : 0.058);
+    const ag = new THREE.Group(); ag.position.set(s * (sx + 0.01), 0.66, 0); upper.add(ag); armsG.push(ag);
+    put(ag, AG.upper[b], arm, 0, -0.16, 0); put(ag, AG.fore[b], arm, 0, -0.46, 0.0); put(ag, AG.hand, skin, 0, -0.65, 0);
+  }
+  }
   // neck + head
   put(upper, AG.neck, skin, 0, 0.84, 0);
   const head = new THREE.Group(); head.position.y = 1.0; upper.add(head);
@@ -722,7 +749,7 @@ function makeAvatar(id, color, look, kind = 'player') {
     if (hs === 1) { put(head, AG.longBack, hair, 0, -0.1, -0.07); for (const s of [-1, 1]) put(head, AG.longBack, hair, s * 0.1, -0.06, -0.01).scale.set(0.22, 0.85, 0.7); }
     if (hs === 2) put(head, AG.tail, hair, 0, -0.03, -0.15).rotation.x = 0.7;
   }
-  g.userData = { upper, head, lids, irises, torso, phase: (h % 100) / 10, nextBlink: 2 + (h % 50) / 10 };
+  g.userData = { upper, head, lids, irises, legsG, armsG, phase: (h % 100) / 10, nextBlink: 2 + (h % 50) / 10 };
   return g;
 }
 
@@ -1221,6 +1248,61 @@ function tapUrn() {
   const j = S.jurors.length, v = S.jurors.filter(x => x.voted).length;
   toast(`The urn is sealed. ${v} of ${j} jurors have dropped in a parchment — it opens when the host finalizes the vote.`);
 }
+
+/* ---- walking avatars: everyone online strolls the beach in real time ---- */
+const walkers = new Map(), onlineIds = new Set();
+let beatBusy = false, lastBeat = 0;
+const onChip = document.createElement('button'); onChip.id = 'onChip'; onChip.type = 'button'; onChip.hidden = true; document.body.appendChild(onChip);
+onChip.onclick = () => { const names = [...walkers.values()].map(w => w.name).concat([...onlineIds].map(id => (S.finalists.concat(S.jurors).find(p => p.id === id) || {}).name).filter(Boolean)); toast(onlineIds.size ? 'Online now: ' + [...new Set(names)].join(', ') + '.' : 'Nobody else is on the beach right now.'); };
+function paintOnline() {
+  const me = S && S.me ? S.me.id : null;
+  hotAvatars.forEach((av, i) => { const L = labels.get('hot' + i); if (L) L.el.classList.toggle('online', !!av.userData.pid && (onlineIds.has(av.userData.pid) || av.userData.pid === me)); });
+  juryAvatars.forEach((av, id) => { const L = labels.get('jur' + id); if (L) L.el.classList.toggle('online', onlineIds.has(id) || id === me); av.visible = !walkers.has(id) && !(ctl.mode === 'roam' && id === me); });
+  const n = onlineIds.size + (me ? 1 : 0);
+  onChip.hidden = !(S && S.me && S.season && (S.me.isHost || (S.season.my && S.season.my.role)) && showLabels); onChip.textContent = '● ' + n + ' online';
+}
+function applyOnline(list) {
+  onlineIds.clear(); const seen = new Set();
+  for (const p of list) {
+    onlineIds.add(p.id);
+    if (!p.roam) continue;
+    seen.add(p.id);
+    let w = walkers.get(p.id);
+    if (!w) {
+      const av = makeAvatar(p.id, p.color, p.look, 'walker'); av.position.set(p.x, 0.93, p.z); av.rotation.y = p.yaw; scene.add(av);
+      w = { av, name: p.name, tx: p.x, tz: p.z, yaw: p.yaw, moving: 0, step: 0 }; walkers.set(p.id, w);
+      setLabel('walk' + p.id, av, 1.38, esc(p.name), 'nametag').el.style.setProperty('--c', p.color);
+    }
+    w.tx = p.x; w.tz = p.z; w.tyaw = p.yaw; w.name = p.name;
+  }
+  for (const [id, w] of walkers) if (!seen.has(id)) { scene.remove(w.av); walkers.delete(id); dropLabels('walk' + id); }
+  paintOnline();
+}
+async function sendBeat() {
+  if (beatBusy || document.hidden || !S || !S.me || !S.season || !api.seasonId && !S.season.id) return;
+  if (!(S.me.isHost || (S.season.my && S.season.my.role))) return;
+  beatBusy = true;
+  try {
+    const r = await api.beat({ x: ctl.mode === 'roam' ? roam.x : 0, z: ctl.mode === 'roam' ? roam.z : 0, yaw: roam.yaw, roam: ctl.mode === 'roam' ? 1 : 0 });
+    applyOnline(r.online || []);
+  } catch (e) { console.warn('beat', e.message); } finally { beatBusy = false; }
+}
+setInterval(() => { const gap = ctl.mode === 'roam' ? 1800 : 4500; if (Date.now() - lastBeat >= gap) { lastBeat = Date.now(); sendBeat(); } }, 600);
+function tickWalkers(dt, t) {
+  for (const w of walkers.values()) {
+    const av = w.av, dx = w.tx - av.position.x, dz = w.tz - av.position.z, d = Math.hypot(dx, dz);
+    const sp = Math.min(d * 1.1, 4.2), mv = d > 0.06;
+    if (mv) { av.position.x += dx / d * sp * dt; av.position.z += dz / d * sp * dt; const want = Math.atan2(dx, dz); let da = want - av.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); av.rotation.y += da * Math.min(1, dt * 7); }
+    else if (w.tyaw != null) { let da = w.tyaw - av.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); av.rotation.y += da * Math.min(1, dt * 3); }
+    w.moving += ((mv ? 1 : 0) - w.moving) * Math.min(1, dt * 6); w.step += dt * sp * 2.6;
+    const u = av.userData, sw = Math.sin(w.step) * 0.7 * w.moving;
+    u.legsG[0].rotation.x = sw; u.legsG[1].rotation.x = -sw; u.armsG[0].rotation.x = -sw * 0.8; u.armsG[1].rotation.x = sw * 0.8;
+    av.position.y = 0.93 + Math.abs(Math.cos(w.step)) * 0.035 * w.moving; u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.02;
+    u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.3;
+    if (u.lids) { if (t > u.nextBlink) { u.blinkAt = t; u.nextBlink = t + 2.5 + Math.random() * 4; } const bt = u.blinkAt != null ? (t - u.blinkAt) / 0.16 : 2, cl = bt >= 0 && bt <= 1 ? Math.sin(bt * Math.PI) : 0; for (const l of u.lids) { l.visible = cl > 0.05; l.scale.y = 0.02 + cl * 0.95; } }
+  }
+}
+
 /* ---- the confessional hut (outside the fence) ---- */
 const CONF_AT = V(-18.5, 0, -9);
 const confHut = new THREE.Group(); confHut.position.copy(CONF_AT); confHut.lookAt(0, 0, -2); scene.add(confHut);
@@ -1260,7 +1342,7 @@ emoTray.onclick = async e => {
   try { await api.emote(b.dataset.e); } catch (x) { toast(x.message); }
 };
 const emoShown = new Map();
-function avatarOf(id) { return (hotAvatars.find(a => a.userData.pid === id)) || juryAvatars.get(id) || null; }
+function avatarOf(id) { return (walkers.has(id) ? walkers.get(id).av : null) || (hotAvatars.find(a => a.userData.pid === id)) || juryAvatars.get(id) || null; }
 function showEmote(id, e) {
   const av = avatarOf(id); if (!av) return;
   setLabel('emote:' + id, av, 2.0, e, 'emote');
@@ -1297,7 +1379,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
-  syncTorches(); syncEmotes();
+  syncTorches(); syncEmotes(); setTimeout(paintOnline, 0);
   syncMoon(); syncSand();
   setTimeout(applyCrown, 0);
   placeIdol(S.season ? S.season.id : null);
@@ -1541,7 +1623,7 @@ function animate(t, dt) {
     seaShark.children[3].rotation.y = Math.sin(t * 3) * 0.45;
     wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
   if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
-  tickMoon(dt, t); tickWeather(dt, t);
+  tickMoon(dt, t); tickWeather(dt, t); tickWalkers(dt, t);
   urnG.userData.paper.position.y = 1.46 + (S && S.season && S.season.endedAt && !seenResults() ? 0.12 + Math.sin(t * 3) * 0.06 : 0);
   confHut.userData.rec.material.opacity = Math.sin(t * 4) > 0 ? 0.95 : 0.15;
   for (const f of FINDS) {

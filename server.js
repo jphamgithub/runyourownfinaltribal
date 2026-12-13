@@ -282,6 +282,7 @@ const nodemailer = require('nodemailer');
     }
   };
   app.get('/api/seasons/:id/alliances', handleJ((me, b, req) => E.allianceView(store, me, req.params.id)));
+  app.get('/api/seasons/:id/presence', handleJ((me, b, req) => E.beat(store, me, req.params.id, req.query)));
   app.post('/api/seasons/:id/alliances', handleJ(async (me, b, req) => { await E.createAlliance(store, me, req.params.id, b.name, b.ids); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/alliances/:aid/say', handleJ(async (me, b, req) => { await E.sayInAlliance(store, me, req.params.id, req.params.aid, b.text); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/emote', handle(async (req, res, me, b) => { await E.sendEmote(store, me, req.params.id, b.e); }));

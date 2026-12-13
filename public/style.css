@@ -249,3 +249,7 @@ textarea{width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.2);bac
 .pick{display:grid;gap:4px;margin:6px 0 10px}.chk{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.05)}
 .hcard{padding:12px;border-radius:12px;background:rgba(255,255,255,.05);margin:10px 0}.hrowtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .winner.sm{font-size:18px;margin:8px 0}
+
+#onChip{position:fixed;left:14px;top:calc(env(safe-area-inset-top,0px) + 118px);z-index:40;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(15,10,6,.78);color:#bff0b0;font:600 13px/1 Inter,system-ui,sans-serif;backdrop-filter:blur(6px);cursor:pointer}
+#onChip[hidden]{display:none}
+.tag.online::before{content:'';display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#5be06a;box-shadow:0 0 6px #5be06a;vertical-align:middle}
