@@ -402,8 +402,8 @@ function layoutSeats(n) {
 const juryGroup = new THREE.Group(); scene.add(juryGroup);
 function jurySeats(n) {
   const seats = [];
-  const rows = [{ r: 8, cap: 10, lift: 0.3 }, { r: 10.2, cap: 12, lift: 0.75 }];
-  let left = Math.max(n, 8);
+  const rows = [{ r: 8, cap: 10, lift: 0.3 }, { r: 10.2, cap: 12, lift: 0.75 }, { r: 12.4, cap: 14, lift: 1.2 }];
+  let left = Math.min(Math.max(n + 6, 14), 36);   // always leave a good handful of empty seats
   for (const row of rows) {
     const k = Math.min(left, row.cap); if (k <= 0) break;
     for (let i = 0; i < k; i++) {
