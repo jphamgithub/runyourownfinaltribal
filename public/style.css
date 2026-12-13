@@ -253,3 +253,30 @@ textarea{width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.2);bac
 #onChip{position:fixed;left:14px;top:calc(env(safe-area-inset-top,0px) + 118px);z-index:40;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(15,10,6,.78);color:#bff0b0;font:600 13px/1 Inter,system-ui,sans-serif;backdrop-filter:blur(6px);cursor:pointer}
 #onChip[hidden]{display:none}
 .tag.online::before{content:'';display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#5be06a;box-shadow:0 0 6px #5be06a;vertical-align:middle}
+
+/* ---- main menu + step tracker ---- */
+#hub{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 30%,rgba(60,26,10,.92),rgba(8,6,6,.97));transition:opacity .5s;overflow:auto}
+#hub.gone{opacity:0;pointer-events:none;visibility:hidden}
+.hubin{width:min(520px,100%);text-align:center}.hubin .kick{font-family:Cinzel,serif;color:var(--ember);letter-spacing:.08em;margin:0}
+.hubin h1{font-size:clamp(32px,7vw,52px);color:var(--bone);margin:.1em 0 .6em}
+.hubcard{display:block;width:100%;text-align:left;margin:12px 0;padding:18px 18px 18px 84px;position:relative;border-radius:16px;border:1px solid rgba(201,164,106,.5);background:rgba(30,20,14,.85);color:var(--bone,#f3e3b9);cursor:pointer;font:inherit;transition:transform .15s,border-color .15s}
+.hubcard:hover,.hubcard:focus-visible{transform:translateY(-2px);border-color:#ff9a3c}
+.hubcard .em{position:absolute;left:18px;top:50%;transform:translateY(-50%);font-size:44px}.hubcard b{display:block;font-family:Cinzel,serif;font-size:20px}.hubcard small{display:block;margin-top:4px;opacity:.8;font-size:14px;line-height:1.35}
+#menuBtn{position:fixed;left:14px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 70px);z-index:40;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(15,10,6,.78);color:#f3e3b9;font:600 13px/1 Inter,system-ui,sans-serif;cursor:pointer;display:none}
+@media (min-width:900px){#menuBtn{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 164px)}}
+#stepsPg{position:fixed;inset:0;z-index:60;overflow:auto;background:linear-gradient(#14100c,#0a0806);color:var(--bone,#f3e3b9);padding:12px 14px 40px}
+#stepsPg[hidden]{display:none}
+.sthead{display:flex;justify-content:space-between;align-items:center;max-width:620px;margin:0 auto 10px}.sthead h2{margin:0;font-family:Cinzel,serif}
+.stwrap{max-width:620px;margin:0 auto}.stcard{padding:16px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);margin:12px auto;max-width:620px}.stcard.c{text-align:center}
+.stcard h3{margin:0 0 10px;font-family:Cinzel,serif;font-size:16px}.stcard.ring{text-align:center}
+.rbg{fill:none;stroke:rgba(255,255,255,.1);stroke-width:14}.rfg{fill:none;stroke:#ff9a3c;stroke-width:14;stroke-linecap:round;transition:stroke-dasharray .8s}
+.rn{fill:#f3e3b9;font:700 30px Cinzel,serif}.rs{fill:#bba98a;font:12px Inter,sans-serif}.ok{color:#8fe08a}
+.ststats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.ststats div{padding:12px 6px;text-align:center;border-radius:12px;background:rgba(255,255,255,.05)}.ststats b{display:block;font-size:19px}.ststats small{opacity:.75;font-size:11px}
+.bars{position:relative;display:flex;gap:4px;align-items:flex-end;height:150px;padding-bottom:18px}.bcol{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.bcol i{display:block;width:100%;border-radius:5px 5px 2px 2px;background:#7a5a3c}.bcol i.hit{background:#ff9a3c}.bcol small{font-size:10px;opacity:.7}
+.gline{position:absolute;left:0;right:0;border-top:1px dashed rgba(143,224,138,.7);height:0}
+.goals{display:flex;gap:6px;flex-wrap:wrap}.pill{font:600 11px Inter,sans-serif;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.12);margin-left:6px;vertical-align:middle}.pill.ok{background:rgba(143,224,138,.2)}
+.how{padding-left:20px;line-height:1.5}.how code{word-break:break-all;background:rgba(0,0,0,.4);padding:1px 5px;border-radius:5px}
+.stnote{padding:10px 12px;border-radius:12px;background:rgba(255,154,60,.14);margin:8px 0}
+#stepsPg input[readonly]{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.4);color:inherit;font:12px monospace}
+.modal{z-index:90!important}#toast{z-index:100!important}

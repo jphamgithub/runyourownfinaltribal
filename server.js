@@ -48,6 +48,7 @@ const nodemailer = require('nodemailer');
       text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (question_id, finalist_id));
     CREATE TABLE IF NOT EXISTS runs (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS course (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS steps (user_id TEXT NOT NULL, day TEXT NOT NULL, steps INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, day));
     CREATE TABLE IF NOT EXISTS alliances (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, name TEXT NOT NULL, owner_id TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS alliance_members (alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (alliance_id, user_id));
     CREATE TABLE IF NOT EXISTS alliance_msgs (id TEXT PRIMARY KEY, alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
@@ -56,7 +57,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER']]) {
+  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT']]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -68,14 +69,14 @@ const nodemailer = require('nodemailer');
   if (ADMINS.length) for (const u of await all('SELECT id, username FROM users')) await run('UPDATE users SET is_admin = ? WHERE id = ?', ADMINS.includes(String(u.username).toLowerCase()) ? 1 : 0, u.id);
 
   const newId = p => p + crypto.randomBytes(6).toString('hex');
-  const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at };
+  const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at, stepGoal: r.step_goal || 10000, shareSteps: !!r.share_steps, syncHash: r.sync_hash || null };
   const season = r => r && { id: r.id, name: r.name, code: r.code, hostId: r.host_id, votingOpen: !!r.voting_open, revealed: !!r.revealed, revealOrder: JSON.parse(r.reveal_order), createdAt: r.created_at, endedAt: r.ended_at, emailedAt: r.emailed_at, emailNote: r.email_note,
     idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null, banner: r.banner || '', finalSeats: r.final_seats || 4, moon: r.moon ? JSON.parse(r.moon) : null, weather: r.weather || 'clear' };
   const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, flameUntil: r.flame_until || 0, emote: r.emote || '', emoteAt: r.emote_at || 0, name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
   const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at, idol: !!r.idol });
   const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look, u.flame_until FROM members m JOIN users u ON u.id = m.user_id';
   const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats', moon: 'moon', weather: 'weather' };
-  const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until' };
+  const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until', stepGoal: 'step_goal', shareSteps: 'share_steps', syncHash: 'sync_hash' };
   const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
   const patch = async (table, cols, id, p) => {
     const keys = Object.keys(p).filter(k => cols[k]);
@@ -136,6 +137,9 @@ const nodemailer = require('nodemailer');
       await run('DELETE FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
       await run('DELETE FROM answers WHERE season_id = ? AND finalist_id = ?', sid, uid);
     },
+    listSteps: async (uid, from) => (await all('SELECT * FROM steps WHERE user_id = ? AND day >= ? ORDER BY day', uid, from)).map(r => ({ userId: r.user_id, day: r.day, steps: r.steps, at: r.at })),
+    upsertStepsMax: (uid, day, steps, at) => run('INSERT INTO steps (user_id, day, steps, at) VALUES (?,?,?,?) ON CONFLICT(user_id, day) DO UPDATE SET steps = MAX(steps, excluded.steps), at = excluded.at', uid, day, steps, at),
+    getUserBySync: async h => user(await one('SELECT * FROM users WHERE sync_hash = ?', h)),
     insertAlliance: async a => { const id = newId('al'); await run('INSERT INTO alliances (id, season_id, name, owner_id, at) VALUES (?,?,?,?,?)', id, a.seasonId, a.name, a.ownerId, a.at); for (const u of a.memberIds) await run('INSERT INTO alliance_members (alliance_id, user_id) VALUES (?,?)', id, u); return id; },
     getAlliance: async id => { const r = await one('SELECT * FROM alliances WHERE id = ?', id); if (!r) return null; const m = await all('SELECT user_id FROM alliance_members WHERE alliance_id = ?', id); return { id: r.id, seasonId: r.season_id, name: r.name, ownerId: r.owner_id, memberIds: m.map(x => x.user_id) }; },
     listAlliancesFor: async (sid, uid) => { const rs = await all('SELECT a.* FROM alliances a JOIN alliance_members m ON m.alliance_id = a.id WHERE a.season_id = ? AND m.user_id = ? ORDER BY a.at', sid, uid); const out = []; for (const r of rs) { const m = await all('SELECT user_id FROM alliance_members WHERE alliance_id = ?', r.id); out.push({ id: r.id, seasonId: r.season_id, name: r.name, ownerId: r.owner_id, memberIds: m.map(x => x.user_id) }); } return out; },
@@ -283,6 +287,29 @@ const nodemailer = require('nodemailer');
   };
   app.get('/api/seasons/:id/alliances', handleJ((me, b, req) => E.allianceView(store, me, req.params.id)));
   app.get('/api/seasons/:id/presence', handleJ((me, b, req) => E.beat(store, me, req.params.id, req.query)));
+  // ---- step tracker ----
+  app.get('/api/steps', handleJ(async (me, b, req) => { const t = String(req.query.today || ''); return { view: await E.stepsView(store, me, t), board: await E.stepsBoard(store, me, t) }; }));
+  app.post('/api/steps/prefs', handleJ(async (me, b, req) => { await E.setStepPrefs(store, me, b); const t = String(req.query.today || ''); return { view: await E.stepsView(store, await store.getUserById(me.id), t), board: await E.stepsBoard(store, await store.getUserById(me.id), t) }; }));
+  app.post('/api/steps/token', handleJ(async me => {   // shown once; only a hash is kept
+    const token = crypto.randomBytes(24).toString('hex');
+    await store.updateUser(me.id, { syncHash: crypto.createHash('sha256').update(token).digest('hex') });
+    return { token };
+  }));
+  const syncRate = new Map();
+  app.post('/api/steps/sync', async (req, res) => {   // called by the iPhone Shortcut — no cookie, the personal token is the key
+    try {
+      const b = req.body || {}, token = String(b.token || (req.get('authorization') || '').replace(/^Bearer\s+/i, '') || '');
+      if (!/^[0-9a-f]{48}$/.test(token)) return res.status(401).json({ error: 'Missing or wrong token.' });
+      const h = crypto.createHash('sha256').update(token).digest('hex'), r = syncRate.get(h) || { n: 0, t: Date.now() };
+      if (Date.now() - r.t > 3600e3) { r.n = 0; r.t = Date.now(); } syncRate.set(h, r); if (++r.n > 120) return res.status(429).json({ error: 'Too many syncs this hour.' });
+      const u = await store.getUserBySync(h); if (!u) return res.status(401).json({ error: 'That token was replaced — make a new one in the app.' });
+      const n = await E.recordSteps(store, u, b.days || { day: b.day, steps: b.steps });
+      res.json({ ok: true, recorded: n });
+    } catch (e) {
+      if (e instanceof E.GameError) return res.status(e.status).json({ error: e.message });
+      console.error(e); res.status(500).json({ error: 'Server error.' });
+    }
+  });
   app.post('/api/seasons/:id/alliances', handleJ(async (me, b, req) => { await E.createAlliance(store, me, req.params.id, b.name, b.ids); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/alliances/:aid/say', handleJ(async (me, b, req) => { await E.sayInAlliance(store, me, req.params.id, req.params.aid, b.text); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/emote', handle(async (req, res, me, b) => { await E.sendEmote(store, me, req.params.id, b.e); }));

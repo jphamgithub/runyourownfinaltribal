@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +45,9 @@ function realApi() {
     emote: e => call('POST', sp('emote'), { e }),
     confession: text => call('POST', sp('confession'), { text }),
     beat: p => call('GET', sp('presence') + '?' + new URLSearchParams(p)),
+    stepsGet: today => call('GET', 'steps?today=' + today),
+    stepsPrefs: (b, today) => call('POST', 'steps/prefs?today=' + today, b),
+    stepsToken: () => call('POST', 'steps/token', {}),
     allies: () => call('GET', sp('alliances')),
     newAlly: (name, ids) => call('POST', sp('alliances'), { name, ids }),
     say: (aid, text) => call('POST', sp('alliances/' + encodeURIComponent(aid) + '/say'), { text }),
@@ -108,6 +111,9 @@ function demoApi() {
         r.online.push({ id: m.id, name: m.name, color: m.color, look: m.look, role: 'jury', x: Math.sin(a) * rad, z: -2 + Math.cos(a) * rad, yaw: a + (i % 2 ? -1 : 1) * Math.PI / 2 + Math.PI, roam: true }); });
       return r;
     },
+    stepsGet: async today => ({ view: sampleSteps(await stepsView(store, me(), today)), board: await stepsBoard(store, me(), today) }),
+    stepsPrefs: async (b, today) => { await setStepPrefs(store, me(), b); save(); return { view: sampleSteps(await stepsView(store, me(), today)), board: await stepsBoard(store, me(), today) }; },
+    stepsToken: async () => ({ token: 'only-on-the-live-site', demo: true }),
     allies: async () => allianceView(store, me(), api.seasonId),
     newAlly: async (name, ids) => { try { await createAlliance(store, me(), api.seasonId, name, ids); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
     say: async (aid, text) => { try { await sayInAlliance(store, me(), api.seasonId, aid, text); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
@@ -1486,6 +1492,7 @@ const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 const flyCurve = new THREE.CatmullRomCurve3([V(190, 70, 95), V(120, 46, 62), V(70, 26, 34), V(36, 13, 13), V(23, 9.5, 8)]);
 let flown = false;
 function startFly() {
+  if (hubOpen) return;
   if (flown || ctl.mode !== 'intro') return;
   if (REDUCED) { endFly(); return; }
   ctl.mode = 'fly'; ctl.t = 0; ctl.dur = 11;
@@ -1712,6 +1719,7 @@ function armed(btn, label, fn) {
 let adoptedOnce = false;
 const EMPTY_SEASON = { seats: 4, finalists: [], jurors: [], votingOpen: false, revealed: false, votesCast: 0, results: null, members: null, questions: [], isHost: false, my: null };
 function adopt(res) {
+  if (stepsOpen) setTimeout(renderSteps, 0);
   const s = res.season;
   const hadIdol = !!(S && S.season && s && S.season.id === s.id && S.season.my && S.season.my.idol);
   S = { ...res, ...EMPTY_SEASON, ...(s || {}), season: s, seasonKey: s ? s.id : 'none' };
@@ -1788,6 +1796,7 @@ function renderDock() {
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
   if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
+  b.push(['Main menu', 'menu', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
   if (me && S.seasons.some(x => x.history)) b.push(['Season history', 'history', 'ghost']);
   const dock = $('#dock');
@@ -1832,6 +1841,7 @@ const ACTIONS = {
   reveal: () => openReveal(),
   host: () => openHost(),
   seasons: () => openSeasons(),
+  menu: () => showHub(),
   votes: () => openSeasons(),
   allies: () => openAlliances(),
   history: () => openHistory(),
@@ -2447,6 +2457,77 @@ function openHost() {
   armed($('#hx', sheet), 'Tap again — this erases every vote', async () => { if (await act(api.host('reset-votes'), 'All votes erased.')) again(); });
 }
 
+
+
+/* ============ main menu + step tracker ============ */
+let hubOpen = true, stepsOpen = false, stepsData = null;
+const hub = document.createElement('div'); hub.id = 'hub';
+hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your game</h1>
+  <button class="hubcard" data-go="tribal"><span class="em">🔥</span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
+  <button class="hubcard" data-go="steps"><span class="em">👟</span><b>Step Tracker</b><small>Daily steps straight from Apple Health. Streaks, goals and a leaderboard with your tribe.</small></button></div>`;
+document.body.appendChild(hub);
+const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
+const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; document.body.appendChild(menuBtn);
+function showHub() { hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
+function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
+hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
+menuBtn.onclick = showHub;
+if (location.hash.includes('skip') || location.search) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
+const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const fmtN = n => Number(n).toLocaleString();
+function sampleSteps(v) {   // preview only: show what a connected account looks like
+  if (v.days.some(d => d.steps)) return v;
+  v.sample = true; v.days.forEach((d, i) => { d.steps = Math.round(4200 + (Math.sin(i * 1.7) + 1) * 4300 + (i % 5) * 380); });
+  const last = v.days[29]; last.steps = 6240; const sum = a => a.reduce((n, d) => n + d.steps, 0);
+  v.today = last.steps; v.week = sum(v.days.slice(-7)); v.total30 = sum(v.days); v.best = Math.max(...v.days.map(d => d.steps)); v.connected = true; v.lastSync = Date.now() - 600000;
+  let st = 0; for (let i = 29; i >= 0; i--) { if (v.days[i].steps >= v.goal) st++; else if (i === 29) continue; else break; } v.streak = st; return v;
+}
+async function renderSteps() {
+  if (!stepsOpen) return;
+  const head = `<header class="sthead"><button class="btn ghost sm" id="stBack">◀ Menu</button><h2>👟 Step Tracker</h2><span></span></header>`;
+  if (!S || !S.me) { stepsPg.innerHTML = head + `<div class="stcard c"><p>Log in to see your steps. They sync from Apple Health and are saved to your account.</p><button class="btn" id="stLogin">Log in or sign up</button></div>`; $('#stBack', stepsPg).onclick = showHub; $('#stLogin', stepsPg).onclick = () => openAuth('login'); return; }
+  try { stepsData = await api.stepsGet(localDay()); } catch (x) { stepsPg.innerHTML = head + `<div class="stcard c"><p>${esc(x.message)}</p></div>`; $('#stBack', stepsPg).onclick = showHub; return; }
+  drawSteps(head);
+}
+function drawSteps(head) {
+  const v = stepsData.view, board = stepsData.board, pct = Math.min(1, v.today / v.goal), R = 74, C = 2 * Math.PI * R;
+  const last14 = v.days.slice(-14), max = Math.max(v.goal, ...last14.map(d => d.steps)), dn = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'narrow' });
+  const ago = v.lastSync ? Math.max(1, Math.round((Date.now() - v.lastSync) / 60000)) : 0, agoTxt = !ago ? '' : ago < 90 ? ago + ' min ago' : ago < 2880 ? Math.round(ago / 60) + ' h ago' : Math.round(ago / 1440) + ' days ago';
+  stepsPg.innerHTML = (head || `<header class="sthead"><button class="btn ghost sm" id="stBack">◀ Menu</button><h2>👟 Step Tracker</h2><span></span></header>`) + `
+  <div class="stwrap">
+  ${v.sample ? '<p class="stnote">Preview mode shows sample numbers. On the live site your real Apple Health steps appear here.</p>' : ''}
+  <div class="stcard ring"><svg viewBox="0 0 180 180" width="190" height="190" role="img" aria-label="${fmtN(v.today)} of ${fmtN(v.goal)} steps today"><circle cx="90" cy="90" r="${R}" class="rbg"/><circle cx="90" cy="90" r="${R}" class="rfg" stroke-dasharray="${(C * pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 90 90)"/><text x="90" y="88" text-anchor="middle" class="rn">${fmtN(v.today)}</text><text x="90" y="110" text-anchor="middle" class="rs">of ${fmtN(v.goal)} steps today</text></svg>
+    <p class="${v.today >= v.goal ? 'ok' : ''}">${v.today >= v.goal ? '🎉 Goal reached!' : fmtN(v.goal - v.today) + ' to go'}</p></div>
+  <div class="ststats"><div><b>${v.streak}</b><small>🔥 day streak</small></div><div><b>${fmtN(v.week)}</b><small>last 7 days</small></div><div><b>${fmtN(v.best)}</b><small>best day</small></div><div><b>${fmtN(v.total30)}</b><small>30 days</small></div></div>
+  <div class="stcard"><h3>Last 14 days</h3><div class="bars">${last14.map(d => `<div class="bcol"><i class="${d.steps >= v.goal ? 'hit' : ''}" style="height:${Math.max(2, d.steps / max * 100)}%" title="${fmtN(d.steps)}"></i><small>${dn(d.day)}</small></div>`).join('')}<span class="gline" style="bottom:calc(${v.goal / max * 100}% * .82 + 18px)"></span></div></div>
+  <div class="stcard"><h3>This week with your tribe</h3>${board.length > 1 ? `<ol class="lb">${board.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${i + 1}. ${esc(r.name)}${r.me ? ' (you)' : ''}</span><b>${fmtN(r.week)}</b></li>`).join('')}</ol>` : '<p class="note">Nobody else is sharing yet. People in your votes appear here once they choose to share.</p>'}
+    <label class="chk"><input type="checkbox" id="stShare" ${v.share ? 'checked' : ''}> Share my weekly steps with people in my votes</label></div>
+  <div class="stcard"><h3>Daily goal</h3><div class="goals">${v.goals.map(g => `<button class="btn ${g === v.goal ? '' : 'ghost'} sm" data-goal="${g}">${fmtN(g)}</button>`).join('')}</div></div>
+  <div class="stcard"><h3>Apple Health ${v.connected ? '<span class="pill ok">connected</span>' : '<span class="pill">not connected</span>'}</h3>
+    <p class="note">Steps can't be typed in — they only arrive from your iPhone's Health data through a Shortcut that you set up once. ${v.connected && agoTxt ? 'Last sync: ' + agoTxt + '.' : ''}</p>
+    <button class="btn" id="stConnect">${v.connected ? 'Make a new sync link' : 'Connect Apple Health'}</button><div id="stHow"></div></div>
+  </div>`;
+  $('#stBack', stepsPg).onclick = showHub;
+  const redo = async p => { try { stepsData = await p; drawSteps(); } catch (x) { toast(x.message); } };
+  $('#stShare', stepsPg).onchange = e => redo(api.stepsPrefs({ share: e.target.checked }, localDay()));
+  stepsPg.querySelectorAll('[data-goal]').forEach(b => { b.onclick = () => redo(api.stepsPrefs({ goal: +b.dataset.goal }, localDay())); });
+  $('#stConnect', stepsPg).onclick = async () => {
+    try {
+      const r = await api.stepsToken(), url = location.origin + '/api/steps/sync';
+      $('#stHow', stepsPg).innerHTML = r.demo ? '<p class="note">The sync link is created on the live site, where your account is real. Open the live site and tap Connect Apple Health there.</p>' : `
+      <p class="note"><b>Save this now — it is shown only once.</b> Making a new one stops the old one.</p>
+      <label>Your private token<input readonly id="stTok" value="${esc(r.token)}"></label><button class="btn ghost sm" id="stCopy">Copy token</button>
+      <ol class="how"><li>On your iPhone open <b>Shortcuts → Automation → +</b> and choose <b>Time of Day</b> (say 9:00 PM, daily). Set it to <b>Run Immediately</b>.</li>
+      <li>Add <b>Find Health Samples</b>: Type = <b>Steps</b>, Start Date is <b>today</b>. Allow Health access when asked.</li>
+      <li>Add <b>Calculate Statistics</b> → <b>Sum</b> of the Health Samples.</li>
+      <li>Add <b>Format Date</b> of Current Date, custom format <code>yyyy-MM-dd</code>.</li>
+      <li>Add <b>Get Contents of URL</b>: <code>${esc(url)}</code>, Method <b>POST</b>, Request Body <b>JSON</b> with three fields: <code>token</code> (text, paste the token), <code>day</code> (the formatted date) and <code>steps</code> (number, the Sum).</li>
+      <li>Add more automations at other times (noon, 6 PM) to keep it fresh. Each sync only ever raises a day's count.</li></ol>`;
+      const c = $('#stCopy', stepsPg); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText($('#stTok', stepsPg).value); toast('Token copied.'); } catch (e) { $('#stTok', stepsPg).select(); toast('Press and hold to copy.'); } };
+    } catch (x) { toast(x.message); }
+  };
+}
 
 /* ---------- alliances: private chats, and the history of finished seasons ---------- */
 async function openAlliances(openId) {

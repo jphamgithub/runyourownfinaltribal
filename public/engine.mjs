@@ -75,6 +75,54 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+/* ---- step tracker: counts arrive ONLY from the Apple Health sync link (no typing numbers in) ---- */
+const addDays = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !isNaN(Date.parse(d + 'T12:00:00Z'));
+const GOALS = [5000, 7500, 10000, 12500, 15000];
+export async function stepsView(store, me, today) {
+  need(me); today = isDay(today) ? today : new Date().toISOString().slice(0, 10);
+  const rows = await store.listSteps(me.id, addDays(today, -29)), by = new Map(rows.map(r => [r.day, r.steps]));
+  const goal = me.stepGoal || 10000, days = [];
+  for (let i = 29; i >= 0; i--) { const d = addDays(today, -i); days.push({ day: d, steps: by.get(d) || 0 }); }
+  let streak = 0;
+  for (let i = days.length - 1; i >= 0; i--) { if (days[i].steps >= goal) streak++; else if (i === days.length - 1) continue; else break; }
+  const sum = a => a.reduce((n, d) => n + d.steps, 0);
+  return { goal, goals: GOALS, share: !!me.shareSteps, days, today: days[29].steps, streak, week: sum(days.slice(-7)), total30: sum(days),
+    best: Math.max(0, ...days.map(d => d.steps)), connected: !!me.syncHash, lastSync: rows.reduce((t, r) => Math.max(t, r.at || 0), 0) };
+}
+export async function setStepPrefs(store, me, b) {
+  need(me); const p = {};
+  if (b.goal !== undefined) { if (!GOALS.includes(+b.goal)) fail('Pick one of the listed goals.'); p.stepGoal = +b.goal; }
+  if (b.share !== undefined) p.shareSteps = !!b.share;
+  await store.updateUser(me.id, p);
+}
+export async function stepsBoard(store, me, today) {
+  need(me); today = isDay(today) ? today : new Date().toISOString().slice(0, 10);
+  const ids = new Set([me.id]);
+  for (const s of await store.listSeasons()) {
+    const ms = await store.listMembers(s.id);
+    if (s.hostId === me.id || ms.some(m => m.userId === me.id)) { ms.forEach(m => ids.add(m.userId)); ids.add(s.hostId); }
+  }
+  const out = [], from = addDays(today, -6);
+  for (const id of ids) {
+    const u = id === me.id ? me : await store.getUserById(id); if (!u || (id !== me.id && !u.shareSteps)) continue;
+    const rows = (await store.listSteps(id, from)).filter(r => r.day <= today);
+    out.push({ name: u.displayName, me: id === me.id, week: rows.reduce((n, r) => n + r.steps, 0), today: (rows.find(r => r.day === today) || {}).steps || 0, shared: !!u.shareSteps });
+  }
+  return out.sort((a, b) => b.week - a.week).slice(0, 40);
+}
+export async function recordSteps(store, user, entries, nowMs = Date.now()) {
+  const list = (Array.isArray(entries) ? entries : [entries]).slice(0, 15), top = new Date(nowMs + 36 * 3600e3).toISOString().slice(0, 10), low = new Date(nowMs - 30 * 86400e3).toISOString().slice(0, 10);
+  let n = 0;
+  for (const e of list) {
+    const steps = Math.round(+e.steps);
+    if (!isDay(e.day) || e.day > top || e.day < low || !Number.isFinite(steps) || steps < 0 || steps > 80000) continue;
+    await store.upsertStepsMax(user.id, e.day, steps, nowMs); n++;
+  }
+  if (!n) fail('Nothing valid to record — send {"token", "day": "YYYY-MM-DD", "steps": 1234}.');
+  return n;
+}
+
 /* ---- presence: who is online right now, and where they are strolling (kept in memory, never saved) ---- */
 const PRES = new Map(), PRES_MS = 20000;
 export async function beat(store, me, seasonId, p) {
@@ -512,6 +560,9 @@ export class MemoryStore {
   anyAdmin() { return this.d.users.some(u => u.isAdmin); }
   insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
   updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  listSteps(uid, from) { return (this.d.steps || []).filter(r => r.userId === uid && r.day >= from).map(r => ({ ...r })); }
+  upsertStepsMax(uid, day, steps, at) { const a = (this.d.steps = this.d.steps || []), r = a.find(x => x.userId === uid && x.day === day); if (r) { r.steps = Math.max(r.steps, steps); r.at = at; } else a.push({ userId: uid, day, steps, at }); }
+  getUserBySync(h) { return this.d.users.find(u => u.syncHash === h) || null; }
   insertAlliance(a) { const A = (this.d.alliances = this.d.alliances || []); const x = { id: this.nid('al'), ...a }; A.push(x); return x.id; }
   getAlliance(id) { return (this.d.alliances || []).find(a => a.id === id) || null; }
   listAlliancesFor(sid, uid) { return (this.d.alliances || []).filter(a => a.seasonId === sid && a.memberIds.includes(uid)); }
