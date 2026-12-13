@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +42,8 @@ function realApi() {
     setLook: look => call('POST', 'look' + qs(), { look }),
     challenge: ms => call('POST', 'challenge' + qs(), { ms }),
     course: ms => call('POST', 'course' + qs(), { ms }),
+    emote: e => call('POST', sp('emote'), { e }),
+    confession: text => call('POST', sp('confession'), { text }),
     createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
     flame: () => call('POST', 'flame', {}),
     moonBite: (x, y) => call('POST', sp('moon'), { x, y }),
@@ -93,6 +95,8 @@ function demoApi() {
     setLook: run(async l => await updateLook(store, me(), l)),
     challenge: run(async ms => await recordRun(store, me(), ms)),
     course: run(async ms => await recordCourse(store, me(), ms)),
+    emote: run(async e => await sendEmote(store, me(), api.seasonId, e)),
+    confession: run(async t => await saveConfession(store, me(), api.seasonId, t)),
     createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
     flame: run(async () => await igniteMe(store, me())),
     moonBite: run(async (x, y) => await biteMoon(store, me(), api.seasonId, x, y)),
@@ -592,10 +596,12 @@ const bannerGroup = new THREE.Group(); bannerGroup.visible = false; scene.add(ba
   const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.5), mat); back.position.set(0, 3.55, 8.6); bannerGroup.add(back);
   for (const x of [-4.1, 4.1]) bannerGroup.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5), std(0xb89a62), x, 4.6, 8.3));
 }
+const seenKey = () => 'ryoft-seen-' + (S && S.season ? S.season.id || S.season.code : '');
+function seenResults() { try { return !!(S && S.season && S.season.endedAt && pref.get(seenKey())); } catch (e) { return false; } }
 function updateBanner() {
   bannerGroup.visible = !!S.season;
   if (!S.season) return;
-  const fin = S.season.final, t = (S.season.banner || S.season.name || '').toUpperCase() + (fin ? '|' + JSON.stringify(fin) : '');
+  const fin = seenResults() ? S.season.final : null, t = (S.season.banner || S.season.name || '').toUpperCase() + (fin ? '|' + JSON.stringify(fin) : '');
   if (t !== bannerText) { bannerText = t; drawBanner((S.season.banner || S.season.name || '').toUpperCase(), fin); }
 }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bannerText) { bannerText = null; updateBanner(); } });
@@ -1029,6 +1035,9 @@ document.body.appendChild(sandBtn); sandBtn.onclick = openSandWriter;
 
 
 /* ---- time of day follows the viewer's clock: bright by day, dark by night ---- */
+const WEATHER_K = { clear: { light: 1, fog: 1 }, rain: { light: 0.7, fog: 1.6 }, storm: { light: 0.45, fog: 2.2 }, fog: { light: 0.8, fog: 3.6 } };
+function curWeather() { try { return S && S.season && S.season.weather || 'clear'; } catch (e) { return 'clear'; } }
+let hemiBase = 0.55, flash = 0, nextBolt = 6, lastWeather = 'clear';
 const TOD = { mode: pref.get('ryoft-tod') || 'auto' };
 const cNight = { top: new THREE.Color(0x020409), hor: new THREE.Color(0x1d2b4d), low: new THREE.Color(0x0b1424), fog: new THREE.Color(0x0d1526), sea: new THREE.Color(0x0a2036), hemiS: new THREE.Color(0x4a5f9a), hemiG: new THREE.Color(0x24180c) };
 const cDay = { top: new THREE.Color(0x2f6fc4), hor: new THREE.Color(0xa7d6f5), low: new THREE.Color(0x8fbbd8), fog: new THREE.Color(0xa9cfe8), sea: new THREE.Color(0x1d6a94), hemiS: new THREE.Color(0xcfe4ff), hemiG: new THREE.Color(0x8a7a58) };
@@ -1042,13 +1051,14 @@ const todLabel = () => ({ auto: '🕒 Time: auto', day: '☀️ Time: day', dusk
 function applyTod() {
   const h = TOD.mode === 'day' ? 12.5 : TOD.mode === 'dusk' ? 18.45 : TOD.mode === 'night' ? 0.5 : hourNow();
   const e = Math.sin((h - 6) / 12 * Math.PI);                       // sun height: <0 night, 1 noon
-  const d = clamp((e + 0.12) / 0.5, 0, 1), dd = d * d * (3 - 2 * d);   // smooth 0 night … 1 day
+  const wk = curWeather(), WK = WEATHER_K[wk] || WEATHER_K.clear;
+  const d = clamp((e + 0.12) / 0.5, 0, 1), dd = (d * d * (3 - 2 * d)) * WK.light;   // smooth 0 night … 1 day, dimmed by weather
   const glow = Math.max(0, 1 - Math.abs(e) / 0.28) * (e > -0.3 ? 1 : 0);   // warm horizon at sunrise / sunset
   const U = sky.material.uniforms;
   U.top.value.copy(cNight.top).lerp(cDay.top, dd); U.hor.value.copy(cNight.hor).lerp(cDay.hor, dd).lerp(cDusk, glow * 0.7); U.low.value.copy(cNight.low).lerp(cDay.low, dd).lerp(cDusk, glow * 0.25);
-  scene.fog.color.copy(cNight.fog).lerp(cDay.fog, dd).lerp(cDusk, glow * 0.25); scene.fog.density = 0.0085 - dd * 0.0048;
+  scene.fog.color.copy(cNight.fog).lerp(cDay.fog, dd).lerp(cDusk, glow * 0.25); scene.fog.density = (0.0085 - dd * 0.0048) * WK.fog;
   ocean.material.color.copy(cNight.sea).lerp(cDay.sea, dd);
-  hemi.color.copy(cNight.hemiS).lerp(cDay.hemiS, dd); hemi.groundColor.copy(cNight.hemiG).lerp(cDay.hemiG, dd); hemi.intensity = 0.55 + dd * 0.95;
+  hemi.color.copy(cNight.hemiS).lerp(cDay.hemiS, dd); hemi.groundColor.copy(cNight.hemiG).lerp(cDay.hemiG, dd); hemi.intensity = hemiBase = 0.55 + dd * 0.95;
   const ang = (h - 6) / 12 * Math.PI, sx = -260 * Math.cos(ang), sy = 300 * Math.sin(ang) + 6;
   sunSprite.position.set(sx, sy, -280); sunCore.position.copy(sunSprite.position);
   sunSprite.visible = sunCore.visible = e > -0.12; sunSprite.material.opacity = 0.55 + glow * 0.4; sunSprite.material.color.set(0xfff0c2).lerp(cDusk, glow);
@@ -1159,6 +1169,120 @@ function openCourse() {
   raf = requestAnimationFrame(frame);
 }
 
+
+/* ---- weather: rain, storms with lightning, fog (the host picks it for the vote) ---- */
+const RAIN_N = 2600, rainPos = new Float32Array(RAIN_N * 3);
+for (let i = 0; i < RAIN_N; i++) rainPos.set([(Math.random() - 0.5) * 70, Math.random() * 30, (Math.random() - 0.5) * 70], i * 3);
+const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xbfd6f2, size: 0.14, transparent: true, opacity: 0.6, fog: false, depthWrite: false })); rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+function tickWeather(dt, t) {
+  const wk = curWeather();
+  if (wk !== lastWeather) { lastWeather = wk; applyTod(); }
+  rain.visible = wk === 'rain' || wk === 'storm';
+  if (rain.visible) {
+    const p = rainGeo.attributes.position, sp = wk === 'storm' ? 34 : 22;
+    rain.position.set(camera.position.x, 0, camera.position.z);
+    for (let i = 0; i < RAIN_N; i++) { let y = p.getY(i) - sp * dt; if (y < 0) y += 30; p.setY(i, y); p.setX(i, p.getX(i) + (wk === 'storm' ? 6 : 1.5) * dt * (i % 2 ? 1 : 0.6)); if (p.getX(i) > 35) p.setX(i, -35); }
+    p.needsUpdate = true;
+  }
+  if (wk === 'storm') { nextBolt -= dt; if (nextBolt <= 0) { flash = 1; nextBolt = 4 + Math.random() * 7; } }
+  flash = Math.max(0, flash - dt * 2.6);
+  hemi.intensity = hemiBase + flash * 3.2 * (Math.sin(t * 90) > -0.4 ? 1 : 0.4);
+}
+
+/* ---- torches burn out as the votes come in ---- */
+function syncTorches() {
+  const n = S && S.season ? S.seats : 4, j = S && S.season ? S.jurors.length : 0, v = j ? S.jurors.filter(x => x.voted).length : 0;
+  const lit = !j || S.season.endedAt ? n : Math.round(n * (1 - v / j));
+  hotTorches.forEach((f, i) => { f.g.visible = i < lit; });
+}
+
+
+/* ---- the voting urn: after the host finalizes, walk up and read every parchment ---- */
+const urnG = new THREE.Group(); urnG.position.set(3.4, 0, 3.2); scene.add(urnG);
+{
+  const clay = std(0x7a3d22), gold = std(0xd8a73a);
+  urnG.add(mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.6, 10), std(0x5a3a1e), 0, 0.3, 0));
+  urnG.add(mesh(lathe([[0.001, 0], [0.34, 0.02], [0.5, 0.25], [0.44, 0.55], [0.3, 0.72], [0.26, 0.82], [0.34, 0.9], [0.001, 0.9]]), clay, 0, 0.6, 0));
+  const rim = mesh(new THREE.TorusGeometry(0.33, 0.04, 6, 16), gold, 0, 1.5, 0); rim.rotation.x = Math.PI / 2; urnG.add(rim);
+  const band = mesh(new THREE.TorusGeometry(0.49, 0.025, 6, 20), gold, 0, 0.95, 0); band.rotation.x = Math.PI / 2; urnG.add(band);
+  const paper = mesh(new THREE.BoxGeometry(0.4, 0.02, 0.28), std(0xf0e0b4), 0.05, 1.46, 0.02); paper.rotation.set(0.12, 0.4, 0.15); urnG.add(paper); urnG.userData.paper = paper;
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.9; urnG.add(hit); urnG.userData.hit = hit;
+}
+function tapUrn() {
+  if (!S || !S.season) return toast('Join a vote first.');
+  if (S.season.endedAt || S.revealed) return openReveal();
+  const j = S.jurors.length, v = S.jurors.filter(x => x.voted).length;
+  toast(`The urn is sealed. ${v} of ${j} jurors have dropped in a parchment — it opens when the host finalizes the vote.`);
+}
+/* ---- the confessional hut (outside the fence) ---- */
+const CONF_AT = V(-18.5, 0, -9);
+const confHut = new THREE.Group(); confHut.position.copy(CONF_AT); confHut.lookAt(0, 0, -2); scene.add(confHut);
+{
+  const wood = std(0x6b4a2b), thatch = std(0x8a6a34);
+  for (const [x, z] of [[-1.1, -1], [1.1, -1], [-1.1, 1], [1.1, 1]]) confHut.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.6, 6), wood, x, 1.3, z));
+  const roof = mesh(new THREE.ConeGeometry(2, 1.1, 4), thatch, 0, 3.1, 0); roof.rotation.y = Math.PI / 4; confHut.add(roof);
+  confHut.add(mesh(new THREE.BoxGeometry(2.2, 2.2, 0.1), std(0x4b3420), 0, 1.2, -1.05));
+  confHut.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 5), std(0x333333), 0.5, 0.7, 1.4));
+  confHut.add(mesh(new THREE.BoxGeometry(0.34, 0.24, 0.24), std(0x1a1a1a), 0.5, 1.5, 1.4));
+  const rec = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); rec.scale.set(0.6, 0.6, 1); rec.position.set(0.5, 1.64, 1.55); confHut.add(rec); confHut.userData.rec = rec;
+  const cv = document.createElement('canvas'); cv.width = 384; cv.height = 96; const g = cv.getContext('2d');
+  g.fillStyle = '#2a1a10'; g.fillRect(0, 0, 384, 96); g.strokeStyle = '#e1b96e'; g.lineWidth = 6; g.strokeRect(4, 4, 376, 88); g.fillStyle = '#f3e3b9'; g.font = '800 44px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CONFESSIONAL', 192, 50);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })); sign.position.set(0, 2.6, 1.08); confHut.add(sign);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.4; confHut.add(hit); confHut.userData.hit = hit;
+}
+function openConfessional() {
+  if (!S || !S.me || !S.season) return toast('Join a vote to use its confessional.');
+  if (!S.me.role && !S.me.isHost) return toast('Join this vote first.');
+  const ended = !!S.season.endedAt;
+  openModal(`<h2>The confessional</h2><p class="sub">${ended ? 'The season is over — here is everything that was said into the camera.' : 'Talk to the camera. Only the host can read confessionals until the season ends, then everyone can.'}</p>
+    ${ended ? '' : `<form id="cf"><label>Your confessional<textarea name="t" maxlength="400" rows="5" placeholder="Who are you voting for, and why? Who can't you trust?">${esc(S.season.myConfession || '')}</textarea></label><p class="err" role="alert"></p><button class="btn" type="submit">Save my confessional</button></form>`}
+    ${(S.season.confessions || []).length ? `<h3>${ended ? 'Confessionals' : 'All confessionals (host only)'}</h3>${S.season.confessions.map(c => `<div class="conf"><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`).join('')}` : ''}`);
+  const f = $('#cf', sheet); if (f) f.onsubmit = async e => { e.preventDefault(); try { adopt(await api.confession(new FormData(f).get('t'))); closeModal(); render(); toast('Saved. The camera light blinks off.'); } catch (x) { sheet.querySelector('.err').textContent = x.message; } };
+}
+
+/* ---- emotes ---- */
+const EMO = ['👏', '😮', '😏', '🤷', '🔥', '😂', '😬', '🫡'];
+const emoTray = document.createElement('div'); emoTray.id = 'emoTray'; emoTray.hidden = true; document.body.appendChild(emoTray);
+emoTray.innerHTML = EMO.map(e => `<button type="button" data-e="${e}" aria-label="emote ${e}">${e}</button>`).join('');
+const emoBtn = document.createElement('button'); emoBtn.id = 'emoBtn'; emoBtn.type = 'button'; emoBtn.hidden = true; emoBtn.textContent = '😀 React'; document.body.appendChild(emoBtn);
+emoBtn.onclick = () => { emoTray.hidden = !emoTray.hidden; };
+emoTray.onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return; emoTray.hidden = true;
+  showEmote(S.me.id, b.dataset.e);
+  try { await api.emote(b.dataset.e); } catch (x) { toast(x.message); }
+};
+const emoShown = new Map();
+function avatarOf(id) { return (hotAvatars.find(a => a.userData.pid === id)) || juryAvatars.get(id) || null; }
+function showEmote(id, e) {
+  const av = avatarOf(id); if (!av) return;
+  setLabel('emote:' + id, av, 2.0, e, 'emote');
+  clearTimeout(emoShown.get(id)); emoShown.set(id, setTimeout(() => dropLabels('emote:' + id), 4500));
+}
+function syncEmotes() {
+  if (!S || !S.season) return;
+  for (const p of [...S.finalists, ...S.jurors]) if (p.emote && p.id !== (S.me && S.me.id) && !emoShown.has(p.id + ':' + p.emote)) { emoShown.set(p.id + ':' + p.emote, 1); showEmote(p.id, p.emote); setTimeout(() => emoShown.delete(p.id + ':' + p.emote), 40000); }
+  emoBtn.hidden = !(showLabels && S.me && S.me.role && S.me.role !== 'spectator');
+}
+
+/* ---- season highlights, once the host has finalized ---- */
+function openHighlights() {
+  const se = S.season; if (!se || !se.endedAt || !se.final) return toast('Highlights appear once the host finalizes the vote.');
+  if (!seenResults()) return toast('Read every parchment at the urn first.');
+  const f = se.final, st = se.story || {};
+  const headline = f.winners.length === 1 ? `${esc(f.winners[0])} is the Sole Survivor!` : f.top ? `It's a tie: ${f.winners.map(esc).join(' &amp; ')}` : 'No votes were cast.';
+  const qa = (se.questions || []).filter(q => q.answers.length);
+  openModal(`<h2>Season highlights</h2><p class="sub">${esc(se.name)}</p>
+    <div class="hl"><h3>${headline}</h3><ol class="lb">${f.rows.map(r => `<li><span>${esc(r.name)}</span><b>${r.n} vote${r.n === 1 ? '' : 's'}</b></li>`).join('')}</ol></div>
+    <h3>Tribal trivia</h3><ul class="hlist">
+      <li>🗿 Hidden idol: ${st.idolHolder ? `found by <b>${esc(st.idolFoundBy || st.idolHolder)}</b>${st.idolHolder !== st.idolFoundBy && st.idolFoundBy ? `, held by <b>${esc(st.idolHolder)}</b>` : ''}${st.idolPlayed ? ' and <b>played</b> for an extra vote' : ', never played'}` : 'nobody ever found it'}</li>
+      <li>🧀 Bites taken out of the moon: <b>${st.moonBites || 0}</b>${se.moon && se.moon.astro ? ' — and an astronaut is still watching from the corner' : ''}</li>
+      <li>✍ Messages left in the sand: <b>${st.sandCount || 0}</b></li>
+      <li>🔥 Fastest fire-maker: <b>${esc((S.leaderboard[0] || {}).name || '—')}</b> · 🏃 Fastest on the course: <b>${esc((S.courseBoard[0] || {}).name || '—')}</b></li></ul>
+    ${qa.length ? `<h3>The jury asked…</h3>${qa.map(q => `<div class="conf"><b>${esc(q.jurorName)}${q.toName ? ' → ' + esc(q.toName) : ''}:</b> ${esc(q.text)}${q.answers.map(a => `<p><i>${esc(a.name)}:</i> ${esc(a.text)}</p>`).join('')}</div>`).join('')}` : ''}
+    ${(se.confessions || []).length ? `<h3>Confessionals</h3>${se.confessions.map(c => `<div class="conf"><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`).join('')}` : ''}`, 'wide');
+}
 /* =========================================================
    SYNC SCENE WITH STATE
    ========================================================= */
@@ -1167,6 +1291,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
+  syncTorches(); syncEmotes();
   syncMoon(); syncSand();
   setTimeout(applyCrown, 0);
   placeIdol(S.season ? S.season.id : null);
@@ -1365,6 +1490,8 @@ function pick(e) {
   if (ray.intersectObject(hostMan, true).length) return openHostMenu();
   { const sh = ray.intersectObjects(sandMeshes, false)[0]; if (sh && (!ray.intersectObject(hostMan, true).length)) { const d = sh.distance; const front = ray.intersectObjects(pickables, true)[0]; if (!front || front.distance > d) return toast(`Written in the sand by ${sh.object.userData.sandName}`); } }
   if (ray.intersectObject(courseGate.userData.hit, false).length) return openCourse();
+  if (ray.intersectObject(confHut.userData.hit, false).length) return openConfessional();
+  if (ray.intersectObject(urnG.userData.hit, false).length) return tapUrn();
   if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
   if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
@@ -1408,7 +1535,9 @@ function animate(t, dt) {
     seaShark.children[3].rotation.y = Math.sin(t * 3) * 0.45;
     wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
   if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
-  tickMoon(dt, t);
+  tickMoon(dt, t); tickWeather(dt, t);
+  urnG.userData.paper.position.y = 1.46 + (S && S.season && S.season.endedAt && !seenResults() ? 0.12 + Math.sin(t * 3) * 0.06 : 0);
+  confHut.userData.rec.material.opacity = Math.sin(t * 4) > 0 ? 0.95 : 0.15;
   for (const f of FINDS) {
     if (!f.g.visible) continue;
     f.wig = Math.max(0, f.wig - dt); f.g.children[1].rotation.z = Math.sin(t * 40) * 0.15 * f.wig;
@@ -1566,6 +1695,7 @@ function renderDock() {
   if (S.season && me) b.push(['Read the cases', 'cases', 'ghost']);
   if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
+  if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['Open the urn', 'reveal', 'gold']);
   b.push(['Leaderboard', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
@@ -1601,6 +1731,7 @@ const ACTIONS = {
   tojury: async () => { if (await act(api.mySeat('jury'), 'You join the jury.')) goTo('jury'); },
   towatch: async () => { if (await act(api.mySeat('spectator'), 'You\'re just watching now. Join the jury again any time.')) { if (view !== 'orbit') goTo('orbit'); } },
   board: () => openBoard(),
+  highlights: () => openHighlights(),
   pitch: () => openPitchEditor(),
   sit: () => { goTo('jury'); toast('You take your seat on the jury.'); },
   overview: () => goTo('orbit'),
@@ -1732,6 +1863,8 @@ function openHostMenu() {
       <button class="btn ghost" data-h="board">Fire-making leaderboard</button>
       <button class="btn ghost" data-h="challenge">Play the fire challenge</button>
       <button class="btn ghost" data-h="course">Run the obstacle course</button>
+      <button class="btn ghost" data-h="conf">Confessional</button>
+      ${S.season && S.season.endedAt ? `<button class="btn gold" data-h="${seenResults() ? 'hl' : 'urn'}">${seenResults() ? 'Season highlights' : 'Open the urn'}</button>` : ''}
       ${S.me && S.season && !S.me.role ? '<button class="btn ghost" data-h="seat">Choose my seat</button>' : ''}
       ${S.season ? '<button class="btn ghost" data-h="cases">Read the cases</button>' : ''}
     </div><p id="hostOut" class="note" style="min-height:3.2em;margin-top:12px"></p>`);
@@ -1741,7 +1874,7 @@ function openHostMenu() {
     if (h === 'joke') out.textContent = pickOf(JOKES);
     else if (h === 'tip') out.textContent = pickOf(TIPS);
     else if (h === 'line') out.textContent = pickOf(HOST_LINES);
-    else { closeModal(); ({ board: openBoard, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
+    else { closeModal(); ({ board: openBoard, conf: openConfessional, hl: openHighlights, urn: openReveal, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
   }; });
 }
 
@@ -2134,28 +2267,37 @@ async function fallbackParchment(name) {
 }
 function openReveal() {
   const R = S.results || [];
-  let i = -1;
+  let i = -1, maxSeen = -1;
+  const already = seenResults();
   const colorOf = id => (S.finalists.find(f => f.id === id) || {}).color || '#999';
   const names = [...new Map([...S.finalists.map(f => [f.id, f.name]), ...R.map(r => [r.finalistId, r.finalistName])]).entries()];
   const draw = async () => {
-    const shown = R.slice(0, i + 1), counts = {};
+    maxSeen = Math.max(maxSeen, i);
+    const all = already || maxSeen >= R.length - 1 && R.length > 0;
+    const shown = all ? R : R.slice(0, maxSeen + 1), counts = {};
     shown.forEach(r => { counts[r.finalistId] = (counts[r.finalistId] || 0) + 1; });
     const max = Math.max(1, ...Object.values(counts));
-    const tally = `<div class="tally">${names.map(([id, n]) => `<div class="trow" style="--c:${esc(colorOf(id))}"><span>${esc(n)}</span><span class="meter"><i style="width:${(counts[id] || 0) / max * 100}%"></i></span><b>${counts[id] || 0}</b></div>`).join('')}</div>`;
+    const tally = (i >= 0 || already) && (all || maxSeen >= 0) ? `<div class="tally">${names.map(([id, n]) => `<div class="trow" style="--c:${esc(colorOf(id))}"><span>${esc(n)}</span><span class="meter"><i style="width:${(counts[id] || 0) / max * 100}%"></i></span><b>${counts[id] || 0}</b></div>`).join('')}</div>` : '';
     let body;
     if (!R.length) body = '<p class="sub">No votes were cast.</p>';
-    else if (i < 0) body = `<p class="sub">${R.length} parchment${R.length === 1 ? '' : 's'} in the urn. I'll read the votes.</p><button class="btn big" id="nx">Read the first vote</button>`;
+    else if (i < 0) body = `<div class="urnhero">🏺</div><p class="sub">${R.length} parchment${R.length === 1 ? '' : 's'} in the urn. Flip through every one — the final result appears once you have read them all.</p><button class="btn big" id="nx">Pull out the first parchment</button>${already ? '<p class="note">You have already read them — flip through again any time.</p>' : ''}`;
     else {
-      const r = R[i], img = r.drawing || await fallbackParchment(r.finalistName), done = i === R.length - 1;
+      const r = R[i], img = r.drawing || await fallbackParchment(r.finalistName), last = i === R.length - 1;
       let end = '';
-      if (done) {
+      if (all && last) {
         const top = Math.max(...Object.values(counts)), leaders = names.filter(([id]) => counts[id] === top).map(([, n]) => n);
-        end = leaders.length === 1 ? `<p class="winner">${esc(leaders[0])} is the Sole Survivor</p>` : `<p class="winner">A tie: ${leaders.map(esc).join(' & ')}</p><p class="sub">The host breaks the tie.</p>`;
+        end = leaders.length === 1 ? `<p class="winner">${esc(leaders[0])} is the Sole Survivor</p>` : `<p class="winner">A tie: ${leaders.map(esc).join(' &amp; ')}</p><p class="sub">The host breaks the tie.</p>`;
       }
-      body = `<img alt="Parchment vote for ${esc(r.finalistName)}" src="${img}"><p class="cap">${esc(r.finalistName)}</p><p class="meta">Vote ${i + 1} of ${R.length}</p>${end}${done ? '' : '<button class="btn big" id="nx">Next vote</button>'}`;
+      body = `<div class="flip"><img alt="Parchment vote for ${esc(r.finalistName)}" src="${img}"></div><p class="cap">${esc(r.finalistName)}</p><p class="meta">Parchment ${i + 1} of ${R.length}${!all ? ` · ${R.length - maxSeen - 1} still sealed` : ''}</p>${end}
+        <div class="navrow"><button class="btn ghost" id="pv" ${i === 0 ? 'disabled' : ''}>◀ Previous</button>${last ? (all ? '<button class="btn gold" id="fin">See the results</button>' : '<span></span>') : '<button class="btn" id="nx">Next ▶</button>'}</div>`;
     }
-    openModal(`<div class="reveal"><h2>Reading the votes</h2>${body}${i >= 0 ? tally : ''}</div>`, 'wide');
+    openModal(`<div class="reveal"><h2>The urn</h2>${body}${tally}</div>`, 'wide');
     const nx = $('#nx', sheet); if (nx) nx.onclick = () => { i++; draw(); };
+    const pv = $('#pv', sheet); if (pv) pv.onclick = () => { i--; draw(); };
+    const fin = $('#fin', sheet); if (fin) fin.onclick = () => {
+      if (S.season.endedAt) { try { pref.set(seenKey(), '1'); } catch (e) {} updateBanner(); }
+      closeModal(); render(); if (S.season.endedAt) { toast('The jury has spoken — look at the banner.'); setTimeout(openHighlights, 900); }
+    };
   };
   draw();
 }
@@ -2177,6 +2319,8 @@ function openHost() {
     <div class="hrow"><span>${S.revealed ? 'Votes revealed' : 'Votes sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
     <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>Finalize the vote</b><br><small>Locks everything, reveals the votes, hangs the winner on the banner at Tribal Council and emails the results.</small>'}</span>
       ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">Finalize &amp; announce results</button>'}</div>
+    <h3>Weather</h3>
+    <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
     <div class="hrow"><span><b>${s.idol && s.idol.active ? 'On' : 'Off'}</b> · ${s.idol && s.idol.holder ? `held by <b>${esc(s.idol.holder)}</b>${s.idol.foundBy && s.idol.foundBy !== s.idol.holder ? ` (found by ${esc(s.idol.foundBy)})` : ''}${s.idol.played ? ' · extra vote cast' : ''}` : s.idol && s.idol.foundBy ? 'found' : 'still hidden outside the circle'}<br><small>Whoever holds it gets one extra vote. Switching it off cancels that vote, even after it's been cast.</small></span>
       <span class="acts"><button class="btn ghost sm" id="idolT">${s.idol && s.idol.active ? 'Switch off' : 'Switch on'}</button>${s.idol && s.idol.foundBy ? '<button class="btn ghost sm" id="idolR">Re-hide it</button>' : ''}</span></div>
@@ -2190,6 +2334,7 @@ function openHost() {
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
     <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
   const again = () => openHost();
+  const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };
   const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
   $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };

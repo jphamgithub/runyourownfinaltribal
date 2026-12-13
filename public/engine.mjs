@@ -75,6 +75,21 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+export const EMOTES = ['👏', '😮', '😏', '🤷', '🔥', '😂', '😬', '🫡'];
+export async function sendEmote(store, me, seasonId, e) {
+  const s = await getSeason(store, seasonId); need(me);
+  if (!EMOTES.includes(e)) fail('Pick one of the emotes.');
+  if (!(await store.getMember(s.id, me.id))) fail('Take a seat first.');
+  await store.setEmote(s.id, me.id, e, Date.now());
+}
+export async function saveConfession(store, me, seasonId, text) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  if (s.endedAt) fail('The season is over — the confessional is closed.');
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length < 3) fail('Say something into the camera first.');
+  if (text.length > 400) fail('Keep your confessional under 400 characters.');
+  await store.upsertConfession({ seasonId: s.id, userId: me.id, text, at: Date.now() });
+}
 export async function recordCourse(store, me, ms) {
   need(me); ms = Math.round(Number(ms));
   if (!Number.isFinite(ms) || ms < 15000 || ms > 900000) fail('That course time did not look right — run it again.');
@@ -82,6 +97,7 @@ export async function recordCourse(store, me, ms) {
 }
 
 export async function igniteMe(store, me) { need(me); await store.updateUser(me.id, { flameUntil: Date.now() + 2 * 3600e3 }); }
+const emoteOf = m => (m.emote && m.emoteAt && Date.now() - m.emoteAt < 30000 ? m.emote : '');
 const flameOf = m => (m.flameUntil && m.flameUntil > Date.now() ? m.flameUntil : 0);
 export async function updateLook(store, me, look) { need(me); (await store.updateUser(me.id, { look: cleanLook(look) })); }
 
@@ -334,6 +350,7 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       await up({ finalSeats: n }); return {};
     }
     case 'idol': await up({ idolActive: !!body.on }); return {};
+    case 'weather': { if (!['clear', 'rain', 'storm', 'fog'].includes(body.kind)) fail('Pick clear, rain, storm or fog.'); await up({ weather: body.kind }); return {}; }
     case 'idol-rehide': await store.deleteIdolVotes(s.id); await up({ idolHolder: null, idolFoundBy: null, idolFoundAt: null, idolActive: true }); return {};
     case 'clear-seat': {
       if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.');
@@ -375,17 +392,23 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
-    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m) })),
-    jurors: members.filter(m => m.role === 'jury').map(m => ({ flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m), emote: emoteOf(m) })),
+    jurors: members.filter(m => m.role === 'jury').map(m => ({ emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       canChange: voted.has(me.id) && s.votingOpen && !s.revealed && !s.endedAt && mine.role === 'jury',
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
-    banner: s.banner || '', moon: moonView(s),
+    banner: s.banner || '', moon: moonView(s), weather: s.weather || 'clear',
     sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
     jurorsVoted: members.filter(m => m.role === 'jury' && voted.has(m.userId)).length,
     results: null, final: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
+  { const myC = me ? await store.getConfession(s.id, me.id) : null; season.myConfession = myC ? myC.text : ''; }
+  if (host || s.endedAt) season.confessions = (await store.listConfessions(s.id)).map(c => ({ name: c.name, text: c.text, at: c.at }));
+  if (s.endedAt) {
+    const nm = id => (members.find(m => m.userId === id) || {}).name || null;
+    season.story = { idolHolder: nm(s.idolHolder), idolFoundBy: nm(s.idolFoundBy), idolPlayed: allVotes.some(v => v.idol), moonBites: (s.moon && s.moon.b ? s.moon.b.length : 0), sandCount: (await store.listSand(s.id)).length };
+  }
   if (s.endedAt) {   // the official result, hung on the banner for everyone once the host finalizes
     const rows = await tally(store, s), top = rows.length ? rows[0].n : 0, leaders = rows.filter(r => r.n === top && top > 0);
     season.final = { rows: rows.map(r => ({ name: r.name, n: r.n })), winners: leaders.map(r => r.name), top };
@@ -424,6 +447,10 @@ export class MemoryStore {
   anyAdmin() { return this.d.users.some(u => u.isAdmin); }
   insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
   updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  setEmote(sid, uid, e, at) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); if (m) { m.emote = e; m.emoteAt = at; } }
+  getConfession(sid, uid) { return (this.d.confessions || []).find(c => c.seasonId === sid && c.userId === uid) || null; }
+  upsertConfession(c) { const a = (this.d.confessions = this.d.confessions || []), i = a.findIndex(x => x.seasonId === c.seasonId && x.userId === c.userId); if (i >= 0) a[i] = c; else a.push(c); }
+  listConfessions(sid) { return (this.d.confessions || []).filter(c => c.seasonId === sid).sort((a, b) => a.at - b.at).map(c => ({ ...c, name: (this.getUserById(c.userId) || {}).displayName || '?' })); }
   listSand(sid) { return (this.d.sand = this.d.sand || []).filter(m => m.seasonId === sid).sort((a, b) => a.at - b.at).map(m => ({ ...m, name: (this.getUserById(m.userId) || {}).displayName || '?' })); }
   addSand(m) { (this.d.sand = this.d.sand || []).push({ id: this.nid('x'), ...m }); }
   deleteSand(id) { this.d.sand = (this.d.sand || []).filter(m => m.id !== id); }
