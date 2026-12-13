@@ -318,7 +318,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/confession', handle(async (req, res, me, b) => { await E.saveConfession(store, me, req.params.id, b.text); }));
   app.post('/api/course', handle(async (req, res, me, b) => { await E.recordCourse(store, me, b.ms); }));
   app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
-  app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats)).id; }));
+  app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats, !!b.bots)).id; }));
   app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code, b.watch ? 'spectator' : 'jury'); }));
   app.post('/api/seasons/:id/join', handle(async (req, res, me, b) => { await E.joinSeason(store, me, req.params.id, b.code); }));
   app.post('/api/seasons/:id/pitch', handle(async (req, res, me, b) => { await E.savePitch(store, me, req.params.id, b.text); }));

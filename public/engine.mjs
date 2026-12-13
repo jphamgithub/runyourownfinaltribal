@@ -145,7 +145,8 @@ export async function beat(store, me, seasonId, p) {
 
 /* ---- alliances: private chats between a few members of one vote (the host cannot read them) ---- */
 const ALLY_MAX = 8, ALLY_PER_USER = 3, ALLY_MSGS = 300;
-const canAlly = m => m && (m.role === 'jury' || m.role === 'finalist');
+export const isBot = m => !!m && String(m.username || '').startsWith('ai_');
+const canAlly = m => m && !isBot(m) && (m.role === 'jury' || m.role === 'finalist');
 export async function allianceView(store, me, seasonId) {
   const s = await getSeason(store, seasonId); await needAccess(store, me, s);
   const members = await store.listMembers(s.id), nm = new Map(members.map(m => [m.userId, m.name]));
@@ -212,6 +213,7 @@ export async function validateSignup(b, store) {
   const displayName = String(b.displayName || '').trim().replace(/\s+/g, ' ');
   const email = String(b.email || '').trim().toLowerCase();
   const password = String(b.password || '');
+  if (/^ai_/i.test(username)) fail('Usernames starting with ai_ are reserved for the AI test players.');
   if (!/^[A-Za-z0-9_.-]{3,24}$/.test(username)) fail('Usernames are 3–24 letters, numbers, dots, dashes or underscores.');
   if (displayName.length < 1 || displayName.length > 30) fail('The name on your avatar needs 1–30 characters.');
   if (!EMAIL_RE.test(email) || email.length > 254) fail('Enter a real email — the results get sent there.');
@@ -239,12 +241,45 @@ export async function recordRun(store, me, ms) {
 }
 
 /* ---------- seasons ---------- */
-export async function createSeason(store, me, name, seats) {
+/* ---- AI test players: four stand-in castaways so a host can rehearse a whole vote alone. They never vote. ---- */
+const BOTS = [
+  { key: 'boston_rob', name: 'Boston Rob AI', build: 'm', pitch: 'I am an AI test player. I built alliances out of pure code, I never forget a promise, and I will happily take your vote so you can see how the final tally works.' },
+  { key: 'sandra', name: 'Sandra AI', build: 'f', pitch: 'I am an AI test player. I play a calm, loyal, patient game. Vote for me, or do not, and watch how this page counts every parchment.' },
+  { key: 'rupert', name: 'Rupert AI', build: 'm', pitch: 'I am an AI test player with a big heart and a bigger bandana. Use me to try out cases, questions, voting and the urn.' },
+  { key: 'parvati', name: 'Parvati AI', build: 'f', pitch: 'I am an AI test player. I charm, I scheme, I flip. Mostly I sit here so you can rehearse the whole final tribal on your own.' },
+];
+const BOT_ANSWERS = ['Great question. As an AI test player I would say: loyalty, strategy and a lot of rice. This answer is automatic.', 'I played with my head and my heart. (Automatic answer from an AI test player.)', 'I made big moves when they mattered and quiet ones when they did not. (Automatic AI answer.)', 'I am proud of how I played, and I hope the jury sees that. (Automatic AI answer.)'];
+async function ensureBot(store, b, i) {
+  const username = 'ai_' + b.key;
+  let u = await store.getUserByName(username);
+  if (!u) u = await store.insertUser({ username, displayName: b.name, email: username + '@bots.invalid', look: cleanLook({ build: b.build, skin: i + 1, hair: i * 2 + 1, hairColor: i + 1 }), hash: '!', isAdmin: false, bestMs: null, createdAt: Date.now() });
+  return u;
+}
+async function addBots(store, s) {
+  const members = await store.listMembers(s.id), have = new Set(members.map(m => m.userId));
+  let finals = members.filter(m => m.role === 'finalist').length, i = 0;
+  for (const b of BOTS) {
+    const u = await ensureBot(store, b, i++); if (have.has(u.id)) continue;
+    const role = finals < seatsOf(s) ? 'finalist' : 'jury'; if (role === 'finalist') finals++;
+    await store.upsertMember({ seasonId: s.id, userId: u.id, role, roleAt: Date.now(), pitch: role === 'finalist' ? b.pitch : '', pitchAt: role === 'finalist' ? Date.now() : null, color: pickColor(await store.listMembers(s.id)) });
+  }
+}
+async function removeBots(store, s) {
+  for (const m of await store.listMembers(s.id)) if (isBot(m)) { await store.deleteVotes(s.id, m.userId); await store.deleteQA(s.id, m.userId); await store.deleteMember(s.id, m.userId); }
+}
+async function botsAnswer(store, s, q) {
+  const fins = (await store.listMembers(s.id)).filter(m => m.role === 'finalist' && isBot(m) && (!q.toId || q.toId === m.userId));
+  for (const f of fins) await store.upsertAnswer({ questionId: q.id, seasonId: s.id, finalistId: f.userId, text: BOT_ANSWERS[(q.text.length + f.name.length) % BOT_ANSWERS.length], at: Date.now() });
+}
+
+export async function createSeason(store, me, name, seats, bots) {
   need(me);
   if (!me.isAdmin && (await store.listSeasons()).filter(x => x.hostId === me.id && !x.endedAt).length >= 5) fail('You already host 5 open votes — end one before starting another.');
   name = String(name || '').trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 60) fail('Give the season a name of 2–60 characters, like "O\'Connor Sponsored Survivor 2027".');
-  return (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '', idolActive: true, idolHolder: null, idolFoundBy: null, idolFoundAt: null, banner: '', finalSeats: Math.max(2, Math.min(FINAL_SEATS, +seats || FINAL_SEATS)) }));
+  const made = (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '', idolActive: true, idolHolder: null, idolFoundBy: null, idolFoundAt: null, banner: '', finalSeats: Math.max(2, Math.min(FINAL_SEATS, +seats || FINAL_SEATS)) }));
+  if (bots) await addBots(store, made);
+  return made;
 }
 
 function pickColor(members) {
@@ -386,6 +421,7 @@ export async function askQuestion(store, me, seasonId, text, toId) {
   const q = (await store.listQuestions(s.id)).find(x => x.jurorId === me.id);
   if (q && (await store.listAnswers(s.id)).some(a => a.questionId === q.id)) fail('Your question has already been answered, so it can\'t change.');
   (await store.upsertQuestion({ id: q ? q.id : null, seasonId: s.id, jurorId: me.id, toId: toId || null, text, at: Date.now() }));
+  const nq = (await store.listQuestions(s.id)).find(x => x.jurorId === me.id); if (nq) await botsAnswer(store, s, nq);
 }
 
 export async function answerQuestion(store, me, seasonId, questionId, text) {
@@ -417,7 +453,7 @@ export async function resultsEmail(store, s, siteUrl) {
   const text = `The votes are in for ${s.name}.\n\n${headline}\n\nFinal tally:\n${lines}\n\nSee every parchment as it was read: ${siteUrl}\n\n— Run Your Own Final Tribal`;
   const seen = new Set(), recipients = [];
   const add = (email, name) => { if (email && !seen.has(email)) { seen.add(email); recipients.push({ email, name }); } };
-  for (const m of (await store.listMembers(s.id))) add(m.email, m.name);
+  for (const m of (await store.listMembers(s.id))) if (!isBot(m)) add(m.email, m.name);
   const host = (await store.getUserById(s.hostId)); if (host) add(host.email, host.displayName);
   return { subject: `${s.name}: the votes are in`, text, headline, recipients };
 }
@@ -449,6 +485,7 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       up({ name }); return {};
     }
     case 'seat': await seat(store, s, body.userId, body.role); return {};
+    case 'bots': { if (body.on) { if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.'); await addBots(store, s); } else { if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.'); await removeBots(store, s); } return {}; }
     case 'seats': {
       const n = +body.n;
       if (!(n >= 2 && n <= FINAL_SEATS)) fail('A Final can have 2 to 4 players.');
@@ -505,15 +542,15 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
-    finalists: members.filter(m => m.role === 'finalist').map(m => ({ id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m), emote: emoteOf(m) })),
-    jurors: members.filter(m => m.role === 'jury').map(m => ({ emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m), emote: emoteOf(m) })),
+    jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       canChange: voted.has(me.id) && s.votingOpen && !s.revealed && !s.endedAt && mine.role === 'jury',
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
     banner: s.banner || '', moon: moonView(s), weather: s.weather || 'clear',
     sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
-    jurorsVoted: members.filter(m => m.role === 'jury' && voted.has(m.userId)).length,
+    jurorsVoted: members.filter(m => m.role === 'jury' && !isBot(m) && voted.has(m.userId)).length,
     results: null, final: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
   { const myC = me ? await store.getConfession(s.id, me.id) : null; season.myConfession = myC ? myC.text : ''; }
@@ -539,7 +576,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     Object.assign(season, { code: s.code, emailedAt: s.emailedAt, emailNote: s.emailNote || '' });
     const nm = id => (members.find(m => m.userId === id) || {}).name || null;
     season.idol = { active: idolOn(s), holder: nm(s.idolHolder), foundBy: nm(s.idolFoundBy), foundAt: s.idolFoundAt || null, played: allVotes.some(v => v.idol) };
-    season.pending = members.filter(m => m.role === 'jury' && !voted.has(m.userId)).map(m => m.name);
+    season.pending = members.filter(m => m.role === 'jury' && !isBot(m) && !voted.has(m.userId)).map(m => m.name);
     season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
     const inSeason = new Set(members.map(m => m.userId));
   }

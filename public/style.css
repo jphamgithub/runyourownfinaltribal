@@ -280,3 +280,4 @@ textarea{width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.2);bac
 .stnote{padding:10px 12px;border-radius:12px;background:rgba(255,154,60,.14);margin:8px 0}
 #stepsPg input[readonly]{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.4);color:inherit;font:12px monospace}
 .modal{z-index:90!important}#toast{z-index:100!important}
+@media (max-width:640px){#onChip{top:calc(env(safe-area-inset-top,0px) + 200px)}}

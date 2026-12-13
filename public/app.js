@@ -51,7 +51,7 @@ function realApi() {
     allies: () => call('GET', sp('alliances')),
     newAlly: (name, ids) => call('POST', sp('alliances'), { name, ids }),
     say: (aid, text) => call('POST', sp('alliances/' + encodeURIComponent(aid) + '/say'), { text }),
-    createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
+    createSeason: (name, seats, bots) => call('POST', 'seasons', { name, seats, bots }),
     flame: () => call('POST', 'flame', {}),
     moonBite: (x, y) => call('POST', sp('moon'), { x, y }),
     sand: b => call('POST', sp('sand'), b),
@@ -117,7 +117,7 @@ function demoApi() {
     allies: async () => allianceView(store, me(), api.seasonId),
     newAlly: async (name, ids) => { try { await createAlliance(store, me(), api.seasonId, name, ids); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
     say: async (aid, text) => { try { await sayInAlliance(store, me(), api.seasonId, aid, text); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
-    createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
+    createSeason: run(async (name, seats, bots) => { api.seasonId = (await createSeason(store, me(), name, seats, bots)).id; }),
     flame: run(async () => await igniteMe(store, me())),
     moonBite: run(async (x, y) => await biteMoon(store, me(), api.seasonId, x, y)),
     sand: run(async b => await addSand(store, me(), api.seasonId, b)),
@@ -415,6 +415,19 @@ function jurySeats(n) {
   return seats;
 }
 let juryLayout = [];
+// when more people join than the bench holds, the rest stand around the fire at scattered spots
+function standSpot(id, i) {
+  let h = 2166136261; for (const c of String(id) + i) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+  for (let k = 0; k < 40; k++) {
+    const a = rnd() * Math.PI * 2, r = 4 + rnd() * 9.5, x = FIRE.x + Math.sin(a) * r, z = FIRE.z + Math.cos(a) * r;
+    const rel = Math.atan2(Math.sin(a), -Math.cos(a));   // angle measured from the jury side of the fire
+    if (Math.abs(rel) < 0.95 && r > 6.4) continue;       // not on top of the benches
+    if (z > FIRE.z + 2.5 && Math.abs(x - FIRE.x) < 9) continue;   // not in front of the hot seats
+    return { x, z };
+  }
+  return { x: FIRE.x + 5, z: FIRE.z + 5 };
+}
 function buildJuryBench(n) {
   const seats = jurySeats(n);
   if (seats.length === juryLayout.length) return;
@@ -1231,7 +1244,7 @@ function tickWeather(dt, t) {
 
 /* ---- torches burn out as the votes come in ---- */
 function syncTorches() {
-  const n = S && S.season ? S.seats : 4, j = S && S.season ? S.jurors.length : 0, v = j ? S.jurors.filter(x => x.voted).length : 0;
+  const real = S && S.season ? S.jurors.filter(x => !x.bot) : [], n = S && S.season ? S.seats : 4, j = real.length, v = j ? real.filter(x => x.voted).length : 0;
   const lit = !j || S.season.endedAt ? n : Math.round(n * (1 - v / j));
   hotTorches.forEach((f, i) => { f.g.visible = i < lit; });
 }
@@ -1251,7 +1264,7 @@ const urnG = new THREE.Group(); urnG.position.set(3.4, 0, 3.2); scene.add(urnG);
 function tapUrn() {
   if (!S || !S.season) return toast('Join a vote first.');
   if (S.season.endedAt || S.revealed) return openReveal();
-  const j = S.jurors.length, v = S.jurors.filter(x => x.voted).length;
+  const real = S.jurors.filter(x => !x.bot), j = real.length, v = real.filter(x => x.voted).length;
   toast(`The urn is sealed. ${v} of ${j} jurors have dropped in a parchment — it opens when the host finalizes the vote.`);
 }
 
@@ -1418,9 +1431,10 @@ function syncScene() {
     buildJuryBench(S.jurors.length);
     juryAvatars.forEach(a => scene.remove(a)); juryAvatars.clear(); dropLabels('jur');
     S.jurors.forEach((j, i) => {
-      const seat = juryLayout[i]; if (!seat) return;
-      const av = makeAvatar(j.id, j.color, j.look);
-      av.position.set(seat.pos.x, seat.lift + 0.5, seat.pos.z); av.lookAt(0, av.position.y, 5);
+      const seat = juryLayout[i], stand = !seat;
+      const av = makeAvatar(j.id, j.color, j.look, stand ? 'walker' : undefined);
+      if (stand) { const p = standSpot(j.id, i); av.position.set(p.x, 0.93, p.z); av.lookAt(FIRE.x + Math.sin(i) * 3, 0.93, FIRE.z); }
+      else { av.position.set(seat.pos.x, seat.lift + 0.5, seat.pos.z); av.lookAt(0, av.position.y, 5); }
       av.userData.pid = j.id; scene.add(av); juryAvatars.set(j.id, av);
       setLabel('jur' + j.id, av, 1.38, `${esc(j.name)}${j.voted ? '<em>voted</em>' : ''}`, 'nametag').el.style.setProperty('--c', j.color);
     });
@@ -1745,11 +1759,11 @@ function renderBar() {
   sel.hidden = S.seasons.length < 2;
   $('#status').hidden = !S.season;
   sel.innerHTML = S.seasons.map(x => `<option value="${esc(x.id)}" ${S.season && x.id === S.season.id ? 'selected' : ''}>${esc(x.name)}${x.status === 'ended' ? ' (ended)' : ''}</option>`).join('');
-  const voted = S.jurors.filter(j => j.voted).length, allIn = S.jurors.length > 0 && voted === S.jurors.length;
+  const RJ = S.jurors.filter(j => !j.bot), voted = RJ.filter(j => j.voted).length, allIn = RJ.length > 0 && voted === RJ.length;
   $('#status').innerHTML = !S.season ? ''
     : S.season.endedAt ? '<i></i>Vote ended · results are in'
       : S.revealed ? '<i></i>The votes have been read'
-        : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Vote locked'} · ${voted} of ${S.jurors.length} jurors voted${allIn && S.season.isHost ? ' · all in!' : ''}`;
+        : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Vote locked'} · ${voted} of ${RJ.length} jurors voted${allIn && S.season.isHost ? ' · all in!' : ''}`;
   const who = $('#who');
   if (S.me) {
     const role = !S.season ? 'Castaway' : S.me.role === 'finalist' ? 'Final ' + S.seats : S.me.role === 'jury' ? 'Jury' : S.me.role === 'spectator' ? 'Watching' : 'Not in this vote';
@@ -2417,10 +2431,11 @@ function openHost() {
     <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
     <h3>The vote</h3>
     ${ended ? '' : `<div class="hrow"><span>${S.votingOpen ? 'Voting is <b>open</b><br><small>Jurors can cast and change their votes.</small>' : '🔒 <b>Locked down</b><br><small>No one can cast or change a vote.</small>'}</span><button class="btn sm ${S.votingOpen ? 'gold' : 'ghost'}" id="hv">${S.votingOpen ? 'Lock the vote' : 'Unlock voting'}</button></div>`}
-    <div class="hrow ${S.jurors.length && S.jurors.every(j => j.voted) ? 'allin' : ''}"><span><b>${S.jurors.filter(j => j.voted).length} of ${J.length}</b> jurors have voted${S.jurors.length && S.jurors.every(j => j.voted) ? ' — <b>every vote is in!</b>' : ''}<br><small>${(s.pending || []).length ? 'Still waiting on: ' + esc(s.pending.join(', ')) : 'Nobody left to wait for.'}</small></span></div>
+    <div class="hrow ${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? 'allin' : ''}"><span><b>${S.jurors.filter(j => !j.bot && j.voted).length} of ${S.jurors.filter(j => !j.bot).length}</b> jurors have voted${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? ' — <b>every vote is in!</b>' : ''}<br><small>${(s.pending || []).length ? 'Still waiting on: ' + esc(s.pending.join(', ')) : 'Nobody left to wait for.'}</small></span></div>
     <div class="hrow"><span>${S.revealed ? 'Votes revealed' : 'Votes sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
     <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>Finalize the vote</b><br><small>Locks everything, reveals the votes, hangs the winner on the banner at Tribal Council and emails the results.</small>'}</span>
       ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">Finalize &amp; announce results</button>'}</div>
+    ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI<br><small>Stand-in castaways for rehearsing alone. They start in the hot seats, you can move them to the jury, and they never vote. They answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
@@ -2436,6 +2451,8 @@ function openHost() {
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
     <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
   const again = () => openHost();
+  const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
+  const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };
   const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };
   const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
@@ -2600,6 +2617,7 @@ function openSeasons() {
     <h3>Host your own vote</h3>
     <form id="nsf"><label>Name<input name="name" maxlength="60" required placeholder="e.g. O'Connor Sponsored Survivor ${yr}"></label>
     <label>Final size<select name="seats"><option value="4">Final 4</option><option value="3">Final 3</option><option value="2">Final 2</option></select></label>
+    <label class="chk"><input type="checkbox" name="bots"> Add 4 AI test players (Boston Rob AI, Sandra AI, Rupert AI, Parvati AI) so I can rehearse alone</label>
     <p class="note">You'll be its host: you get a join code to share, seat the finalists and end the vote.</p>
     <p class="err" role="alert"></p><button class="btn" type="submit">Create the vote</button></form>`, 'wide');
   sheet.querySelectorAll('[data-go]').forEach(b => { b.onclick = async () => { api.seasonId = b.dataset.go; if (await act(api.state())) { closeModal(); if (view !== 'orbit') goTo('orbit'); toast('Now in ' + S.season.name + '.'); } }; });
@@ -2616,7 +2634,7 @@ function openSeasons() {
   const nsf = $('#nsf', sheet);
   if (nsf) nsf.onsubmit = async e => {
     e.preventDefault();
-    try { { const fd = new FormData(e.target); adopt(await api.createSeason(fd.get('name'), fd.get('seats'))); } render(); toast(`${S.season.name} is open. Join code: ${S.season.code}`); openHost(); }
+    try { { const fd = new FormData(e.target); adopt(await api.createSeason(fd.get('name'), fd.get('seats'), fd.get('bots') === 'on')); } render(); toast(`${S.season.name} is open. Join code: ${S.season.code}`); openHost(); }
     catch (x) { nsf.querySelector('.err').textContent = x.message; }
   };
 }
