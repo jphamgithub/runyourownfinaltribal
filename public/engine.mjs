@@ -227,17 +227,20 @@ function votesLeft(s, me, votes) {
   return Math.max(0, allowed - mine.length);
 }
 
-export async function castVote(store, me, seasonId, finalistId, drawing) {
+export async function castVote(store, me, seasonId, finalistId, drawing, change = false) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
   if (!m || m.role !== 'jury') fail('Only jurors vote.');
   if (!s.votingOpen || s.revealed || s.endedAt) fail('Voting is closed.');
   const votes = await store.listVotes(s.id);
-  if (votesLeft(s, me, votes) < 1) fail('You already voted — the parchment is in the urn.');
-  const isIdolVote = votes.some(v => v.jurorId === me.id);
+  const mainVote = votes.find(v => v.jurorId === me.id && !v.idol);
+  if (change && !mainVote) change = false;
+  if (!change && votesLeft(s, me, votes) < 1) fail('You already voted — tap "Change my vote" to switch it.');
+  const isIdolVote = !change && votes.some(v => v.jurorId === me.id);
   const f = (await store.getMember(s.id, finalistId));
   if (!f || f.role !== 'finalist') fail('Choose one of the Final 4 in the dropdown.');
   if (drawing != null && (typeof drawing !== 'string' || drawing.length > 700000 || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(drawing))) fail('That parchment drawing could not be saved — try again.');
+  if (change) await store.deleteVote(mainVote.id);
   (await store.insertVote({ seasonId: s.id, jurorId: me.id, finalistId: f.userId, finalistName: f.name, drawing: drawing || null, at: Date.now(), idol: isIdolVote }));
 }
 
@@ -370,11 +373,17 @@ export async function stateFor(store, me, seasonId, watchCode) {
     jurors: members.filter(m => m.role === 'jury').map(m => ({ flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
+      canChange: voted.has(me.id) && s.votingOpen && !s.revealed && !s.endedAt && mine.role === 'jury',
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
     banner: s.banner || '', moon: moonView(s),
     sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
-    results: null, code: null, members: null, emailedAt: null, emailNote: ''
+    jurorsVoted: members.filter(m => m.role === 'jury' && voted.has(m.userId)).length,
+    results: null, final: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
+  if (s.endedAt) {   // the official result, hung on the banner for everyone once the host finalizes
+    const rows = await tally(store, s), top = rows.length ? rows[0].n : 0, leaders = rows.filter(r => r.n === top && top > 0);
+    season.final = { rows: rows.map(r => ({ name: r.name, n: r.n })), winners: leaders.map(r => r.name), top };
+  }
   const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
   season.questions = (await store.listQuestions(s.id)).map(q => ({
     id: q.id, jurorId: q.jurorId, jurorName: names.get(q.jurorId) || 'A juror', toId: q.toId, toName: q.toId ? names.get(q.toId) || null : null, text: q.text, at: q.at,
@@ -388,6 +397,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     Object.assign(season, { code: s.code, emailedAt: s.emailedAt, emailNote: s.emailNote || '' });
     const nm = id => (members.find(m => m.userId === id) || {}).name || null;
     season.idol = { active: idolOn(s), holder: nm(s.idolHolder), foundBy: nm(s.idolFoundBy), foundAt: s.idolFoundAt || null, played: allVotes.some(v => v.idol) };
+    season.pending = members.filter(m => m.role === 'jury' && !voted.has(m.userId)).map(m => m.name);
     season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
     const inSeason = new Set(members.map(m => m.userId));
   }
@@ -428,6 +438,7 @@ export class MemoryStore {
   listVotes(sid) { return this.d.votes.filter(v => v.seasonId === sid).sort((a, b) => a.at - b.at); }
   deleteIdolVotes(sid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || !v.idol); }
   insertVote(v) { this.d.votes.push({ id: this.nid('v'), ...v }); }
+  deleteVote(id) { this.d.votes = this.d.votes.filter(v => v.id !== id); }
   deleteVotes(sid, uid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || (uid != null && v.jurorId !== uid && v.finalistId !== uid)); }
   listQuestions(sid) { return this.d.questions.filter(q => q.seasonId === sid).sort((a, b) => a.at - b.at).map(q => ({ ...q })); }
   upsertQuestion(q) { const i = q.id ? this.d.questions.findIndex(x => x.id === q.id) : -1; if (i >= 0) this.d.questions[i] = { ...q }; else this.d.questions.push({ ...q, id: this.nid('q') }); }

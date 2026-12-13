@@ -113,6 +113,7 @@ const nodemailer = require('nodemailer');
     insertVote: v => run('INSERT INTO votes (id, season_id, juror_id, finalist_id, finalist_name, drawing, at, idol) VALUES (?,?,?,?,?,?,?,?)',
       newId('v'), v.seasonId, v.jurorId, v.finalistId, v.finalistName, v.drawing, v.at, v.idol ? 1 : 0),
     deleteIdolVotes: sid => run('DELETE FROM votes WHERE season_id = ? AND idol = 1', sid),
+    deleteVote: id => run('DELETE FROM votes WHERE id = ?', id),
     deleteVotes: (sid, uid) => uid == null ? run('DELETE FROM votes WHERE season_id = ?', sid)
       : run('DELETE FROM votes WHERE season_id = ? AND (juror_id = ? OR finalist_id = ?)', sid, uid, uid),
     listQuestions: async sid => (await all('SELECT * FROM questions WHERE season_id = ? ORDER BY at', sid))
@@ -262,7 +263,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/banner', handle(async (req, res, me) => { await E.setBanner(store, me, req.params.id, (req.body || {}).text); }));
   app.post('/api/seasons/:id/idol/claim', handle(async (req, res, me) => { await E.claimIdol(store, me, req.params.id); }));
   app.post('/api/seasons/:id/idol/give', handle(async (req, res, me, b) => { await E.giveIdol(store, me, req.params.id, b.userId); }));
-  app.post('/api/seasons/:id/vote', handle(async (req, res, me, b) => { await E.castVote(store, me, req.params.id, b.finalistId, b.drawing); }));
+  app.post('/api/seasons/:id/vote', handle(async (req, res, me, b) => { await E.castVote(store, me, req.params.id, b.finalistId, b.drawing, !!b.change); }));
   app.post('/api/seasons/:id/host/:action', handle(async (req, res, me, b) => {
     const r = await E.hostAction(store, me, req.params.id, req.params.action, b);
     if (r.email) await emailResults(req.params.id);

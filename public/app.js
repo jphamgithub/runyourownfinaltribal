@@ -51,7 +51,7 @@ function realApi() {
     savePitch: text => call('POST', sp('pitch'), { text }),
     ask: (text, toId) => call('POST', sp('question'), { text, toId }),
     answer: (questionId, text) => call('POST', sp('answer'), { questionId, text }),
-    vote: (finalistId, drawing) => call('POST', sp('vote'), { finalistId, drawing }),
+    vote: (finalistId, drawing, change) => call('POST', sp('vote'), { finalistId, drawing, change: !!change }),
     setBanner: text => call('POST', sp('banner'), { text }),
     claimIdol: () => call('POST', sp('idol/claim'), {}),
     giveIdol: userId => call('POST', sp('idol/give'), { userId }),
@@ -104,7 +104,7 @@ function demoApi() {
     claimIdol: run(async () => await claimIdol(store, me(), api.seasonId)),
     giveIdol: run(async u => await giveIdol(store, me(), api.seasonId, u)),
     answer: run(async (q, t) => await answerQuestion(store, me(), api.seasonId, q, t)),
-    vote: run(async (f, d) => await castVote(store, me(), api.seasonId, f, d)),
+    vote: run(async (f, d, c) => await castVote(store, me(), api.seasonId, f, d, c)),
     host: run(async (a, b = {}) => {
       const r = await hostAction(store, me(), api.seasonId, a, b);
       if (r.email) {
@@ -563,11 +563,21 @@ function openBannerEditor() {
 const bannerCv = document.createElement('canvas'); bannerCv.width = 1024; bannerCv.height = 170;
 const bannerTex = new THREE.CanvasTexture(bannerCv); bannerTex.colorSpace = THREE.SRGBColorSpace; bannerTex.anisotropy = 4;
 let bannerText = null;
-function drawBanner(text) {
+function drawBanner(text, fin) {
   const g = bannerCv.getContext('2d'), w = bannerCv.width, h = bannerCv.height;
-  g.fillStyle = '#6e2a1a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = fin ? '#4a1d12' : '#6e2a1a'; g.fillRect(0, 0, w, h);
   g.strokeStyle = '#e1b96e'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
   g.fillStyle = '#f3e3b9'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (fin) {
+    const win = fin.winners.length === 1 ? `${fin.winners[0]} IS THE SOLE SURVIVOR` : fin.top ? `TIE: ${fin.winners.join(' & ')}` : 'NO VOTES WERE CAST';
+    g.font = '600 30px Cinzel, Georgia, serif'; g.fillStyle = '#e1b96e'; g.fillText('THE JURY HAS SPOKEN', w / 2, 40);
+    let size = 70; g.font = `800 ${size}px Cinzel, Georgia, serif`; g.fillStyle = '#f3e3b9';
+    const up = win.toUpperCase(); while (g.measureText(up).width > w - 90 && size > 26) { size -= 4; g.font = `800 ${size}px Cinzel, Georgia, serif`; }
+    g.fillText(up, w / 2, 94);
+    g.font = '600 28px Cinzel, Georgia, serif'; g.fillStyle = '#e1b96e';
+    let tl = fin.rows.map(r => `${r.name} ${r.n}`).join('  ·  '); while (g.measureText(tl).width > w - 90 && tl.length > 10) tl = tl.slice(0, -4) + '…';
+    g.fillText(tl, w / 2, 140); bannerTex.needsUpdate = true; return;
+  }
   let size = 96; g.font = `800 ${size}px Cinzel, Georgia, serif`;
   while (g.measureText(text).width > w - 90 && size > 28) { size -= 4; g.font = `800 ${size}px Cinzel, Georgia, serif`; }
   g.fillText(text, w / 2, h / 2 + 4);
@@ -583,10 +593,10 @@ const bannerGroup = new THREE.Group(); bannerGroup.visible = false; scene.add(ba
 function updateBanner() {
   bannerGroup.visible = !!S.season;
   if (!S.season) return;
-  const t = (S.season.banner || S.season.name || '').toUpperCase();
-  if (t !== bannerText) { bannerText = t; drawBanner(t); }
+  const fin = S.season.final, t = (S.season.banner || S.season.name || '').toUpperCase() + (fin ? '|' + JSON.stringify(fin) : '');
+  if (t !== bannerText) { bannerText = t; drawBanner((S.season.banner || S.season.name || '').toUpperCase(), fin); }
 }
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bannerText) drawBanner(bannerText); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bannerText) { bannerText = null; updateBanner(); } });
 
 /* ---- avatars: seated castaways with real proportions ---- */
 const SKIN = [0xf3d2b3, 0xe6b48c, 0xc98e62, 0xa86b43, 0x7d4a2c, 0x56331f];
@@ -1375,11 +1385,11 @@ function renderBar() {
   sel.hidden = S.seasons.length < 2;
   $('#status').hidden = !S.season;
   sel.innerHTML = S.seasons.map(x => `<option value="${esc(x.id)}" ${S.season && x.id === S.season.id ? 'selected' : ''}>${esc(x.name)}${x.status === 'ended' ? ' (ended)' : ''}</option>`).join('');
-  const voted = S.jurors.filter(j => j.voted).length;
+  const voted = S.jurors.filter(j => j.voted).length, allIn = S.jurors.length > 0 && voted === S.jurors.length;
   $('#status').innerHTML = !S.season ? ''
     : S.season.endedAt ? '<i></i>Vote ended · results are in'
       : S.revealed ? '<i></i>The votes have been read'
-        : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Voting closed'} · ${voted} of ${S.jurors.length} jurors voted`;
+        : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Vote locked'} · ${voted} of ${S.jurors.length} jurors voted${allIn && S.season.isHost ? ' · all in!' : ''}`;
   const who = $('#who');
   if (S.me) {
     const role = !S.season ? 'Castaway' : S.me.role === 'finalist' ? 'Final ' + S.seats : S.me.role === 'jury' ? 'Jury' : S.me.role === 'spectator' ? 'Watching' : 'Not in this vote';
@@ -1407,13 +1417,14 @@ function renderDock() {
   } else if (me.role === 'jury') {
     if (view !== 'jury' && view !== 'booth') b.push([innerWidth < 640 ? 'Sit on the jury' : 'Take your seat on the jury', 'sit', '']);
     else {
+      if (me.canChange) b.push(['Change my vote', 'change', 'ghost']);
       if (S.votingOpen && !S.revealed && me.votesLeft > 0) b.push([me.voted ? 'Play your idol vote' : 'Ready to vote', 'ready', me.voted ? 'gold' : '']);
       b.push(['Stand up', 'overview', 'ghost']);
     }
     if (!me.voted && !S.season.endedAt && !S.revealed) b.push(['Just watch', 'towatch', 'ghost']);
     const mine = S.questions.find(q => q.jurorId === me.id);
     b.push([mine ? 'Jury questions' : 'Ask the Final 4', 'questions', 'ghost']);
-    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? 'Your vote is locked in the urn.' : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
+    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
   if (me && me.isHost && me.role && S.season && !S.season.endedAt && !S.revealed) b.push(['Change my seat', 'seat', 'ghost']);
@@ -1459,6 +1470,7 @@ const ACTIONS = {
   sit: () => { goTo('jury'); toast('You take your seat on the jury.'); },
   overview: () => goTo('orbit'),
   ready: () => startVote(),
+  change: () => startVote(true),
   cases: () => openCases(),
   questions: () => openQuestions(),
   reveal: () => openReveal(),
@@ -1873,10 +1885,10 @@ function openQuestions() {
 }
 
 /* ---------- the vote: walk to the booth, write on the parchment, pick from the dropdown ---------- */
-function startVote() {
+function startVote(change = false) {
   if (S.finalists.length < 2) { toast('The vote opens once the host seats at least two finalists.'); return; }
   goTo('booth', 2.2);
-  ctl.onArrive = openVote;
+  ctl.onArrive = () => openVote(change);
   toast('You walk to the voting booth…');
 }
 const parchmentBg = (() => {
@@ -1898,10 +1910,10 @@ const parchmentBg = (() => {
   };
 })();
 const INKS = [['Charcoal', '#2a1d12'], ['Blood red', '#8e1b12'], ['Ochre', '#b0601c'], ['Indigo', '#25365f']];
-function openVote() {
+function openVote(change = false) {
   let voted = false;
-  const idolVote = S.me.voted;
-  openModal(`<h2>${idolVote ? 'Your idol vote' : 'Write your vote'}</h2>
+  const idolVote = S.me.voted && !change;
+  openModal(`<h2>${change ? 'Change your vote' : idolVote ? 'Your idol vote' : 'Write your vote'}</h2>
     <p class="sub">Write the name on the parchment — and draw anything else you like. Then pick the same person in the dropdown: that's the official vote.</p>
     <div class="vote">
       <div class="pwrap"><canvas id="parch" width="900" height="560" aria-label="Parchment to draw your vote on"></canvas></div>
@@ -1910,7 +1922,7 @@ function openVote() {
         <div class="tools"><div class="seg"><button data-s="5" class="on">Fine</button><button data-s="11">Bold</button></div>
           <button class="btn ghost sm" id="undo">Undo</button><button class="btn ghost sm" id="clr">Clear</button></div>
         <label class="official">Official vote<select id="pick"><option value="">Choose a finalist…</option>${S.finalists.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>
-        <p class="note">Votes are final and stay sealed in the urn until the host reads them.</p>
+        <p class="note">You can change your vote until the host locks the vote. Votes stay sealed until the host reads them.</p>
         <p class="err" role="alert"></p>
         <button class="btn big" id="cast" disabled>Cast my vote</button>
       </div>
@@ -1942,11 +1954,11 @@ function openVote() {
   $('#undo', sheet).onclick = () => { strokes.pop(); redraw(); check(); };
   $('#clr', sheet).onclick = () => { strokes = []; redraw(); check(); };
   pick.onchange = check;
-  armed(cast, 'Tap again to lock it in — votes are final', async () => {
+  armed(cast, change ? 'Tap again to swap your vote' : 'Tap again to drop it in the urn', async () => {
     try {
-      adopt(await api.vote(pick.value, cv.toDataURL('image/jpeg', 0.82)));
+      adopt(await api.vote(pick.value, cv.toDataURL('image/jpeg', 0.82), change));
       voted = true; closeModal(); render();
-      toast(idolVote ? 'Your second parchment slides into the urn. Nobody saw a thing.' : S.me.votesLeft > 0 ? 'In the urn. You still hold the idol — you can cast one more vote.' : 'You fold the parchment and drop it in the urn.');
+      if (change) toast('Your new parchment replaces the old one in the urn. You can still change it until the host locks the vote.'); else toast(idolVote ? 'Your second parchment slides into the urn. Nobody saw a thing.' : S.me.votesLeft > 0 ? 'In the urn. You still hold the idol — you can cast one more vote.' : 'You fold the parchment and drop it in the urn.');
       setTimeout(() => goTo('jury'), 700);
     } catch (e) { err.textContent = e.message; }
   });
@@ -2024,10 +2036,11 @@ function openHost() {
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
     <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
     <h3>The vote</h3>
-    ${ended ? '' : `<div class="hrow"><span>Voting is <b>${S.votingOpen ? 'open' : 'closed'}</b></span><button class="btn sm ghost" id="hv">${S.votingOpen ? 'Close voting' : 'Open voting'}</button></div>`}
-    <div class="hrow"><span>${S.votesCast} of ${J.length} jurors voted · ${S.revealed ? 'votes revealed' : 'sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
-    <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>End the vote</b><br><small>Closes voting, reveals the votes to everyone and emails the results to every member.</small>'}</span>
-      ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">End vote &amp; email results</button>'}</div>
+    ${ended ? '' : `<div class="hrow"><span>${S.votingOpen ? 'Voting is <b>open</b><br><small>Jurors can cast and change their votes.</small>' : '🔒 <b>Locked down</b><br><small>No one can cast or change a vote.</small>'}</span><button class="btn sm ${S.votingOpen ? 'gold' : 'ghost'}" id="hv">${S.votingOpen ? 'Lock the vote' : 'Unlock voting'}</button></div>`}
+    <div class="hrow ${S.jurors.length && S.jurors.every(j => j.voted) ? 'allin' : ''}"><span><b>${S.jurors.filter(j => j.voted).length} of ${J.length}</b> jurors have voted${S.jurors.length && S.jurors.every(j => j.voted) ? ' — <b>every vote is in!</b>' : ''}<br><small>${(s.pending || []).length ? 'Still waiting on: ' + esc(s.pending.join(', ')) : 'Nobody left to wait for.'}</small></span></div>
+    <div class="hrow"><span>${S.revealed ? 'Votes revealed' : 'Votes sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
+    <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>Finalize the vote</b><br><small>Locks everything, reveals the votes, hangs the winner on the banner at Tribal Council and emails the results.</small>'}</span>
+      ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">Finalize &amp; announce results</button>'}</div>
     <h3>Hidden idol</h3>
     <div class="hrow"><span><b>${s.idol && s.idol.active ? 'On' : 'Off'}</b> · ${s.idol && s.idol.holder ? `held by <b>${esc(s.idol.holder)}</b>${s.idol.foundBy && s.idol.foundBy !== s.idol.holder ? ` (found by ${esc(s.idol.foundBy)})` : ''}${s.idol.played ? ' · extra vote cast' : ''}` : s.idol && s.idol.foundBy ? 'found' : 'still hidden outside the circle'}<br><small>Whoever holds it gets one extra vote. Switching it off cancels that vote, even after it's been cast.</small></span>
       <span class="acts"><button class="btn ghost sm" id="idolT">${s.idol && s.idol.active ? 'Switch off' : 'Switch on'}</button>${s.idol && s.idol.foundBy ? '<button class="btn ghost sm" id="idolR">Re-hide it</button>' : ''}</span></div>
@@ -2051,7 +2064,7 @@ function openHost() {
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
   const hv = $('#hv', sheet); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting closed.' : 'Voting is open.')) again(); };
   const hr = $('#hr', sheet); if (hr) hr.onclick = async () => { const on = !S.revealed; if (await act(api.host('reveal', { on }), on ? 'The votes are ready to read.' : 'Results hidden.')) { if (on) openReveal(); else again(); } };
-  const en = $('#end', sheet); if (en) armed(en, 'Tap again — this ends the vote for good', async () => { en.textContent = 'Ending and emailing…'; if (await act(api.host('end'), 'The vote is over.')) { toast(S.season.emailNote || 'The vote is over.'); again(); } });
+  const en = $('#end', sheet); if (en) armed(en, (s.pending || []).length ? `${s.pending.length} haven't voted — tap again to finalize anyway` : 'Tap again — this finalizes the vote for good', async () => { en.textContent = 'Ending and emailing…'; if (await act(api.host('end'), 'The vote is over.')) { toast(S.season.emailNote || 'The vote is over.'); again(); } });
   const rs = $('#rs', sheet); if (rs) armed(rs, 'Tap again to email everyone', async () => { if (await act(api.host('email'))) { toast(S.season.emailNote); again(); } });
   const sm = $('#seeMail', sheet); if (sm) sm.onclick = () => {
     const m = api.lastEmail;
