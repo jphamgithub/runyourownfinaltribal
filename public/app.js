@@ -1796,7 +1796,7 @@ function renderDock() {
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
   if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
-  b.push(['Main menu', 'menu', 'ghost']);
+  if (STEPS_ON) b.push(['Main menu', 'menu', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
   if (me && S.seasons.some(x => x.history)) b.push(['Season history', 'history', 'ghost']);
   const dock = $('#dock');
@@ -2460,20 +2460,21 @@ function openHost() {
 
 
 /* ============ main menu + step tracker ============ */
-let hubOpen = true, stepsOpen = false, stepsData = null;
+const STEPS_ON = false;   // flip to true to bring back the main menu and the Step Tracker
+let hubOpen = STEPS_ON, stepsOpen = false, stepsData = null;
 const hub = document.createElement('div'); hub.id = 'hub';
 hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your game</h1>
   <button class="hubcard" data-go="tribal"><span class="em">🔥</span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
   <button class="hubcard" data-go="steps"><span class="em">👟</span><b>Step Tracker</b><small>Daily steps straight from Apple Health. Streaks, goals and a leaderboard with your tribe.</small></button></div>`;
-document.body.appendChild(hub);
+if (STEPS_ON) document.body.appendChild(hub);
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
-const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; document.body.appendChild(menuBtn);
-function showHub() { hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (STEPS_ON) document.body.appendChild(menuBtn);
+function showHub() { if (!STEPS_ON) return; hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
 function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
 menuBtn.onclick = showHub;
-if (location.hash.includes('skip') || location.search) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
+if (STEPS_ON && (location.hash.includes('skip') || location.search)) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
 const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtN = n => Number(n).toLocaleString();
 function sampleSteps(v) {   // preview only: show what a connected account looks like

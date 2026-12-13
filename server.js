@@ -287,7 +287,8 @@ const nodemailer = require('nodemailer');
   };
   app.get('/api/seasons/:id/alliances', handleJ((me, b, req) => E.allianceView(store, me, req.params.id)));
   app.get('/api/seasons/:id/presence', handleJ((me, b, req) => E.beat(store, me, req.params.id, req.query)));
-  // ---- step tracker ----
+  // ---- step tracker (off unless ENABLE_STEPS=1) ----
+  if (process.env.ENABLE_STEPS === '1') {
   app.get('/api/steps', handleJ(async (me, b, req) => { const t = String(req.query.today || ''); return { view: await E.stepsView(store, me, t), board: await E.stepsBoard(store, me, t) }; }));
   app.post('/api/steps/prefs', handleJ(async (me, b, req) => { await E.setStepPrefs(store, me, b); const t = String(req.query.today || ''); return { view: await E.stepsView(store, await store.getUserById(me.id), t), board: await E.stepsBoard(store, await store.getUserById(me.id), t) }; }));
   app.post('/api/steps/token', handleJ(async me => {   // shown once; only a hash is kept
@@ -310,6 +311,7 @@ const nodemailer = require('nodemailer');
       console.error(e); res.status(500).json({ error: 'Server error.' });
     }
   });
+  }
   app.post('/api/seasons/:id/alliances', handleJ(async (me, b, req) => { await E.createAlliance(store, me, req.params.id, b.name, b.ids); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/alliances/:aid/say', handleJ(async (me, b, req) => { await E.sayInAlliance(store, me, req.params.id, req.params.aid, b.text); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/emote', handle(async (req, res, me, b) => { await E.sendEmote(store, me, req.params.id, b.e); }));
