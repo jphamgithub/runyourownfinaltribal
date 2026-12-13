@@ -75,6 +75,44 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+/* ---- alliances: private chats between a few members of one vote (the host cannot read them) ---- */
+const ALLY_MAX = 8, ALLY_PER_USER = 3, ALLY_MSGS = 300;
+const canAlly = m => m && (m.role === 'jury' || m.role === 'finalist');
+export async function allianceView(store, me, seasonId) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  const members = await store.listMembers(s.id), nm = new Map(members.map(m => [m.userId, m.name]));
+  const out = [];
+  for (const a of await store.listAlliancesFor(s.id, me.id)) {
+    const msgs = await store.listAllianceMsgs(a.id, 60);
+    out.push({ id: a.id, name: a.name, mine: a.ownerId === me.id, members: a.memberIds.map(id => ({ id, name: nm.get(id) || '?' })),
+      messages: msgs.map(m => ({ id: m.id, name: nm.get(m.userId) || '?', text: m.text, at: m.at, me: m.userId === me.id })) });
+  }
+  const mine = await store.getMember(s.id, me.id);
+  return { alliances: out, canCreate: !s.endedAt && canAlly(mine), open: !s.endedAt,
+    people: members.filter(m => canAlly(m) && m.userId !== me.id).map(m => ({ id: m.userId, name: m.name, role: m.role })) };
+}
+export async function createAlliance(store, me, seasonId, name, ids) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  if (s.endedAt) fail('The season is over — alliances have dissolved.');
+  if (!canAlly(await store.getMember(s.id, me.id))) fail('Only jurors and finalists can form alliances.');
+  name = String(name || '').trim().slice(0, 30); if (name.length < 2) fail('Give your alliance a name.');
+  ids = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(id => id !== me.id);
+  if (!ids.length) fail('Invite at least one person.');
+  if (ids.length + 1 > ALLY_MAX) fail(`Alliances hold up to ${ALLY_MAX} people.`);
+  for (const id of ids) if (!canAlly(await store.getMember(s.id, id))) fail('You can only invite jurors and finalists from this vote.');
+  if ((await store.countAlliancesBy(s.id, me.id)) >= ALLY_PER_USER) fail(`You can start up to ${ALLY_PER_USER} alliances.`);
+  await store.insertAlliance({ seasonId: s.id, name, ownerId: me.id, memberIds: [me.id, ...ids], at: Date.now() });
+}
+export async function sayInAlliance(store, me, seasonId, allianceId, text) {
+  const s = await getSeason(store, seasonId); await needAccess(store, me, s);
+  if (s.endedAt) fail('The season is over — alliances have dissolved.');
+  const a = await store.getAlliance(allianceId);
+  if (!a || a.seasonId !== s.id || !a.memberIds.includes(me.id)) fail('That alliance is not yours.', 403);
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 280); if (!text) fail('Type a message first.');
+  if ((await store.countAllianceMsgs(a.id)) >= ALLY_MSGS) fail('This alliance has talked enough — time to vote.');
+  await store.insertAllianceMsg({ allianceId: a.id, userId: me.id, text, at: Date.now() });
+}
+
 export const EMOTES = ['👏', '😮', '😏', '🤷', '🔥', '😂', '😬', '🫡'];
 export async function sendEmote(store, me, seasonId, e) {
   const s = await getSeason(store, seasonId); need(me);
@@ -382,7 +420,14 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const s = all.find(x => x.id === seasonId) || all.find(x => !x.endedAt) || all[0] || null;
   const out = {
     me: me ? { id: me.id, username: me.username, name: me.displayName, email: me.email, look: cleanLook(me.look), isAdmin: !!me.isAdmin, bestMs: me.bestMs || null } : null,
-    seasons: all.map(x => ({ id: x.id, name: x.name, status: seasonStatus(x), createdAt: x.createdAt, joined: joined.has(x.id), code: isHost(x, me) ? x.code : null })),
+    seasons: await Promise.all(all.map(async x => {
+      const o = { id: x.id, name: x.name, status: seasonStatus(x), createdAt: x.createdAt, joined: joined.has(x.id), code: isHost(x, me) ? x.code : null };
+      if (x.endedAt && me) {
+        const rows = await tally(store, x), top = rows.length ? rows[0].n : 0, mm = await store.getMember(x.id, me.id);
+        o.history = { endedAt: x.endedAt, role: mm ? mm.role : (x.hostId === me.id ? 'host' : ''), rows: rows.map(r => ({ name: r.name, n: r.n })), winners: rows.filter(r => r.n === top && top > 0).map(r => r.name) };
+      }
+      return o;
+    })),
     leaderboard: (await store.leaderboard(10)), courseBoard: (await store.courseBoard(10)),
     season: null
   };
@@ -447,6 +492,13 @@ export class MemoryStore {
   anyAdmin() { return this.d.users.some(u => u.isAdmin); }
   insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
   updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  insertAlliance(a) { const A = (this.d.alliances = this.d.alliances || []); const x = { id: this.nid('al'), ...a }; A.push(x); return x.id; }
+  getAlliance(id) { return (this.d.alliances || []).find(a => a.id === id) || null; }
+  listAlliancesFor(sid, uid) { return (this.d.alliances || []).filter(a => a.seasonId === sid && a.memberIds.includes(uid)); }
+  countAlliancesBy(sid, uid) { return (this.d.alliances || []).filter(a => a.seasonId === sid && a.ownerId === uid).length; }
+  insertAllianceMsg(m) { (this.d.amsgs = this.d.amsgs || []).push({ id: this.nid('am'), ...m }); }
+  listAllianceMsgs(aid, n) { return (this.d.amsgs || []).filter(m => m.allianceId === aid).slice(-n); }
+  countAllianceMsgs(aid) { return (this.d.amsgs || []).filter(m => m.allianceId === aid).length; }
   setEmote(sid, uid, e, at) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); if (m) { m.emote = e; m.emoteAt = at; } }
   getConfession(sid, uid) { return (this.d.confessions || []).find(c => c.seasonId === sid && c.userId === uid) || null; }
   upsertConfession(c) { const a = (this.d.confessions = this.d.confessions || []), i = a.findIndex(x => x.seasonId === c.seasonId && x.userId === c.userId); if (i >= 0) a[i] = c; else a.push(c); }

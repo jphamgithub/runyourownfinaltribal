@@ -48,6 +48,9 @@ const nodemailer = require('nodemailer');
       text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (question_id, finalist_id));
     CREATE TABLE IF NOT EXISTS runs (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS course (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS alliances (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, name TEXT NOT NULL, owner_id TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS alliance_members (alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (alliance_id, user_id));
+    CREATE TABLE IF NOT EXISTS alliance_msgs (id TEXT PRIMARY KEY, alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS confessions (season_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (season_id, user_id));
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
@@ -133,6 +136,13 @@ const nodemailer = require('nodemailer');
       await run('DELETE FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
       await run('DELETE FROM answers WHERE season_id = ? AND finalist_id = ?', sid, uid);
     },
+    insertAlliance: async a => { const id = newId('al'); await run('INSERT INTO alliances (id, season_id, name, owner_id, at) VALUES (?,?,?,?,?)', id, a.seasonId, a.name, a.ownerId, a.at); for (const u of a.memberIds) await run('INSERT INTO alliance_members (alliance_id, user_id) VALUES (?,?)', id, u); return id; },
+    getAlliance: async id => { const r = await one('SELECT * FROM alliances WHERE id = ?', id); if (!r) return null; const m = await all('SELECT user_id FROM alliance_members WHERE alliance_id = ?', id); return { id: r.id, seasonId: r.season_id, name: r.name, ownerId: r.owner_id, memberIds: m.map(x => x.user_id) }; },
+    listAlliancesFor: async (sid, uid) => { const rs = await all('SELECT a.* FROM alliances a JOIN alliance_members m ON m.alliance_id = a.id WHERE a.season_id = ? AND m.user_id = ? ORDER BY a.at', sid, uid); const out = []; for (const r of rs) { const m = await all('SELECT user_id FROM alliance_members WHERE alliance_id = ?', r.id); out.push({ id: r.id, seasonId: r.season_id, name: r.name, ownerId: r.owner_id, memberIds: m.map(x => x.user_id) }); } return out; },
+    countAlliancesBy: async (sid, uid) => (await one('SELECT COUNT(*) AS n FROM alliances WHERE season_id = ? AND owner_id = ?', sid, uid)).n,
+    insertAllianceMsg: m => run('INSERT INTO alliance_msgs (id, alliance_id, user_id, text, at) VALUES (?,?,?,?,?)', newId('am'), m.allianceId, m.userId, m.text, m.at),
+    listAllianceMsgs: async (aid, n) => (await all('SELECT * FROM (SELECT * FROM alliance_msgs WHERE alliance_id = ? ORDER BY at DESC LIMIT ?) ORDER BY at', aid, n)).map(r => ({ id: r.id, allianceId: r.alliance_id, userId: r.user_id, text: r.text, at: r.at })),
+    countAllianceMsgs: async aid => (await one('SELECT COUNT(*) AS n FROM alliance_msgs WHERE alliance_id = ?', aid)).n,
     setEmote: (sid, uid, e, at) => run('UPDATE members SET emote = ?, emote_at = ? WHERE season_id = ? AND user_id = ?', e, at, sid, uid),
     getConfession: async (sid, uid) => { const r = await one('SELECT * FROM confessions WHERE season_id = ? AND user_id = ?', sid, uid); return r && { seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at }; },
     upsertConfession: c => run('INSERT INTO confessions (season_id, user_id, text, at) VALUES (?,?,?,?) ON CONFLICT(season_id, user_id) DO UPDATE SET text = excluded.text, at = excluded.at', c.seasonId, c.userId, c.text, c.at),
@@ -260,6 +270,20 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/sand', handle(async (req, res, me, b) => { await E.addSand(store, me, req.params.id, b); }));
   app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
+  const chatRate = new Map();
+  const handleJ = fn => async (req, res) => {   // chat endpoints answer with chat data, not the whole state
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in first.' });
+      if (req.method === 'POST') { const k = me.id, a = chatRate.get(k) || { n: 0, t: Date.now() }; if (Date.now() - a.t > 60e3) { a.n = 0; a.t = Date.now(); } chatRate.set(k, a); if (++a.n > 40) throw new E.GameError('Slow down a little.', 429); }
+      res.json(await fn(me, req.body || {}, req));
+    } catch (e) {
+      if (e instanceof E.GameError) return res.status(e.status).json({ error: e.message });
+      console.error(e); res.status(500).json({ error: 'Server error — try again.' });
+    }
+  };
+  app.get('/api/seasons/:id/alliances', handleJ((me, b, req) => E.allianceView(store, me, req.params.id)));
+  app.post('/api/seasons/:id/alliances', handleJ(async (me, b, req) => { await E.createAlliance(store, me, req.params.id, b.name, b.ids); return E.allianceView(store, me, req.params.id); }));
+  app.post('/api/seasons/:id/alliances/:aid/say', handleJ(async (me, b, req) => { await E.sayInAlliance(store, me, req.params.id, req.params.aid, b.text); return E.allianceView(store, me, req.params.id); }));
   app.post('/api/seasons/:id/emote', handle(async (req, res, me, b) => { await E.sendEmote(store, me, req.params.id, b.e); }));
   app.post('/api/seasons/:id/confession', handle(async (req, res, me, b) => { await E.saveConfession(store, me, req.params.id, b.text); }));
   app.post('/api/course', handle(async (req, res, me, b) => { await E.recordCourse(store, me, b.ms); }));

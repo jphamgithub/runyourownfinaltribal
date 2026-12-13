@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +44,9 @@ function realApi() {
     course: ms => call('POST', 'course' + qs(), { ms }),
     emote: e => call('POST', sp('emote'), { e }),
     confession: text => call('POST', sp('confession'), { text }),
+    allies: () => call('GET', sp('alliances')),
+    newAlly: (name, ids) => call('POST', sp('alliances'), { name, ids }),
+    say: (aid, text) => call('POST', sp('alliances/' + encodeURIComponent(aid) + '/say'), { text }),
     createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
     flame: () => call('POST', 'flame', {}),
     moonBite: (x, y) => call('POST', sp('moon'), { x, y }),
@@ -97,6 +100,9 @@ function demoApi() {
     course: run(async ms => await recordCourse(store, me(), ms)),
     emote: run(async e => await sendEmote(store, me(), api.seasonId, e)),
     confession: run(async t => await saveConfession(store, me(), api.seasonId, t)),
+    allies: async () => allianceView(store, me(), api.seasonId),
+    newAlly: async (name, ids) => { try { await createAlliance(store, me(), api.seasonId, name, ids); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
+    say: async (aid, text) => { try { await sayInAlliance(store, me(), api.seasonId, aid, text); } catch (e) { throw new Error(e.message); } save(); return allianceView(store, me(), api.seasonId); },
     createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
     flame: run(async () => await igniteMe(store, me())),
     moonBite: run(async (x, y) => await biteMoon(store, me(), api.seasonId, x, y)),
@@ -1699,7 +1705,9 @@ function renderDock() {
   b.push(['Leaderboard', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
+  if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
+  if (me && S.seasons.some(x => x.history)) b.push(['Season history', 'history', 'ghost']);
   const dock = $('#dock');
   let shown = b, more = [];
   const cap = !me ? 3 : 2;
@@ -1743,6 +1751,8 @@ const ACTIONS = {
   host: () => openHost(),
   seasons: () => openSeasons(),
   votes: () => openSeasons(),
+  allies: () => openAlliances(),
+  history: () => openHistory(),
   challenge: () => openChallenge()
 };
 
@@ -2355,6 +2365,61 @@ function openHost() {
   armed($('#hx', sheet), 'Tap again — this erases every vote', async () => { if (await act(api.host('reset-votes'), 'All votes erased.')) again(); });
 }
 
+
+/* ---------- alliances: private chats, and the history of finished seasons ---------- */
+async function openAlliances(openId) {
+  if (!S.me || !S.season) return openAuth('login');
+  let data; try { data = await api.allies(); } catch (x) { return toast(x.message); }
+  let cur = openId || null, timer = null, newForm = false;
+  const stop = () => { clearInterval(timer); timer = null; };
+  const fmtT = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const msgsHtml = a => a.messages.length ? a.messages.map(m => `<div class="cmsg ${m.me ? 'me' : ''}"><b>${m.me ? 'You' : esc(m.name)}</b> <small>${esc(fmtT(m.at))}</small><p>${esc(m.text)}</p></div>`).join('') : '<p class="note">No messages yet. Say something quietly.</p>';
+  const view = () => {
+    stop();
+    const a = data.alliances.find(x => x.id === cur);
+    if (a) {
+      openModal(`<h2>🤫 ${esc(a.name)}</h2><p class="sub">${a.members.map(m => esc(m.name)).join(', ')} · only these people can read this. The host can't.</p>
+        <div class="chat" id="chat">${msgsHtml(a)}</div>
+        ${data.open ? '<form id="cs" class="chatform"><input name="t" maxlength="280" autocomplete="off" placeholder="Whisper to your alliance…"><button class="btn" type="submit">Send</button></form>' : '<p class="note">The season is over — this alliance has dissolved.</p>'}
+        <p class="err" role="alert"></p><p><button class="btn ghost sm" id="bk">◀ All alliances</button></p>`, 'wide', stop);
+      const chat = $('#chat', sheet); chat.scrollTop = chat.scrollHeight;
+      $('#bk', sheet).onclick = () => { cur = null; view(); };
+      const f = $('#cs', sheet);
+      if (f) {
+        f.onsubmit = async e => { e.preventDefault(); const inp = f.elements.t, t = inp.value.trim(); if (!t) return; inp.value = '';
+          try { data = await api.say(a.id, t); const c = $('#chat', sheet); c.innerHTML = msgsHtml(data.alliances.find(x => x.id === a.id)); c.scrollTop = c.scrollHeight; } catch (x) { sheet.querySelector('.err').textContent = x.message; inp.value = t; } };
+        timer = setInterval(async () => {
+          if (document.hidden) return;
+          try { data = await api.allies(); const cc = $('#chat', sheet); if (!cc) return stop(); const na = data.alliances.find(x => x.id === a.id), atEnd = cc.scrollHeight - cc.scrollTop - cc.clientHeight < 40; cc.innerHTML = msgsHtml(na); if (atEnd) cc.scrollTop = cc.scrollHeight; } catch (x) { /* try again next tick */ }
+        }, 4000);
+      }
+      return;
+    }
+    openModal(`<h2>Alliances</h2><p class="sub">Private whisper chats inside this vote. Only the people you invite can read them — not even the host.</p>
+      <div class="members">${data.alliances.map(x => `<div class="mrow"><span><b>${esc(x.name)}</b> <small>${x.members.map(m => esc(m.name)).join(', ')}${x.messages.length ? ' · ' + x.messages.length + ' msg' : ''}</small></span><span class="acts"><button class="btn sm" data-al="${esc(x.id)}">Open</button></span></div>`).join('') || '<p class="note">You are not in any alliance yet.</p>'}</div>
+      ${data.canCreate ? `<h3>Start an alliance</h3><form id="nal"><label>Name<input name="n" maxlength="30" required placeholder="e.g. The Final Three Pact"></label>
+        <p class="lbl">Invite</p><div class="pick">${data.people.map(p => `<label class="chk"><input type="checkbox" value="${esc(p.id)}"> ${esc(p.name)} <small>${p.role === 'finalist' ? 'hot seat' : 'jury'}</small></label>`).join('') || '<p class="note">Nobody else has joined yet.</p>'}</div>
+        <p class="err" role="alert"></p><button class="btn" type="submit">Form the alliance</button></form>` : ''}`, 'wide', stop);
+    sheet.querySelectorAll('[data-al]').forEach(b => { b.onclick = () => { cur = b.dataset.al; view(); }; });
+    const nf = $('#nal', sheet);
+    if (nf) nf.onsubmit = async e => { e.preventDefault(); const ids = [...nf.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value);
+      try { const before = new Set(data.alliances.map(x => x.id)); data = await api.newAlly(nf.elements.n.value, ids); cur = (data.alliances.find(x => !before.has(x.id)) || {}).id || null; view(); toast('Alliance formed. Keep it quiet.'); } catch (x) { nf.querySelector('.err').textContent = x.message; } };
+  };
+  view();
+}
+function openHistory() {
+  if (!S.me) return openAuth('login');
+  const past = S.seasons.filter(x => x.history).sort((a, b) => b.history.endedAt - a.history.endedAt);
+  const roleName = { jury: 'Juror', finalist: 'Finalist', spectator: 'Spectator', host: 'Host' };
+  openModal(`<h2>Season history</h2><p class="sub">Every finished vote you were part of. Winners stay sealed until you have read that vote's parchments at the urn.</p>
+    ${past.length ? past.map(x => { const h = x.history, seen = !!pref.get('ryoft-seen-' + x.id), top = h.rows.length ? h.rows[0].n : 0;
+      return `<div class="hcard"><div class="hrowtop"><b>${esc(x.name)}</b><small>${esc(fmtDate(h.endedAt))}${h.role ? ' · you: ' + esc(roleName[h.role] || h.role) : ''}</small></div>
+        ${seen ? `<p class="winner sm">${h.winners.length === 1 ? '🏆 ' + esc(h.winners[0]) : h.winners.length ? 'A tie: ' + h.winners.map(esc).join(' &amp; ') : 'No votes were cast'}</p>
+          <div class="tally">${h.rows.map(r => `<div class="trow"><span>${esc(r.name)}</span><span class="meter"><i style="width:${top ? r.n / top * 100 : 0}%"></i></span><b>${r.n}</b></div>`).join('')}</div>` : '<p class="note">🔒 Sealed — open the urn in this season to read the votes.</p>'}
+        <button class="btn ghost sm" data-go="${esc(x.id)}">Visit this season</button></div>`; }).join('') : '<p class="note">No finished seasons yet. When a host finalizes a vote, it lands here.</p>'}`, 'wide');
+  sheet.querySelectorAll('[data-go]').forEach(b => { b.onclick = async () => { api.seasonId = b.dataset.go; if (await act(api.state())) { closeModal(); if (view !== 'orbit') goTo('orbit'); toast('Now in ' + S.season.name + '.'); } }; });
+}
+
 /* ---------- my votes: join with a code, switch, and (admins) start new ones ---------- */
 function openSeasons() {
   if (!S.me) return openAuth('login');
@@ -2367,6 +2432,7 @@ function openSeasons() {
       <p class="err" role="alert"></p><div class="morelist"><button class="btn" type="submit">Join the jury</button><button class="btn ghost" type="button" id="wcb">Just watch it</button></div></form>
     <h3>${S.me.isAdmin ? 'All votes' : 'Your votes'}</h3>
     <div class="members">${S.seasons.map(x => `<div class="mrow"><span>${esc(x.name)} <small>${label[x.status]}${x.joined ? '' : ' · not seated'}${x.code ? ' · code ' + esc(x.code) : ''}</small></span><span class="acts">${S.season && x.id === S.season.id ? '<span class="pill">Viewing</span>' : `<button class="btn ghost sm" data-go="${esc(x.id)}">Enter</button>`}</span></div>`).join('') || '<p class="note">You haven\'t joined a vote yet.</p>'}</div>
+    ${S.seasons.some(x => x.history) ? '<p><button class="btn ghost sm" id="hist">📜 Season history</button></p>' : ''}
     <h3>Host your own vote</h3>
     <form id="nsf"><label>Name<input name="name" maxlength="60" required placeholder="e.g. O'Connor Sponsored Survivor ${yr}"></label>
     <label>Final size<select name="seats"><option value="4">Final 4</option><option value="3">Final 3</option><option value="2">Final 2</option></select></label>
@@ -2382,6 +2448,7 @@ function openSeasons() {
     const c = $('#jcf input[name=code]', sheet).value; if (!c.trim()) return toast('Enter the join code first.');
     try { adopt(await api.joinCode(c, true)); closeModal(); render(); goTo('orbit'); toast(`You're watching ${S.season.name}.`); } catch (x) { toast(x.message); }
   };
+  const hb = $('#hist', sheet); if (hb) hb.onclick = openHistory;
   const nsf = $('#nsf', sheet);
   if (nsf) nsf.onsubmit = async e => {
     e.preventDefault();

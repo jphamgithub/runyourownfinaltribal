@@ -241,3 +241,11 @@ textarea{width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.2);bac
 .flip img{width:100%;border-radius:10px;animation:flipin .5s ease-out;transform-origin:50% 50%}
 @keyframes flipin{0%{transform:perspective(700px) rotateY(90deg);opacity:0}100%{transform:perspective(700px) rotateY(0);opacity:1}}
 .navrow .btn[disabled]{opacity:.35}
+
+.chat{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:12px;background:rgba(0,0,0,.28);margin:8px 0}
+.cmsg{max-width:85%;padding:6px 10px;border-radius:12px;background:rgba(255,255,255,.08)}.cmsg.me{align-self:flex-end;background:rgba(216,167,58,.22)}
+.cmsg p{margin:2px 0 0;word-break:break-word}.cmsg small{opacity:.6}
+.chatform{display:flex;gap:8px}.chatform input{flex:1;min-width:0;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:inherit;font:inherit}
+.pick{display:grid;gap:4px;margin:6px 0 10px}.chk{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.05)}
+.hcard{padding:12px;border-radius:12px;background:rgba(255,255,255,.05);margin:10px 0}.hrowtop{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.winner.sm{font-size:18px;margin:8px 0}
