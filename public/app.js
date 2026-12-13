@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,6 +41,7 @@ function realApi() {
     logout: () => call('POST', 'logout' + qs(), {}),
     setLook: look => call('POST', 'look' + qs(), { look }),
     challenge: ms => call('POST', 'challenge' + qs(), { ms }),
+    course: ms => call('POST', 'course' + qs(), { ms }),
     createSeason: (name, seats) => call('POST', 'seasons', { name, seats }),
     flame: () => call('POST', 'flame', {}),
     moonBite: (x, y) => call('POST', sp('moon'), { x, y }),
@@ -91,6 +92,7 @@ function demoApi() {
     logout: run(async () => { session = null; }),
     setLook: run(async l => await updateLook(store, me(), l)),
     challenge: run(async ms => await recordRun(store, me(), ms)),
+    course: run(async ms => await recordCourse(store, me(), ms)),
     createSeason: run(async (name, seats) => { api.seasonId = (await createSeason(store, me(), name, seats)).id; }),
     flame: run(async () => await igniteMe(store, me())),
     moonBite: run(async (x, y) => await biteMoon(store, me(), api.seasonId, x, y)),
@@ -202,7 +204,7 @@ function mesh(geo, mat, x = 0, y = 0, z = 0, cast = true) {
 }
 
 // ---- sky, stars, moon ----
-let moonSprite = null, moonGlow = null;
+let moonSprite = null, moonGlow = null, starPts = null;
 const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: { top: { value: new THREE.Color(0x020409) }, hor: { value: new THREE.Color(0x1d2b4d) }, low: { value: new THREE.Color(0x0b1424) } },
@@ -217,7 +219,7 @@ scene.add(sky);
     pos.set([Math.cos(th) * r * 600, y * 600, Math.sin(th) * r * 600], i * 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 })));
+  starPts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 })); scene.add(starPts);
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: null, transparent: true, fog: false, depthWrite: false }));
   moon.scale.set(32, 32, 1); moon.position.set(-210, 170, -330); scene.add(moon); moonSprite = moon;
   const mg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x9fb4ff, transparent: true, opacity: 0.5, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -225,7 +227,7 @@ scene.add(sky);
 }
 
 // ---- lights ----
-scene.add(new THREE.HemisphereLight(0x4a5f9a, 0x24180c, 0.55));
+const hemi = new THREE.HemisphereLight(0x4a5f9a, 0x24180c, 0.55); scene.add(hemi);
 const moonLight = new THREE.DirectionalLight(0xa8bcff, 0.55);
 moonLight.position.set(-60, 90, -80); scene.add(moonLight);
 const fireLight = new THREE.PointLight(0xff8a3d, 90, 40, 1.6);
@@ -1025,6 +1027,138 @@ moonSprite.material.map = moonTex; drawMoon([]);
 const sandBtn = document.createElement('button'); sandBtn.id = 'sandBtn'; sandBtn.type = 'button'; sandBtn.hidden = true; sandBtn.textContent = '✍ Write in the sand';
 document.body.appendChild(sandBtn); sandBtn.onclick = openSandWriter;
 
+
+/* ---- time of day follows the viewer's clock: bright by day, dark by night ---- */
+const TOD = { mode: pref.get('ryoft-tod') || 'auto' };
+const cNight = { top: new THREE.Color(0x020409), hor: new THREE.Color(0x1d2b4d), low: new THREE.Color(0x0b1424), fog: new THREE.Color(0x0d1526), sea: new THREE.Color(0x0a2036), hemiS: new THREE.Color(0x4a5f9a), hemiG: new THREE.Color(0x24180c) };
+const cDay = { top: new THREE.Color(0x2f6fc4), hor: new THREE.Color(0xa7d6f5), low: new THREE.Color(0x8fbbd8), fog: new THREE.Color(0xa9cfe8), sea: new THREE.Color(0x1d6a94), hemiS: new THREE.Color(0xcfe4ff), hemiG: new THREE.Color(0x8a7a58) };
+const cDusk = new THREE.Color(0xff8a4a);
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff0c2, transparent: true, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+sunSprite.scale.set(150, 150, 1); scene.add(sunSprite);
+const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+sunCore.scale.set(42, 42, 1); scene.add(sunCore);
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const todLabel = () => ({ auto: '🕒 Time: auto', day: '☀️ Time: day', dusk: '🌇 Time: dusk', night: '🌙 Time: night' })[TOD.mode];
+function applyTod() {
+  const h = TOD.mode === 'day' ? 12.5 : TOD.mode === 'dusk' ? 18.45 : TOD.mode === 'night' ? 0.5 : hourNow();
+  const e = Math.sin((h - 6) / 12 * Math.PI);                       // sun height: <0 night, 1 noon
+  const d = clamp((e + 0.12) / 0.5, 0, 1), dd = d * d * (3 - 2 * d);   // smooth 0 night … 1 day
+  const glow = Math.max(0, 1 - Math.abs(e) / 0.28) * (e > -0.3 ? 1 : 0);   // warm horizon at sunrise / sunset
+  const U = sky.material.uniforms;
+  U.top.value.copy(cNight.top).lerp(cDay.top, dd); U.hor.value.copy(cNight.hor).lerp(cDay.hor, dd).lerp(cDusk, glow * 0.7); U.low.value.copy(cNight.low).lerp(cDay.low, dd).lerp(cDusk, glow * 0.25);
+  scene.fog.color.copy(cNight.fog).lerp(cDay.fog, dd).lerp(cDusk, glow * 0.25); scene.fog.density = 0.0085 - dd * 0.0048;
+  ocean.material.color.copy(cNight.sea).lerp(cDay.sea, dd);
+  hemi.color.copy(cNight.hemiS).lerp(cDay.hemiS, dd); hemi.groundColor.copy(cNight.hemiG).lerp(cDay.hemiG, dd); hemi.intensity = 0.55 + dd * 0.95;
+  const ang = (h - 6) / 12 * Math.PI, sx = -260 * Math.cos(ang), sy = 300 * Math.sin(ang) + 6;
+  sunSprite.position.set(sx, sy, -280); sunCore.position.copy(sunSprite.position);
+  sunSprite.visible = sunCore.visible = e > -0.12; sunSprite.material.opacity = 0.55 + glow * 0.4; sunSprite.material.color.set(0xfff0c2).lerp(cDusk, glow);
+  moonLight.color.set(0xa8bcff).lerp(new THREE.Color(0xfff1d6), dd); moonLight.intensity = 0.55 + dd * 1.9;
+  moonLight.position.set(sx * 0.45, Math.max(40, sy * 0.45), -90);
+  if (starPts) starPts.material.opacity = 0.85 * (1 - dd);
+  if (moonSprite) { moonSprite.material.opacity = 1 - dd * 0.95; moonGlow.material.opacity = 0.5 * (1 - dd); }
+  renderer.toneMappingExposure = 1.15 - dd * 0.2;
+  fireLight.intensity = 90 - dd * 55;
+  document.documentElement.style.setProperty('--tod', dd.toFixed(2));
+}
+applyTod(); setInterval(applyTod, 30000);
+const todBtn = document.createElement('button'); todBtn.id = 'todBtn'; todBtn.type = 'button'; todBtn.hidden = true; document.body.appendChild(todBtn);
+todBtn.textContent = todLabel();
+todBtn.onclick = () => { const o = ['auto', 'day', 'dusk', 'night']; TOD.mode = o[(o.indexOf(TOD.mode) + 1) % o.length]; pref.set('ryoft-tod', TOD.mode); todBtn.textContent = todLabel(); applyTod(); };
+
+/* ---- the obstacle course gate on the outer beach ---- */
+const COURSE_AT = V(-33, 0, -33);
+const courseGate = new THREE.Group(); courseGate.position.copy(COURSE_AT); courseGate.lookAt(0, 0, -2); scene.add(courseGate);
+{
+  const wood = std(0x5b3a20), rope = std(0xc9a35a, { roughness: 0.9 });
+  for (const x of [-2.4, 2.4]) courseGate.add(mesh(new THREE.CylinderGeometry(0.22, 0.28, 5.2, 8), wood, x, 2.6, 0));
+  courseGate.add(mesh(new THREE.BoxGeometry(5.6, 0.4, 0.4), wood, 0, 5.2, 0));
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = '#7a2f1d'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#e1b96e'; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
+  g.fillStyle = '#f3e3b9'; g.font = '800 54px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('OBSTACLE COURSE', 256, 66);
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.15), new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })); sign.position.set(0, 4.3, 0.25); courseGate.add(sign);
+  const sign2 = sign.clone(); sign2.rotation.y = Math.PI; sign2.position.z = -0.25; courseGate.add(sign2);
+  for (let i = 0; i < 5; i++) courseGate.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), rope, -1.6 + i * 0.8, 1.2, 0.0));   // hanging ropes
+  // the course itself, snaking away behind the gate: beam, net frame, tiki totems
+  const beam = mesh(new THREE.BoxGeometry(0.4, 0.3, 8), wood, 0, 0.6, -6); courseGate.add(beam);
+  for (const z of [-2.5, -9.5]) courseGate.add(mesh(new THREE.BoxGeometry(0.5, 0.6, 0.5), wood, 0, 0.3, z));
+  for (const x of [-1.8, 1.8]) courseGate.add(mesh(new THREE.CylinderGeometry(0.15, 0.2, 4.2, 6), wood, x, 2.1, -13));
+  courseGate.add(mesh(new THREE.BoxGeometry(4, 0.2, 0.2), wood, 0, 4.1, -13));
+  for (let i = 0; i < 6; i++) courseGate.add(mesh(new THREE.BoxGeometry(0.06, 3.6, 0.06), rope, -1.5 + i * 0.6, 2.1, -13));
+  for (const [x, z, c] of [[-2, -17, 0xb3321e], [0, -17, 0x2d6a4f], [2, -17, 0xd9a93a]]) { courseGate.add(mesh(new THREE.BoxGeometry(0.6, 1.6, 0.6), std(c), x, 0.8, z)); courseGate.add(mesh(new THREE.BoxGeometry(0.76, 0.5, 0.7), wood, x, 1.9, z)); }
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(3.4, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 2.4; courseGate.add(hit); courseGate.userData.hit = hit;
+  const pole = mesh(new THREE.CylinderGeometry(0.04, 0.04, 6.4, 5), std(0xb8b8b8), 3.2, 3.2, 0); courseGate.add(pole);
+  courseGate.add(mesh(new THREE.BoxGeometry(1.2, 0.8, 0.04), std(0xd9a93a), 3.8, 5.9, 0));
+}
+const COURSE_KEY = 'ryoft-course';
+function fmtCourse(ms) { const s = ms / 1000; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; }
+function courseBoardHtml(hl) {
+  const lb = S.courseBoard || [];
+  return `<h3>Obstacle course — fastest</h3>${lb.length ? `<ol class="lb">${lb.map(r => `<li class="${hl && r.ms === hl ? 'me' : ''}"><span>${esc(r.name)}</span><b>${fmtCourse(r.ms)}</b></li>`).join('')}</ol>` : '<p class="note">Nobody has finished the course yet.</p>'}`;
+}
+function openCourse() {
+  if (!S || !S.me) return toast('Log in to run the obstacle course.');
+  let raf = 0, closed = false, stage = 0, T0 = 0, penalty = 0, stageT = 0, last = performance.now(), msg = '', done = false;
+  const keys2 = new Set(); const kd = e => { keys2.add(e.key.toLowerCase()); }, ku = e => keys2.delete(e.key.toLowerCase());
+  openModal(`<h2>Obstacle course</h2><p class="sub" id="cSub">Three stages: balance beam, rope net, tiki memory. Falls and slips add 3 seconds. Fastest total wins.</p>
+    <div class="game"><canvas id="oc" width="720" height="360" aria-label="Obstacle course"></canvas></div>
+    <div class="grow" id="cCtl"></div><p class="note" id="cNote" style="text-align:center"></p><div id="cEnd"></div>`, 'wide', () => { closed = true; cancelAnimationFrame(raf); removeEventListener('keydown', kd); removeEventListener('keyup', ku); });
+  addEventListener('keydown', kd); addEventListener('keyup', ku);
+  const cv = $('#oc', sheet), g = cv.getContext('2d'), W = 720, H = 360, ctl2 = $('#cCtl', sheet), note = $('#cNote', sheet), endEl = $('#cEnd', sheet), sub = $('#cSub', sheet);
+  const total = () => (performance.now() - T0) + penalty * 1000;
+  let tilt = 0, vel = 0, prog = 0, fell = 0, hold = 0, lastSide = 0, seq = [], entered = [], showT = 0, pal = [];
+  const SYM = ['🔥', '🌴', '🦀', '🐚', '🗿', '🦈', '🥥', '🌊'];
+  const penal = (why) => { penalty += 3; msg = why + ' +3s'; fell = 0.9; };
+  const bg = () => { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#16304d'); gr.addColorStop(0.7, '#3d6e8f'); gr.addColorStop(1, '#c8ad77'); g.fillStyle = gr; g.fillRect(0, 0, W, H); };
+  const hud = () => { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 0, W, 38); g.fillStyle = '#f3e3b9'; g.font = '700 20px Inter, system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(`Stage ${stage} of 3`, 14, 26); g.textAlign = 'right'; g.fillText(fmtCourse(total()), W - 14, 26); g.textAlign = 'center'; g.fillStyle = '#ffb347'; g.fillText(msg, W / 2, 26); };
+  const person = (x, y, lean, scale = 1) => { g.save(); g.translate(x, y); g.rotate(lean); g.scale(scale, scale); g.fillStyle = '#e8c39e'; g.beginPath(); g.arc(0, -64, 11, 0, 7); g.fill(); g.strokeStyle = '#c0392b'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -52); g.lineTo(0, -20); g.stroke(); g.strokeStyle = '#2c3e50'; g.beginPath(); g.moveTo(0, -20); g.lineTo(-8, 0); g.moveTo(0, -20); g.lineTo(8, 0); g.stroke(); g.strokeStyle = '#e8c39e'; g.lineWidth = 6; g.beginPath(); g.moveTo(-26, -40 + lean * 20); g.lineTo(0, -48); g.lineTo(26, -40 - lean * 20); g.stroke(); g.restore(); };
+  const setStage = n => {
+    stage = n; msg = ''; stageT = 0;
+    if (n === 1) { tilt = 0; vel = 0; prog = 0; ctl2.innerHTML = '<button class="btn big" id="bl">◀ Lean left</button><button class="btn big" id="br">Lean right ▶</button>'; note.textContent = 'Stage 1 — keep your balance across the beam. Hold the buttons (or A / D, ← / →) to lean against the wobble.'; $('#bl', sheet).onpointerdown = () => keys2.add('arrowleft'); $('#br', sheet).onpointerdown = () => keys2.add('arrowright'); for (const id of ['#bl', '#br']) { $(id, sheet).onpointerup = $(id, sheet).onpointerleave = () => { keys2.delete('arrowleft'); keys2.delete('arrowright'); }; } }
+    else if (n === 2) { prog = 0; lastSide = 0; ctl2.innerHTML = '<button class="btn big" id="cl">🤚 Left hand</button><button class="btn big" id="cr">Right hand 🤚</button>'; note.textContent = 'Stage 2 — climb the rope net. Alternate left and right hands as fast as you can (or A / D). The same hand twice makes you slip.'; const climb = side => { if (stage !== 2 || done) return; if (side === lastSide) { penal('Slipped!'); prog = Math.max(0, prog - 6); } else { prog += 4.2; lastSide = side; } if (prog >= 100) next(); }; $('#cl', sheet).onpointerdown = () => climb(-1); $('#cr', sheet).onpointerdown = () => climb(1); sheet._climb = climb; }
+    else if (n === 3) { const pool = SYM.slice().sort(() => Math.random() - 0.5); seq = pool.slice(0, 5); pal = pool.slice(0, 8).sort(() => Math.random() - 0.5); entered = []; showT = 4; ctl2.innerHTML = '<div class="symrow" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:480px" id="sy"></div>'; note.textContent = 'Stage 3 — memorize the tiki order, then tap the symbols in the same order.'; const sy = $('#sy', sheet); sy.innerHTML = pal.map(s2 => `<button class="btn big" data-s="${s2}" style="font-size:30px;min-width:64px" disabled>${s2}</button>`).join(''); sy.querySelectorAll('button').forEach(b => { b.onclick = () => { if (stage !== 3 || showT > 0 || done) return; const want = seq[entered.length]; if (b.dataset.s === want) { entered.push(want); if (entered.length === seq.length) next(); } else { penal('Wrong totem!'); entered = []; showT = 2.5; sy.querySelectorAll('button').forEach(x => x.disabled = true); } }; }); }
+  };
+  addEventListener('keydown', e => { if (closed || stage !== 2) return; const k = e.key.toLowerCase(); if (k === 'a' || k === 'arrowleft') sheet._climb && sheet._climb(-1); if (k === 'd' || k === 'arrowright') sheet._climb && sheet._climb(1); });
+  async function next() {
+    if (stage < 3) return setStage(stage + 1);
+    done = true; const ms = Math.round(total()); stage = 4; ctl2.innerHTML = ''; note.textContent = '';
+    sub.textContent = `You finished in ${fmtCourse(ms)}${penalty ? ` (including ${penalty}s of penalties)` : ''}!`;
+    try { adopt(await api.course(ms)); } catch (e) { endEl.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    endEl.innerHTML += courseBoardHtml(ms) + '<div class="grow"><button class="btn" id="again">Run it again</button></div>';
+    const ag = $('#again', sheet); if (ag) ag.onclick = () => { closeModal(); openCourse(); };
+  }
+  function frame(now) {
+    if (closed) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; fell = Math.max(0, fell - dt);
+    bg();
+    if (stage === 0) { g.fillStyle = '#f3e3b9'; g.font = '800 42px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.fillText('SURVIVOR COURSE', W / 2, 140); g.font = '600 20px Inter, system-ui, sans-serif'; g.fillText('Balance · Climb · Remember', W / 2, 180); }
+    else if (stage === 1) {
+      stageT += dt; const wob = (0.6 + Math.min(1.2, stageT / 8)) * (Math.sin(stageT * 2.3) * 0.9 + Math.sin(stageT * 5.1 + 1) * 0.6);
+      const push = (keys2.has('arrowleft') || keys2.has('a') ? -1 : 0) + (keys2.has('arrowright') || keys2.has('d') ? 1 : 0);
+      vel += (tilt * 1.8 + wob * 0.9 - push * 4.2) * dt; vel *= 0.985; tilt += vel * dt;
+      if (Math.abs(tilt) > 1) { penal('Fell off!'); tilt = 0; vel = 0; }
+      prog += 13.5 * dt * (1 - Math.min(0.5, Math.abs(tilt) * 0.5));
+      g.fillStyle = '#5b3a20'; g.fillRect(40, 250, W - 80, 16); g.fillStyle = '#e1b96e'; g.fillRect(40 + (W - 80) * prog / 100 - 3, 244, 6, 28);
+      person(60 + (W - 120) * Math.min(1, prog / 100), 250, tilt * 0.55 + (fell > 0 ? 1 : 0) * Math.sin(now / 40) * 0.3, 1.4);
+      g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(W / 2 - 120, 62, 240, 10); g.fillStyle = Math.abs(tilt) > 0.7 ? '#e74c3c' : '#2ecc71'; g.fillRect(W / 2 + tilt * 120 - 5, 56, 10, 22);
+      if (prog >= 100) next();
+    } else if (stage === 2) {
+      g.strokeStyle = '#c9a35a'; g.lineWidth = 3; for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(180 + i * 45, 40); g.lineTo(180 + i * 45, H); g.stroke(); } for (let j = 0; j < 8; j++) { g.beginPath(); g.moveTo(180, 70 + j * 40); g.lineTo(540, 70 + j * 40); g.stroke(); }
+      const y = H - 30 - (H - 100) * prog / 100; person(360 + Math.sin(prog * 0.6) * 22, y + 70, Math.sin(prog * 0.6) * 0.2, 1.1);
+      g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(W - 40, 60, 14, 270); g.fillStyle = '#ffb347'; g.fillRect(W - 40, 330 - 270 * prog / 100, 14, 270 * prog / 100);
+    } else if (stage === 3) {
+      g.font = '56px serif'; g.textAlign = 'center'; const sy = $('#sy', sheet);
+      if (showT > 0) { showT -= dt; for (let i = 0; i < seq.length; i++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(90 + i * 110, 120, 96, 110); g.fillStyle = '#fff'; g.fillText(seq[i], 138 + i * 110, 200); } g.font = '600 20px Inter, system-ui, sans-serif'; g.fillStyle = '#f3e3b9'; g.fillText(`Remember… ${Math.ceil(showT)}`, W / 2, 280); if (showT <= 0 && sy) sy.querySelectorAll('button').forEach(b => b.disabled = false); }
+      else { for (let i = 0; i < seq.length; i++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(90 + i * 110, 120, 96, 110); if (entered[i]) { g.fillStyle = '#fff'; g.fillText(entered[i], 138 + i * 110, 200); } else { g.fillStyle = '#f3e3b9'; g.font = '800 40px Inter'; g.fillText('?', 138 + i * 110, 192); g.font = '56px serif'; } } }
+    } else if (stage === 4) { g.fillStyle = '#ffd36b'; g.font = '800 56px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.fillText('FINISH!', W / 2, 180); g.font = '700 30px Inter, system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(fmtCourse(Math.round(total())), W / 2, 230); }
+    if (stage >= 1 && stage <= 3 && !done) hud();
+    raf = requestAnimationFrame(frame);
+  }
+  ctl2.innerHTML = '<button class="btn big" id="go">Start the course</button>';
+  $('#go', sheet).onclick = () => { T0 = performance.now(); penalty = 0; setStage(1); };
+  endEl.innerHTML = courseBoardHtml(0);
+  raf = requestAnimationFrame(frame);
+}
+
 /* =========================================================
    SYNC SCENE WITH STATE
    ========================================================= */
@@ -1109,7 +1243,7 @@ const roamBtn = document.createElement('button'); roamBtn.id = 'roamBtn'; roamBt
 const stick = document.createElement('div'); stick.id = 'stick'; stick.hidden = true; stick.innerHTML = '<i></i>'; document.body.appendChild(stick);
 function syncRoamUi() {
   const on = ctl.mode === 'roam' || view === 'roam';
-  roamBtn.hidden = !showLabels || view === 'booth' || view === 'jury';
+  roamBtn.hidden = !showLabels || view === 'booth' || view === 'jury'; todBtn.hidden = !showLabels;
   roamBtn.textContent = on ? '⟲ Back to the fire' : '🧭 Free roam';
   stick.hidden = !(on && matchMedia('(pointer: coarse)').matches);
   sandBtn.hidden = !(on && showLabels && S && S.me && S.season);
@@ -1230,6 +1364,7 @@ function pick(e) {
   for (const f of FINDS) if (f.g.visible && ray.intersectObject(f.hit, false).length) return tapFind(f);
   if (ray.intersectObject(hostMan, true).length) return openHostMenu();
   { const sh = ray.intersectObjects(sandMeshes, false)[0]; if (sh && (!ray.intersectObject(hostMan, true).length)) { const d = sh.distance; const front = ray.intersectObjects(pickables, true)[0]; if (!front || front.distance > d) return toast(`Written in the sand by ${sh.object.userData.sandName}`); } }
+  if (ray.intersectObject(courseGate.userData.hit, false).length) return openCourse();
   if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
   if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
@@ -1596,6 +1731,7 @@ function openHostMenu() {
       <button class="btn ghost" data-h="line">Say something dramatic</button>
       <button class="btn ghost" data-h="board">Fire-making leaderboard</button>
       <button class="btn ghost" data-h="challenge">Play the fire challenge</button>
+      <button class="btn ghost" data-h="course">Run the obstacle course</button>
       ${S.me && S.season && !S.me.role ? '<button class="btn ghost" data-h="seat">Choose my seat</button>' : ''}
       ${S.season ? '<button class="btn ghost" data-h="cases">Read the cases</button>' : ''}
     </div><p id="hostOut" class="note" style="min-height:3.2em;margin-top:12px"></p>`);
@@ -1605,7 +1741,7 @@ function openHostMenu() {
     if (h === 'joke') out.textContent = pickOf(JOKES);
     else if (h === 'tip') out.textContent = pickOf(TIPS);
     else if (h === 'line') out.textContent = pickOf(HOST_LINES);
-    else { closeModal(); ({ board: openBoard, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
+    else { closeModal(); ({ board: openBoard, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
   }; });
 }
 
@@ -1643,7 +1779,7 @@ function openWatch() {
 
 function openBoard() {
   const lb = leaderboardHtml(0);
-  openModal(`<h2>Fire-making leaderboard</h2><p class="sub">The fastest times from the mini challenge. Lower is better.</p>${lb || '<p>Nobody has lit a fire yet. Be the first!</p>'}
+  openModal(`<h2>Fire-making leaderboard</h2><p class="sub">The fastest times from the mini challenge. Lower is better.</p>${lb || '<p>Nobody has lit a fire yet. Be the first!</p>'}${courseBoardHtml(0)}
     <div class="morelist" style="margin-top:14px">${S.me ? '<button class="btn" id="playc">Play the challenge</button>' : '<button class="btn" id="logc">Log in to play</button>'}</div>`);
   const pc = $('#playc', sheet); if (pc) pc.onclick = () => { closeModal(); openChallenge(); };
   const lc = $('#logc', sheet); if (lc) lc.onclick = () => { closeModal(); openAuth('login'); };

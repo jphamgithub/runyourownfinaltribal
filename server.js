@@ -47,6 +47,7 @@ const nodemailer = require('nodemailer');
       question_id TEXT NOT NULL, season_id TEXT NOT NULL, finalist_id TEXT NOT NULL,
       text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (question_id, finalist_id));
     CREATE TABLE IF NOT EXISTS runs (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS course (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
@@ -131,6 +132,8 @@ const nodemailer = require('nodemailer');
       await run('DELETE FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
       await run('DELETE FROM answers WHERE season_id = ? AND finalist_id = ?', sid, uid);
     },
+    insertCourse: (uid, ms) => run('INSERT INTO course (user_id, ms, at) VALUES (?,?,?)', uid, ms, Date.now()),
+    courseBoard: async n => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM course r JOIN users u ON u.id = r.user_id GROUP BY r.user_id ORDER BY ms LIMIT ?', n)),
     insertRun: (uid, ms) => run('INSERT INTO runs (user_id, ms, at) VALUES (?,?,?)', uid, ms, Date.now()),
     leaderboard: async n => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id GROUP BY r.user_id ORDER BY ms LIMIT ?', n))
       .map(r => ({ name: r.name, ms: r.ms }))
@@ -252,6 +255,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/sand', handle(async (req, res, me, b) => { await E.addSand(store, me, req.params.id, b); }));
   app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
+  app.post('/api/course', handle(async (req, res, me, b) => { await E.recordCourse(store, me, b.ms); }));
   app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
   app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats)).id; }));
   app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code, b.watch ? 'spectator' : 'jury'); }));

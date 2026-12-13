@@ -75,6 +75,12 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+export async function recordCourse(store, me, ms) {
+  need(me); ms = Math.round(Number(ms));
+  if (!Number.isFinite(ms) || ms < 15000 || ms > 900000) fail('That course time did not look right — run it again.');
+  await store.insertCourse(me.id, ms);
+}
+
 export async function igniteMe(store, me) { need(me); await store.updateUser(me.id, { flameUntil: Date.now() + 2 * 3600e3 }); }
 const flameOf = m => (m.flameUntil && m.flameUntil > Date.now() ? m.flameUntil : 0);
 export async function updateLook(store, me, look) { need(me); (await store.updateUser(me.id, { look: cleanLook(look) })); }
@@ -360,7 +366,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const out = {
     me: me ? { id: me.id, username: me.username, name: me.displayName, email: me.email, look: cleanLook(me.look), isAdmin: !!me.isAdmin, bestMs: me.bestMs || null } : null,
     seasons: all.map(x => ({ id: x.id, name: x.name, status: seasonStatus(x), createdAt: x.createdAt, joined: joined.has(x.id), code: isHost(x, me) ? x.code : null })),
-    leaderboard: (await store.leaderboard(10)),
+    leaderboard: (await store.leaderboard(10)), courseBoard: (await store.courseBoard(10)),
     season: null
   };
   if (!s) return out;
@@ -449,6 +455,8 @@ export class MemoryStore {
     this.d.questions = this.d.questions.filter(q => !gone.has(q.id));
     this.d.answers = this.d.answers.filter(a => !gone.has(a.questionId) && !(a.seasonId === sid && a.finalistId === uid));
   }
+  insertCourse(uid, ms) { (this.d.course = this.d.course || []).push({ userId: uid, ms, at: Date.now() }); }
+  courseBoard(n) { const best = new Map(); for (const r of (this.d.course || [])) if (!best.has(r.userId) || r.ms < best.get(r.userId)) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
   insertRun(uid, ms) { this.d.runs.push({ userId: uid, ms, at: Date.now() }); }
   leaderboard(n) {
     const best = new Map();
