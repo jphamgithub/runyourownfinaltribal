@@ -320,3 +320,19 @@ body.shaveOn #toast{z-index:100}
 
 body.shaveOn>*:not(#shave):not(#toast){visibility:hidden!important}
 body.simOn>*:not(#sim):not(#toast):not(.modal){visibility:hidden!important}
+
+/* ---- toenail clipper (self-contained; the game engine is WebAssembly) ---- */
+#clip{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:center;color:#3a2418;font-family:Inter,system-ui,sans-serif;background:linear-gradient(#cfe3ea,#e9dcc6);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#clip[hidden]{display:none}
+.clTop{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0}
+.clTitle{text-align:center}.clTitle b{display:block;font:700 19px Cinzel,Georgia,serif}.clTitle small{font-size:11px;opacity:.7}
+.clBar{display:flex;gap:6px;margin:8px 0}.clBar>div{min-width:66px;text-align:center;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.78)}
+.clBar small{display:block;font:700 9px Inter,sans-serif;letter-spacing:.12em;opacity:.65}.clBar b{font:700 17px Cinzel,Georgia,serif;white-space:nowrap}
+.clStage{position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#clCv{height:100%;max-height:calc(100vh - 190px);aspect-ratio:240/320;max-width:94vw;image-rendering:pixelated;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.3)}
+.clMsg{position:absolute;left:50%;top:16%;transform:translate(-50%,0);max-width:84vw;padding:8px 14px;border-radius:12px;background:rgba(30,18,10,.85);color:#fff;font:700 16px Inter,sans-serif;text-align:center;opacity:0;pointer-events:none;transition:opacity .15s}
+.clMsg.show{opacity:1}.clMsg.gold{color:#ffd24a}.clMsg.bad{color:#ff8a7a}.clMsg.good{color:#8aff9a}
+.clOver{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,5,.5)}.clOver[hidden]{display:none}
+.clCard{width:min(320px,84vw);text-align:center;background:#fff7ec;border-radius:20px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.4)}.clCard h2{margin:6px 0;font:700 22px Cinzel,Georgia,serif}.clSub{font-weight:700;color:#b8801a}.clRow{display:flex;gap:8px;justify-content:center;margin-top:12px}
+.clFoot{padding:6px 0 calc(env(safe-area-inset-bottom,0px) + 8px);font-size:12px;opacity:.7;display:flex;gap:14px}
+body.clipOn>*:not(#clip):not(#toast){visibility:hidden!important}
