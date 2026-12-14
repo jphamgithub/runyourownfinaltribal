@@ -3,6 +3,7 @@ import { createSim } from './sim.mjs';
 import { createShave } from './shave.mjs';
 import { createAsmClip } from './asmclip.mjs';
 import { createRomeo } from './romeo.mjs';
+import { createZone } from './zone.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1691,7 +1692,7 @@ function animate(t, dt) {
 
 let rendered = false;
 function tick() {
-  if (document.body.classList.contains('simOn') || document.body.classList.contains('shaveOn') || document.body.classList.contains('acOn') || document.body.classList.contains('rmOn') || (HUB_ON && hubOpen)) { clock.getDelta(); requestAnimationFrame(tick); return; }
+  if (document.body.classList.contains('simOn') || document.body.classList.contains('shaveOn') || document.body.classList.contains('acOn') || document.body.classList.contains('rmOn') || document.body.classList.contains('znOn') || (HUB_ON && hubOpen)) { clock.getDelta(); requestAnimationFrame(tick); return; }
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
   // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
@@ -2496,11 +2497,12 @@ hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your gam
   <button class="hubcard" data-go="sim"><span class="em">🏠</span><b>Step Simulator</b><small>Didn't get your steps in? Walk your character around the house. The more you step, the more it goes from a dump to a mansion.</small></button>
   <button class="hubcard" data-go="shave"><span class="em">🪒</span><b>Back Shave Sweeper</b><small>Shave a hairy back, flag the hidden pimples, and don't nick one. Minesweeper, but itchier.</small></button>
   <button class="hubcard" data-go="clip"><span class="em">💅</span><b>Toenail Clipper</b><small>Snip the overhang, spare the toe, and keep the clippings off the sleeping dog. Raw x86-64 assembly, running as a real binary.</small></button>
-  <button class="hubcard" data-go="romeo"><span class="em">🏟️</span><b>Romeo's Game Day</b><small>Romeo goes to the football game alone. Walk the stadium: beer, flirting, tossing a football on the field, and 40 other things.</small></button></div>`;
+  <button class="hubcard" data-go="romeo"><span class="em">🏟️</span><b>Romeo's Game Day</b><small>Romeo goes to the football game alone. Walk the stadium: beer, flirting, tossing a football on the field, and 40 other things.</small></button>
+  <button class="hubcard" data-go="zone"><span class="em">🌀</span><b>Booth Nine</b><small>A black-and-white strange episode. 3:07 a.m., a diner that shouldn't be open, and a twist. Five endings.</small></button></div>`;
 if (HUB_ON) document.body.appendChild(hub);
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
-function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
 function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
@@ -2514,6 +2516,9 @@ const clipGame = createAsmClip({ onExit: () => showHub() });
 function enterClip() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); }
 const romeoGame = createRomeo({ onExit: () => showHub() });
 if (location.hash.includes('rmdebug')) window.__rm = romeoGame;
+const zoneGame = createZone({ onExit: () => showHub() });
+if (location.hash.includes('zndebug')) window.__zn = zoneGame;
+function enterZone() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; zoneGame.open(); }
 function enterRomeo() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; romeoGame.open(); }
 function enterShave() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); }
 function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); }
@@ -2523,7 +2528,7 @@ async function openSimBoard() {
   openModal(`<h2>🏆 Step Simulator</h2><p class="sub">Whose imaginary house is the nicest?</p>${r.board.length ? `<ol class="lb">${r.board.map((x, i) => `<li class="${x.me ? 'me' : ''}"><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''} <small>${esc(tier(x.steps))}</small></span><b>${Number(x.steps).toLocaleString()}</b></li>`).join('')}</ol>` : '<p class="note">Nobody has walked yet.</p>'}
     ${S && S.me ? '' : '<p class="note">Log in from the Survivor side to save your steps and appear here.</p>'}`);
 }
-hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'romeo' ? enterRomeo : b.dataset.go === 'clip' ? enterClip : b.dataset.go === 'shave' ? enterShave : b.dataset.go === 'sim' ? enterSim : b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
+hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'zone' ? enterZone : b.dataset.go === 'romeo' ? enterRomeo : b.dataset.go === 'clip' ? enterClip : b.dataset.go === 'shave' ? enterShave : b.dataset.go === 'sim' ? enterSim : b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
 menuBtn.onclick = showHub;
 if (HUB_ON && (location.hash.includes('skip') || location.search)) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
 const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
