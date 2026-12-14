@@ -301,3 +301,22 @@ textarea{width:100%;border-radius:12px;border:1px solid rgba(255,255,255,.2);bac
 @media (min-width:900px){.simStick{display:none}}
 body.simOn #hint,body.simOn #dock{display:none}
 body.simOn #toast{top:auto!important;bottom:calc(max(18px,env(safe-area-inset-bottom)) + 150px)!important;max-width:min(420px,88vw)}
+
+/* ---- back shave sweeper (self-contained) ---- */
+#shave{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:center;color:#3a2418;font-family:Inter,system-ui,sans-serif;
+  background-color:#d9eef0;background-image:repeating-linear-gradient(0deg,transparent 0 47px,rgba(255,255,255,.7) 47px 49px),repeating-linear-gradient(90deg,transparent 0 47px,rgba(255,255,255,.7) 47px 49px);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#shave[hidden]{display:none}
+.shvTop{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0}
+.shvTitle{text-align:center}.shvTitle b{display:block;font:700 19px Cinzel,Georgia,serif}.shvTitle small{font-size:11px;opacity:.7}
+.shvBar{display:flex;gap:8px;margin:8px 0 4px}.shvBar>div{min-width:78px;text-align:center;padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.75)}
+.shvBar small{display:block;font:700 9px Inter,sans-serif;letter-spacing:.12em;opacity:.65}.shvBar b{font:700 20px Cinzel,Georgia,serif}.shvBar>div:last-child{background:none;min-width:0}
+.shvTools{display:flex;gap:8px;align-items:center;margin-bottom:6px}.shvTools select{padding:7px 10px;border-radius:10px;border:1px solid rgba(0,0,0,.2);background:#fff;font:600 14px Inter,sans-serif}
+#shvMode.on{background:#d63a3a;color:#fff}
+.shvBoard{flex:1;display:flex;align-items:flex-start;justify-content:center;padding-bottom:12px}#shvCv{display:block;touch-action:none;cursor:crosshair;filter:drop-shadow(0 6px 10px rgba(0,0,0,.25))}
+.shvOver{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,5,.5)}.shvOver[hidden]{display:none}
+.shvCard{width:min(340px,86vw);text-align:center;background:#fff7ec;border-radius:20px;padding:22px 20px;box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.shvCard h2{margin:6px 0;font:700 22px Cinzel,Georgia,serif}.shvBig{font-size:46px}.shvSub{font-weight:700;color:#b8801a}.shvRow{display:flex;gap:8px;justify-content:center;margin-top:12px}
+body.shaveOn #toast{z-index:100}
+
+body.shaveOn>*:not(#shave):not(#toast){visibility:hidden!important}
+body.simOn>*:not(#sim):not(#toast):not(.modal){visibility:hidden!important}
