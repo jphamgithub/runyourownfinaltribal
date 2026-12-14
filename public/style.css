@@ -373,3 +373,5 @@ body.acOn>*:not(#asmclip):not(#toast){visibility:hidden!important}
 .rmMeter{position:relative;height:30px;border-radius:15px;background:#d8cdb8;margin:12px 0;overflow:hidden}.rmMeter i{position:absolute;top:0;bottom:0;background:rgba(60,190,90,.75)}.rmMeter i.mid{left:42%;width:16%}.rmMeter b{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#c0171d}
 .rmThings{list-style:none;margin:0;padding:0;text-align:left;columns:1;font-size:14px}.rmThings li{padding:3px 0;opacity:.6}.rmThings li.y{opacity:1;font-weight:700}
 body.rmOn>*:not(#romeo):not(#toast){visibility:hidden!important}
+
+.simFlash{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#fff 0%,#ffe9b0 40%,#ff7a2a 100%);mix-blend-mode:screen}

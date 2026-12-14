@@ -6,14 +6,14 @@ export function createSim(env) {
   const { makeAvatar, getMe, toast, loadRemote, saveRemote, showBoard, onExit } = env;
   const TIERS = [[0, 'Condemned Dump'], [500, 'Total Dump'], [1500, 'Fixer-Upper'], [3000, 'Starter Home'], [6000, 'Cozy Home'], [10000, 'Nice Suburban House'],
     [15000, 'Dream Home'], [22000, 'Luxury Estate'], [30000, 'Mansion'], [45000, 'Billionaire Palace']];
-  const KEY = 'ryoft-sim-steps';
+  const KEY = 'ryoft-sim-steps', CKEY = 'ryoft-sim-cycles', WARN = 52000, IMPACT = 60000;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const smooth = t => { t = clamp(t); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
   const C = hex => new THREE.Color(hex);
   const mix = (a, b, t) => C(a).lerp(C(b), clamp(t));
   let root, canvas, renderer, scene, camera, hud = {}, raf = 0, running = false, built = false, last = 0;
-  let steps = 0, shown = -1, mult = 1, tier = 0, lastSaved = 0, saveTimer = 0, dirty = false;
+  let warned = false, warned2 = false, cycles = 0, booming = null, ast = null, fxG = null, ground = null, steps = 0, shown = -1, mult = 1, tier = 0, lastSaved = 0, saveTimer = 0, dirty = false;
   let yaw = 0, pitch = 0.6, camDist = 5.6, faceYaw = 0, moveX = 0, moveZ = 0, stickId = null, dragId = null, dragLast = null;
   const keys = new Set(), player = new THREE.Vector3(0, 0, -9);
   let avatar = null, walkPhase = 0, moving = 0, stepAcc = 0, lastFoot = '', stumble = 0, padLeap = 0, padDir = null;
@@ -34,6 +34,7 @@ export function createSim(env) {
   const grp = (x = 0, y = 0, z = 0, p = scene) => { const g = new THREE.Group(); g.position.set(x, y, z); return add(g, p); };
   // furniture that starts out wrecked and ends up neatly arranged
   const tidyUp = (o, messy, neat, k = 5500) => { tidy.push({ o, m: messy, n: neat, k }); o.position.set(neat.x, neat.y ?? o.position.y, neat.z); o.rotation.y = neat.r || 0; return o; };
+  const pick3 = i => [0x6a5040, 0x8a6a4a, 0x4a4038, 0x9a7a5a, 0x555555][i % 5];
   const rnd = (() => { let h = 20240229; return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; }; })();
 
   /* ---------- the world ---------- */
@@ -47,7 +48,7 @@ export function createSim(env) {
     M.trim = mat(0x6a5a44); M.glass = mat(0x667066); M.wood = mat(0x5a4326); M.fab = mat(0x6a5646); M.fab2 = mat(0x4f5e52); M.fence = mat(0x6d5a3c);
     M.road = mat(0x2d2d2f); M.walk = mat(0x8a8a86); M.stone = mat(0x9a9890); M.metal = mat(0x777a7c); M.dirt = mat(0x2c2318);
     M.leaf = mat(0x6a7a3a); M.trunk = mat(0x4a3a2a); M.gold = mat(0xb8962e); M.water = mat(0x6aa8d8, { emissive: 0x153a55 });
-    plane(500, 500, M.ground, 0, -0.02, 0);
+    ground = plane(500, 500, M.ground, 0, -0.02, 0);
 
     /* house shell */
     const H = 3.2, T = 0.3;
@@ -186,6 +187,18 @@ export function createSim(env) {
     // a character
     avatar = null;
     mats.blobs = [];
+    // the asteroid (hidden until the end game) and the explosion effects
+    ast = new THREE.Group(); ast.visible = false; scene.add(ast);
+    const rockG = new THREE.IcosahedronGeometry(9, 1), pa = rockG.attributes.position; for (let i = 0; i < pa.count; i++) { const k = 1 + (rnd() - 0.5) * 0.35; pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k, pa.getZ(i) * k); } rockG.computeVertexNormals();
+    ast.add(new THREE.Mesh(rockG, new THREE.MeshLambertMaterial({ color: 0x4a3a30, emissive: 0x401408, flatShading: true })));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(12.5, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.4, side: THREE.BackSide })); ast.add(glow);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 90, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })); tail.position.y = 50; ast.add(tail); ast.userData.tail = tail;
+    fxG = new THREE.Group(); fxG.visible = false; scene.add(fxG);
+    const fb = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95 })); fxG.add(fb); fxG.userData.fire = fb;
+    const sw = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, side: THREE.BackSide, depthWrite: false })); fxG.add(sw); fxG.userData.wave = sw;
+    const crt = new THREE.Mesh(new THREE.CircleGeometry(1, 36), new THREE.MeshBasicMaterial({ color: 0x1a1008 })); crt.rotation.x = -Math.PI / 2; crt.position.y = 0.05; fxG.add(crt); fxG.userData.crater = crt;
+    fxG.userData.debris = []; for (let i = 0; i < 140; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.6 + rnd() * 1.4, 0.6 + rnd() * 1.4, 0.6 + rnd() * 1.4), new THREE.MeshLambertMaterial({ color: pick3(i), emissive: 0x401000 })); fxG.add(m); fxG.userData.debris.push({ m, v: new THREE.Vector3() }); }
+    fxG.userData.smoke = []; for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2a2622, transparent: true, opacity: 0.6, depthWrite: false })); fxG.add(m); fxG.userData.smoke.push(m); }
   }
 
   function makePlayer() {
@@ -213,6 +226,10 @@ export function createSim(env) {
     for (const p of M.planks) { const u = p.userData, t = smooth(s / 5000 - u.t * 0.6); p.rotation.z = lerp(u.tilt, 0, t); p.visible = !u.miss || t > 0.9 || s > 3600; p.scale.y = lerp(0.85 + u.t * 0.2, 1 + q3 * 0.35, t); p.position.y = 0.85 * p.scale.y; }
     for (const n of M.nbrs) { const t = clamp(qn * 1.3 - n.k * 0.04); n.body.material.color.copy(mix(n.c0, n.c1, t)); n.lawn.material.color.copy(mix(0x6c6a45, 0x3f9c3f, t)); n.stuff.scale.setScalar(Math.max(0.001, smooth((qn - 0.4) * 2.2))); n.gold.visible = qn > 0.75; n.body.scale.y = lerp(1, 1.5, smooth((qn - 0.5) * 2)); n.body.position.y = 1.7 * n.body.scale.y; n.rf.position.y = 3.4 * n.body.scale.y + 1.1; n.rf.material.color.copy(mix(0x5a3a2a, 0x2e3440, qn)); }
     M.skyline.visible = s > 25000;
+    const ap = asteroidP(s);
+    if (ap > 0) {                                           // the sky turns the colour of a bad idea
+      scene.background.lerp(C(0x7a1c10), ap * 0.85); scene.fog.color.copy(scene.background); scene.fog.far = lerp(160, 70, ap); M.hemi.intensity *= lerp(1, 0.6, ap); M.sun.color.lerp(C(0xff5a2a), ap);
+    }
   }
 
   /* ---------- the loop ---------- */
@@ -238,7 +255,45 @@ export function createSim(env) {
     p.x = clamp(p.x, -62, 62); p.z = clamp(p.z, -46, 33);
   }
   function blocked(x, z) { for (const w of walls) if (x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1) return true; return false; }
-  function addSteps(n) { steps += n; dirty = true; }
+  function addSteps(n) { if (booming) return; steps += n; dirty = true; }
+  /* the end game: walk far enough past the palace and a giant asteroid comes for the house */
+  function asteroidP(s) { return clamp((s - WARN) / (IMPACT - WARN)); }
+  const AST_FROM = new THREE.Vector3(-170, 260, -210), AST_TO = new THREE.Vector3(0, 6, 0);
+  function placeAsteroid(p) {
+    if (p <= 0 || booming) { ast.visible = false; return; }
+    ast.visible = true; ast.position.lerpVectors(AST_FROM, AST_TO, Math.pow(p, 1.6)); ast.rotation.y += 0.01; ast.rotation.x += 0.006;
+    const dir = AST_TO.clone().sub(AST_FROM).normalize(); ast.userData.tail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate()); ast.userData.tail.position.copy(dir.clone().multiplyScalar(-50)); ast.userData.tail.scale.set(1, 0.4 + p, 1);
+  }
+  function startBoom() {
+    steps = IMPACT; booming = { t: 0, saved: new Map() }; ast.visible = false; padDir = null; stumble = 0;
+    const keep = new Set([mats.hemi, mats.sun, mats.bulb, ground, avatar, fxG, ast]);
+    for (const c of scene.children) if (!keep.has(c)) { booming.saved.set(c, c.visible); }
+    fxG.visible = true; fxG.position.set(0, 0, 0); fxG.userData.fire.scale.setScalar(1); fxG.userData.wave.scale.setScalar(1); fxG.userData.crater.visible = false; fxG.userData.crater.scale.setScalar(1);
+    for (const d of fxG.userData.debris) { d.m.position.set((rnd() - 0.5) * 8, 2 + rnd() * 4, (rnd() - 0.5) * 8); const a = rnd() * 6.28, up = 18 + rnd() * 34, sp = 10 + rnd() * 34; d.v.set(Math.cos(a) * sp, up, Math.sin(a) * sp); d.m.visible = true; }
+    fxG.userData.smoke.forEach((m, i) => { m.position.set((rnd() - 0.5) * 22, 1, (rnd() - 0.5) * 22); m.scale.setScalar(0.01); m.userData.s = 0.5 + rnd(); });
+    banner('💥 IMPACT!'); try { navigator.vibrate && navigator.vibrate([120, 60, 240]); } catch (e) { /* ignore */ }
+  }
+  function updateBoom(dt) {
+    const b = booming; b.t += dt; const t = b.t, u = fxG.userData;
+    if (t > 0.18 && !b.gone) { b.gone = true; for (const c of b.saved.keys()) c.visible = false; u.crater.visible = true; }
+    u.fire.scale.setScalar(t < 0.6 ? 1 + t * 40 : Math.max(0.01, 25 - (t - 0.6) * 18)); u.fire.material.opacity = clamp(1.2 - t * 0.5);
+    u.wave.scale.setScalar(1 + t * 110); u.wave.material.opacity = clamp(0.55 - t * 0.2);
+    u.crater.scale.setScalar(Math.min(1, t * 2) * 34);
+    for (const d of u.debris) { d.v.y -= 40 * dt; d.m.position.addScaledVector(d.v, dt); if (d.m.position.y < 0.3) { d.m.position.y = 0.3; d.v.multiplyScalar(0.3); d.v.y = 0; } d.m.rotation.x += dt * 3; d.m.rotation.y += dt * 4; }
+    u.smoke.forEach(m => { m.position.y += dt * (6 + m.userData.s * 5); m.scale.setScalar(Math.min(14, m.scale.x + dt * 7 * m.userData.s)); m.material.opacity = clamp(0.6 - Math.max(0, t - 3) * 0.2); });
+    // Romeo-ish avatar gets launched by the blast and tumbles back to earth
+    const f = clamp(t / 3); avatar.position.set(player.x + Math.sin(yaw) * f * -30, 0.82 + Math.sin(f * Math.PI) * 40, player.z + Math.cos(yaw) * f * -30); avatar.rotation.x = t * 6; avatar.rotation.z = t * 4;
+    hud.flash.style.opacity = t < 0.15 ? t / 0.15 : clamp(1 - (t - 0.15) / 1.6);
+    mats.hemi.intensity = 1.4 * clamp(1 - t / 2) + 0.35; scene.background.copy(mix(0xffe0a0, 0x3a2a24, t / 4)); scene.fog.color.copy(scene.background); scene.fog.far = 80;
+    if (t > 3 && !b.msg) { b.msg = 1; banner('☄️ Your house is gone.'); }
+    if (t > 5.2) finishBoom();
+  }
+  function finishBoom() {
+    for (const [c, v] of booming.saved) c.visible = v; fxG.visible = false; booming = null; avatar.rotation.set(0, 0, 0);
+    cycles++; try { localStorage.setItem(CKEY, String(cycles)); } catch (e) { /* ignore */ }
+    persist(); steps = 0; shown = -1; tier = 0; dirty = true; lastSaved = 0; player.set(0, 0, -9); faceYaw = 0; yaw = 0; mult = 1; root.querySelector('#simMult').textContent = 'Cheat ×1'; hud.flash.style.opacity = 0; scene.fog.far = 110;
+    persist(); banner('🏚️ Start over. Build it back.'); toast(`That was house #${cycles}. Now walk it off.`);
+  }
   function move(dx, dz, speed, dt) {
     const len = Math.hypot(dx, dz); if (len < 0.01) return 0;
     const sx = dx / len * speed * dt, sz = dz / len * speed * dt, ox = player.x, oz = player.z;
@@ -253,6 +308,7 @@ export function createSim(env) {
     // input: stick or keys, relative to the camera
     let ix = moveX, iz = moveZ; const kx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), kz = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     if (kx || kz) { ix = kx; iz = kz; }
+    if (booming) { ix = 0; iz = 0; }
     const run = keys.has('shift'), mag = Math.min(1, Math.hypot(ix, iz)), speed = (run ? 5.4 : 2.7) * (stickId !== null ? Math.max(0.35, mag) * (mag > 0.85 ? 1.6 : 1) : 1);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);   // the camera looks along (fx, fz); its right-hand side is (-fz, fx)
     const rx = iz * fx - ix * fz, rz = iz * fz + ix * fx;
@@ -274,11 +330,16 @@ export function createSim(env) {
     // camera: third person, pushed in by walls
     const tx = player.x, ty = 1.5, tz = player.z; const cp = Math.cos(pitch), sp = Math.sin(pitch);
     let d = camDist; for (; d > 1.2; d -= 0.25) { const px = tx - Math.sin(yaw) * cp * d, pz = tz - Math.cos(yaw) * cp * d; if (!blocked(px, pz)) break; }
-    camera.position.set(tx - Math.sin(yaw) * cp * d, ty + sp * d + 0.3, tz - Math.cos(yaw) * cp * d); camera.lookAt(tx, ty, tz);
+    camera.position.set(tx - Math.sin(yaw) * cp * d, ty + sp * d + 0.3, tz - Math.cos(yaw) * cp * d);
+    const ap = booming ? 0 : asteroidP(steps), shake = booming ? Math.max(0, 1.6 - booming.t * 0.5) : ap * ap * ap * 0.18;
+    if (shake > 0.001) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
+    camera.lookAt(tx, ty, tz);
+    if (booming) { updateBoom(dt); } else { placeAsteroid(ap); if (steps >= IMPACT) startBoom(); hud.flash.style.opacity = ap > 0.7 ? 0.08 + Math.abs(Math.sin(t * 6)) * 0.08 * (ap - 0.5) : 0; }
     // the place itself
     if (Math.floor(steps) !== shown) {
       shown = Math.floor(steps); updateItems(steps); look(steps); hudUpdate();
       const ti = tierIndex(steps); if (ti > tier && tier >= 0) { banner(`🏠 ${TIERS[ti][1]}!`); } tier = ti;
+      if (!booming) { const a = asteroidP(steps); if (a > 0 && !warned) { warned = true; banner('☄️ Something is in the sky...'); } if (a > 0.8 && !warned2) { warned2 = true; banner('☄️ IT IS GETTING CLOSER'); } if (a === 0) { warned = false; warned2 = false; } }
     }
     const low = steps < 1500; mats.bulb.intensity = low ? (Math.sin(t * 31) > 0.2 || Math.sin(t * 7.3) > 0.8 ? 0.9 : 0.05) : (steps < 6000 ? 0.7 : 0.9);
     if (steps >= 45000) mats.sun.color.lerp(C(0xffd0a0), 0.002);
@@ -291,8 +352,8 @@ export function createSim(env) {
   function fmt(n) { return Number(n).toLocaleString(); }
   function hudUpdate() {
     hud.n.textContent = fmt(Math.floor(steps)); const ti = tierIndex(steps), nx = TIERS[ti + 1];
-    hud.tier.textContent = TIERS[ti][1]; hud.bar.style.width = (nx ? clamp((steps - TIERS[ti][0]) / (nx[0] - TIERS[ti][0])) * 100 : 100) + '%';
-    hud.next.textContent = nx ? `${fmt(nx[0] - Math.floor(steps))} to ${nx[1]}` : 'Maximum mansion. Touch grass.';
+    hud.tier.textContent = TIERS[ti][1] + (cycles ? '  ·  ☄️×' + cycles : ''); hud.bar.style.width = (nx ? clamp((steps - TIERS[ti][0]) / (nx[0] - TIERS[ti][0])) * 100 : 100) + '%';
+    hud.next.textContent = nx ? `${fmt(nx[0] - Math.floor(steps))} to ${nx[1]}` : steps >= WARN ? `☄️ IMPACT IN ${fmt(Math.max(0, IMPACT - Math.floor(steps)))} STEPS` : 'Maximum mansion. Keep walking... if you dare.';
   }
   function banner(text) { hud.banner.textContent = text; hud.banner.classList.remove('show'); void hud.banner.offsetWidth; hud.banner.classList.add('show'); }
   function persist() {
@@ -310,13 +371,13 @@ export function createSim(env) {
     root.innerHTML = `<canvas id="simCanvas"></canvas>
       <div class="simTop"><button class="btn ghost sm" id="simBack">◀ Menu</button><div class="simCount"><small>STEPS</small><b id="simN">0</b><i class="simBarW"><i id="simBar"></i></i><span id="simTier"></span><small id="simNext"></small></div>
         <div class="simBtns"><button class="btn ghost sm" id="simBoard">🏆</button><button class="btn ghost sm" id="simMult">Cheat ×1</button><button class="btn ghost sm" id="simReset">↺</button></div></div>
-      <div id="simBanner" class="simBanner"></div>
+      <div id="simFlash" class="simFlash"></div><div id="simBanner" class="simBanner"></div>
       <div class="simHelp" id="simHelp">Walk with the stick or <b>W A S D</b> (Shift runs). Drag to look. Or tap the <b>L / R foot pads</b> — alternate them to step. Z / X on a keyboard.</div>
       <div id="simStick" class="simStick"><i></i></div>
       <div class="simPads"><button id="simL" class="foot">👣<small>L</small></button><button id="simR" class="foot">👣<small>R</small></button></div>`;
     document.body.appendChild(root);
     canvas = root.querySelector('#simCanvas');
-    hud = { n: root.querySelector('#simN'), tier: root.querySelector('#simTier'), bar: root.querySelector('#simBar'), next: root.querySelector('#simNext'), banner: root.querySelector('#simBanner'), stick: root.querySelector('#simStick') };
+    hud = { n: root.querySelector('#simN'), tier: root.querySelector('#simTier'), bar: root.querySelector('#simBar'), next: root.querySelector('#simNext'), banner: root.querySelector('#simBanner'), flash: root.querySelector('#simFlash'), stick: root.querySelector('#simStick') };
     root.querySelector('#simBack').onclick = () => { stop(); onExit(); };
     root.querySelector('#simBoard').onclick = () => { persist(); showBoard(); };
     const mb = root.querySelector('#simMult'); mb.onclick = () => { mult = mult === 1 ? 5 : mult === 5 ? 25 : mult === 25 ? 100 : 1; mb.textContent = 'Cheat ×' + mult; if (mult > 1) toast(mult === 100 ? "Couch mode ×100. This is not real exercise. 🛋️" : 'Step cheat ×' + mult); };
@@ -352,7 +413,9 @@ export function createSim(env) {
     let s = 0; try { s = +localStorage.getItem(KEY) || 0; } catch (e) { /* ignore */ }
     const h = (location.hash.match(/simsteps=(\d+)/) || [])[1]; if (h) s = +h;
     steps = s; shown = -1; tier = tierIndex(steps); lastSaved = Math.floor(steps);
-    try { const r = await loadRemote(); if (r && r > steps) { steps = r; lastSaved = r; tier = tierIndex(steps); } } catch (e) { /* offline */ }
+    let hasLocal = false; try { hasLocal = localStorage.getItem(KEY) !== null; cycles = +localStorage.getItem(CKEY) || 0; } catch (e) { /* ignore */ }
+    if (!hasLocal && !h) { try { const r = Math.min(await loadRemote(), WARN - 1); if (r && r > steps) { steps = r; lastSaved = r; tier = tierIndex(steps); } } catch (e) { /* offline */ } }   // only a fresh device pulls the saved house; a reset must stick
+    booming = null; warned = steps >= WARN; warned2 = asteroidP(steps) > 0.8; if (fxG) fxG.visible = false; if (ast) ast.visible = false;
     fit(); running = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
     const help = root.querySelector('#simHelp'); help.hidden = false; setTimeout(() => { help.hidden = true; }, 9000);
     if (!getMe()) setTimeout(() => toast('Log in from the menu to save your house and join the leaderboard.'), 2500);
