@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { createSim } from './sim.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +46,8 @@ function realApi() {
     emote: e => call('POST', sp('emote'), { e }),
     confession: text => call('POST', sp('confession'), { text }),
     beat: p => call('GET', sp('presence') + '?' + new URLSearchParams(p)),
+    simGet: () => call('GET', 'sim'),
+    simSave: steps => call('POST', 'sim', { steps }),
     stepsGet: today => call('GET', 'steps?today=' + today),
     stepsPrefs: (b, today) => call('POST', 'steps/prefs?today=' + today, b),
     stepsToken: () => call('POST', 'steps/token', {}),
@@ -111,6 +114,8 @@ function demoApi() {
         r.online.push({ id: m.id, name: m.name, color: m.color, look: m.look, role: 'jury', x: Math.sin(a) * rad, z: -2 + Math.cos(a) * rad, yaw: a + (i % 2 ? -1 : 1) * Math.PI / 2 + Math.PI, roam: true }); });
       return r;
     },
+    simGet: async () => simView(store, me()),
+    simSave: async n => { await simSave(store, me(), n); save(); },
     stepsGet: async today => ({ view: sampleSteps(await stepsView(store, me(), today)), board: await stepsBoard(store, me(), today) }),
     stepsPrefs: async (b, today) => { await setStepPrefs(store, me(), b); save(); return { view: sampleSteps(await stepsView(store, me(), today)), board: await stepsBoard(store, me(), today) }; },
     stepsToken: async () => ({ token: 'only-on-the-live-site', demo: true }),
@@ -1683,6 +1688,7 @@ function animate(t, dt) {
 
 let rendered = false;
 function tick() {
+  if (document.body.classList.contains('simOn') || (HUB_ON && hubOpen)) { clock.getDelta(); requestAnimationFrame(tick); return; }
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
   // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
@@ -1797,7 +1803,7 @@ function renderDock() {
     }
     if (!me.voted && !S.season.endedAt && !S.revealed) b.push(['Just watch', 'towatch', 'ghost']);
     const mine = S.questions.find(q => q.jurorId === me.id);
-    b.push([mine ? 'Jury questions' : 'Ask the Final 4', 'questions', 'ghost']);
+    b.push([mine ? 'Jury questions' : 'Ask the ' + FN() + '', 'questions', 'ghost']);
     hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
@@ -1810,7 +1816,7 @@ function renderDock() {
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
   if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
-  if (STEPS_ON) b.push(['Main menu', 'menu', 'ghost']);
+  if (HUB_ON) b.push(['Main menu', 'menu', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
   if (me && S.seasons.some(x => x.history)) b.push(['Season history', 'history', 'ghost']);
   const dock = $('#dock');
@@ -1999,7 +2005,7 @@ function openSeat() {
   const full = S.finalists.length >= S.seats && S.me.role !== 'finalist';
   openModal(`<h2>Choose your seat</h2><p class="sub">You're hosting <b>${esc(S.season.name)}</b>. Where do you want to sit? You can change this until the votes are read.</p>
     <div class="morelist"><button class="btn big ${S.me.role === 'jury' ? 'ghost' : ''}" data-r="jury">${S.me.role === 'jury' ? 'Stay on the jury' : 'Sit on the jury'}</button>
-    <button class="btn big ghost" data-r="finalist" ${full ? 'disabled' : ''}>${S.me.role === 'finalist' ? 'Stay in the Final 4' : full ? 'Final 4 is full — free a hot seat first' : `Take a hot seat (Final ${S.seats})`}</button></div>
+    <button class="btn big ghost" data-r="finalist" ${full ? 'disabled' : ''}>${S.me.role === 'finalist' ? 'Stay in the ' + FN() + '' : full ? '' + FN() + ' is full — free a hot seat first' : `Take a hot seat (Final ${S.seats})`}</button></div>
     <button class="btn ghost big" data-r="spectator" style="margin-top:10px">${S.me.role === 'spectator' ? 'Keep watching' : 'Just watch for now'}</button><p class="err" role="alert"></p>`);
   sheet.querySelectorAll('[data-r]').forEach(b => { b.onclick = async () => {
     const role = b.dataset.r;
@@ -2039,7 +2045,7 @@ function openJoin() {
   if (!S.season) return openSeasons();
   if (S.me.isHost) return openSeat();
   openModal(`<h2>Join ${esc(S.season.name)}</h2>
-    <p class="sub">Enter the join code from your host. You'll take a seat on the jury — the host moves the Final 4 into the hot seats.</p>
+    <p class="sub">Enter the join code from your host. You'll take a seat on the jury — the host moves the ${FN()} into the hot seats.</p>
     <form id="jf"><label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
     <p class="err" role="alert"></p><button class="btn" type="submit">Join the vote</button></form>`);
   $('#jf', sheet).onsubmit = async e => {
@@ -2212,7 +2218,7 @@ function openReader(id) {
     openModal(`<p class="kicker">Hot seat ${i + 1} of ${S.seats}</p><h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
       <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? esc(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
       ${f.pitchAt ? `<p class="meta">Last updated ${esc(fmtDate(f.pitchAt))}</p>` : ''}
-      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the Final 4'}: ${esc(q.text)}</p><p class="a">${esc(a.text)}</p></div>`).join('')}` : ''}
+      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the ' + FN() + ''}: ${esc(q.text)}</p><p class="a">${esc(a.text)}</p></div>`).join('')}` : ''}
       <div class="navrow">
         <span style="display:flex;gap:8px">${list.length > 1 ? '<button class="btn ghost sm" id="prev">‹ Previous</button><button class="btn ghost sm" id="next">Next ›</button>' : ''}</span>
         ${canVote ? '<button class="btn sm" id="rv">Ready to vote</button>' : ''}
@@ -2226,8 +2232,8 @@ function openReader(id) {
 }
 function openCases() {
   const fs = S.finalists;
-  openModal(`<h2>The cases</h2><p class="sub">What each of the Final 4 is telling the jury.</p>
-    <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(f.pitch.slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the Final 4 yet.</p>'}</div>`);
+  openModal(`<h2>The cases</h2><p class="sub">What each of the ${FN()} is telling the jury.</p>
+    <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(f.pitch.slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the ' + FN() + ' yet.</p>'}</div>`);
   sheet.querySelectorAll('[data-id]').forEach(b => { b.onclick = () => openReader(b.dataset.id); });
 }
 
@@ -2238,26 +2244,26 @@ function openQuestions() {
   const mineLocked = mine && mine.answers.length > 0;
   const qs = S.questions;
   const ask = isJ && !locked ? `<form id="askf" class="askbox">
-      <h3 style="margin-top:0">${mine ? 'Your question' : 'Ask the Final 4 a question'}</h3>
+      <h3 style="margin-top:0">${mine ? 'Your question' : 'Ask the ' + FN() + ' a question'}</h3>
       ${mineLocked ? `<p class="pitch">${esc(mine.text)}</p><p class="note">Someone has answered, so your question is locked.</p>` : `
-      <label>To<select name="to"><option value="">All of the Final 4</option>${S.finalists.map(f => `<option value="${esc(f.id)}" ${mine && mine.toId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+      <label>To<select name="to"><option value="">All of the ${FN()}</option>${S.finalists.map(f => `<option value="${esc(f.id)}" ${mine && mine.toId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
       <label>Question<textarea name="text" maxlength="600" style="min-height:110px" placeholder="What do you want them to answer before you vote?">${mine ? esc(mine.text) : ''}</textarea></label>
       <p class="note">Each juror gets one question. You can edit it until someone answers.</p><p class="err" role="alert"></p>
       <button class="btn" type="submit">${mine ? 'Update my question' : 'Send my question'}</button>`}</form>` : '';
   const list = qs.length ? qs.map(q => {
     const forMe = isF && !locked && (!q.toId || q.toId === me.id), myA = isF ? q.answers.find(a => a.finalistId === me.id) : null;
     return `<div class="qcard">
-      <p class="q"><b>${esc(q.jurorName)}</b> asks ${q.toName ? esc(q.toName) : 'the Final 4'}:</p><p class="qt">${esc(q.text)}</p>
+      <p class="q"><b>${esc(q.jurorName)}</b> asks ${q.toName ? esc(q.toName) : 'the ' + FN() + ''}:</p><p class="qt">${esc(q.text)}</p>
       ${q.answers.filter(a => !(forMe && a.finalistId === me.id)).map(a => `<div class="qa"><p class="q"><b>${esc(a.name)}</b> answered</p><p class="a">${esc(a.text)}</p></div>`).join('')}
       ${forMe ? `<form class="ansf" data-q="${esc(q.id)}"><label>Your answer<textarea name="text" maxlength="1500" style="min-height:90px">${myA ? esc(myA.text) : ''}</textarea></label><p class="err" role="alert"></p><button class="btn sm" type="submit">${myA ? 'Update my answer' : 'Post my answer'}</button></form>` : ''}
       ${!q.answers.length && !forMe ? '<p class="note">No answers yet.</p>' : ''}
     </div>`;
   }).join('') : '<p class="sub">No jury questions yet.</p>';
-  openModal(`<h2>Jury questions</h2><p class="sub">Jurors question the Final 4 before the vote. Everyone can read the answers.</p>${ask}<div class="qlist">${list}</div>`, 'wide');
+  openModal(`<h2>Jury questions</h2><p class="sub">Jurors question the ${FN()} before the vote. Everyone can read the answers.</p>${ask}<div class="qlist">${list}</div>`, 'wide');
   const af = $('#askf', sheet);
   if (af && af.text) af.onsubmit = async e => {
     e.preventDefault();
-    try { adopt(await api.ask(af.text.value, af.to.value || null)); render(); toast('Your question is posted for the Final 4.'); openQuestions(); }
+    try { adopt(await api.ask(af.text.value, af.to.value || null)); render(); toast('Your question is posted for the ' + FN() + '.'); openQuestions(); }
     catch (x) { af.querySelector('.err').textContent = x.message; }
   };
   sheet.querySelectorAll('.ansf').forEach(f => {
@@ -2352,7 +2358,7 @@ function openVote(change = false) {
 /* ---------- the hidden idol scroll ---------- */
 function openIdol(fresh) {
   const idol = S.me && S.me.idol; if (!idol) return;
-  const others = [...S.jurors.map(p => ({ ...p, r: 'Jury' })), ...S.finalists.map(p => ({ ...p, r: 'Final 4' }))].filter(p => p.id !== S.me.id);
+  const others = [...S.jurors.map(p => ({ ...p, r: 'Jury' })), ...S.finalists.map(p => ({ ...p, r: '' + FN() + '' }))].filter(p => p.id !== S.me.id);
   openModal(`<div class="scrollbody">
     <p class="kicker">${fresh ? 'Tucked inside the tree mail…' : 'Your secret'}</p>
     <h2>Hidden Immunity Idol</h2>
@@ -2447,7 +2453,7 @@ function openHost() {
     <p class="lbl">Final ${S.seats} (${F.length} of ${S.seats})</p>
     <div class="members">${F.map(m => row(m, lockSeats ? '' : `<button class="btn ghost sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('') || '<p class="note">No one in the hot seats yet — move jurors up below.</p>'}</div>
     <p class="lbl">Jury (${J.length})</p>
-    <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to Final 4</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
+    <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to ${FN()}</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
     <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
   const again = () => openHost();
@@ -2458,7 +2464,7 @@ function openHost() {
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
   $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };
   armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });
-  sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the Final 4.' : 'Moved to the jury.')) again(); }; });
+  sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the ' + FN() + '.' : 'Moved to the jury.')) again(); }; });
   sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
   $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
@@ -2477,21 +2483,36 @@ function openHost() {
 
 
 /* ============ main menu + step tracker ============ */
-const STEPS_ON = false;   // flip to true to bring back the main menu and the Step Tracker
-let hubOpen = STEPS_ON, stepsOpen = false, stepsData = null;
+const STEPS_ON = false;   // the Apple Health step tracker stays off
+const HUB_ON = true;      // the landing page: Survivor vote or the Step Simulator
+const FN = () => 'Final ' + ((typeof S !== 'undefined' && S && S.seats) || 4);
+let hubOpen = HUB_ON, stepsOpen = false, stepsData = null;
 const hub = document.createElement('div'); hub.id = 'hub';
 hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your game</h1>
   <button class="hubcard" data-go="tribal"><span class="em">🔥</span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
-  <button class="hubcard" data-go="steps"><span class="em">👟</span><b>Step Tracker</b><small>Daily steps straight from Apple Health. Streaks, goals and a leaderboard with your tribe.</small></button></div>`;
-if (STEPS_ON) document.body.appendChild(hub);
+  <button class="hubcard" data-go="sim"><span class="em">🏠</span><b>Step Simulator</b><small>Didn't get your steps in? Walk your character around the house. The more you step, the more it goes from a dump to a mansion.</small></button></div>`;
+if (HUB_ON) document.body.appendChild(hub);
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
-const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (STEPS_ON) document.body.appendChild(menuBtn);
-function showHub() { if (!STEPS_ON) return; hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
+function showHub() { if (!HUB_ON) return; sim.stop(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
 function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
-hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
+const sim = createSim({
+  THREE, makeAvatar, toast, getMe: () => (S && S.me) || null,
+  loadRemote: async () => { try { return (await api.simGet()).mine || 0; } catch (e) { return 0; } },
+  saveRemote: n => { api.simSave(n).catch(() => {}); },
+  showBoard: () => openSimBoard(), onExit: () => showHub(),
+});
+function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); }
+async function openSimBoard() {
+  let r; try { r = await api.simGet(); } catch (x) { return toast(x.message); }
+  const tier = n => [[45000, 'Billionaire Palace'], [30000, 'Mansion'], [22000, 'Luxury Estate'], [15000, 'Dream Home'], [10000, 'Nice House'], [6000, 'Cozy Home'], [3000, 'Starter Home'], [1500, 'Fixer-Upper'], [0, 'Dump']].find(t => n >= t[0])[1];
+  openModal(`<h2>🏆 Step Simulator</h2><p class="sub">Whose imaginary house is the nicest?</p>${r.board.length ? `<ol class="lb">${r.board.map((x, i) => `<li class="${x.me ? 'me' : ''}"><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''} <small>${esc(tier(x.steps))}</small></span><b>${Number(x.steps).toLocaleString()}</b></li>`).join('')}</ol>` : '<p class="note">Nobody has walked yet.</p>'}
+    ${S && S.me ? '' : '<p class="note">Log in from the Survivor side to save your steps and appear here.</p>'}`);
+}
+hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'sim' ? enterSim : b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
 menuBtn.onclick = showHub;
-if (STEPS_ON && (location.hash.includes('skip') || location.search)) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
+if (HUB_ON && (location.hash.includes('skip') || location.search)) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
 const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtN = n => Number(n).toLocaleString();
 function sampleSteps(v) {   // preview only: show what a connected account looks like
@@ -2606,10 +2627,10 @@ function openSeasons() {
   if (!S.me) return openAuth('login');
   const label = { voting: 'Voting open', closed: 'Voting closed', revealed: 'Votes revealed', ended: 'Ended' };
   const yr = new Date().getFullYear() + (new Date().getMonth() > 9 ? 1 : 0);
-  openModal(`<h2>My votes</h2><p class="sub">Each vote is its own final tribal — its own jury, Final 4, questions and results. Join as many as you're invited to.</p>
+  openModal(`<h2>My votes</h2><p class="sub">Each vote is its own final tribal — its own jury, ${FN()}, questions and results. Join as many as you're invited to.</p>
     <form id="jcf" class="askbox"><h3 style="margin-top:0">Join a vote</h3>
       <label>Join code<input name="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required placeholder="From your host — 6 letters and numbers" style="text-transform:uppercase;letter-spacing:.15em"></label>
-      <p class="note">You'll take a seat on the jury. The host moves the Final 4 into the hot seats.</p>
+      <p class="note">You'll take a seat on the jury. The host moves the ${FN()} into the hot seats.</p>
       <p class="err" role="alert"></p><div class="morelist"><button class="btn" type="submit">Join the jury</button><button class="btn ghost" type="button" id="wcb">Just watch it</button></div></form>
     <h3>${S.me.isAdmin ? 'All votes' : 'Your votes'}</h3>
     <div class="members">${S.seasons.map(x => `<div class="mrow"><span>${esc(x.name)} <small>${label[x.status]}${x.joined ? '' : ' · not seated'}${x.code ? ' · code ' + esc(x.code) : ''}</small></span><span class="acts">${S.season && x.id === S.season.id ? '<span class="pill">Viewing</span>' : `<button class="btn ghost sm" data-go="${esc(x.id)}">Enter</button>`}</span></div>`).join('') || '<p class="note">You haven\'t joined a vote yet.</p>'}</div>

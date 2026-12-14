@@ -75,6 +75,17 @@ export async function addSand(store, me, seasonId, b) {
   await store.addSand({ seasonId: s.id, userId: me.id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, rot: Math.round(rot * 100) / 100, strokes, at: Date.now() });
 }
 
+/* ---- step simulator: a joke house that grows into a mansion as you walk. Steps are saved per account. ---- */
+export async function simSave(store, me, steps) {
+  need(me); steps = Math.floor(+steps);
+  if (!Number.isFinite(steps) || steps < 0) fail('That is not a step count.');
+  await store.upsertSimMax(me.id, Math.min(steps, 5e6), Date.now());
+}
+export async function simView(store, me) {
+  const top = await store.listSimTop(25);
+  return { mine: me ? ((await store.getSim(me.id)) || 0) : 0, board: top.map(r => ({ name: r.name, steps: r.steps, me: !!me && r.userId === me.id })) };
+}
+
 /* ---- step tracker: counts arrive ONLY from the Apple Health sync link (no typing numbers in) ---- */
 const addDays = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !isNaN(Date.parse(d + 'T12:00:00Z'));
@@ -312,7 +323,7 @@ export async function joinByCode(store, me, code, role = 'jury') {
 
 // Host moves a member between the jury and the Final 4 (or adds a site member straight into a seat).
 async function seat(store, s, userId, role) {
-  if (role !== 'jury' && role !== 'finalist' && role !== 'spectator') fail('Seats are jury, Final 4, or just watching.');
+  if (role !== 'jury' && role !== 'finalist' && role !== 'spectator') fail(`Seats are jury, Final ${seatsOf(s)}, or just watching.`);
   if (s.endedAt || s.revealed) fail('The votes have been read — seats are locked.');
   const u = (await store.getUserById(userId)); if (!u) fail('That member no longer exists.', 404);
   const members = (await store.listMembers(s.id)), votes = (await store.listVotes(s.id));
@@ -338,7 +349,7 @@ export async function setMySeat(store, me, seasonId, role) {
 export async function savePitch(store, me, seasonId, text) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
-  if (!m || m.role !== 'finalist') fail('Only Final 4 players write a case.');
+  if (!m || m.role !== 'finalist') fail(`Only Final ${seatsOf(s)} players write a case.`);
   if (s.endedAt) fail('This season is over.');
   text = String(text || '').replace(/\r\n/g, '\n').trim();
   if (text.length > 2000) fail('Keep your case under 2,000 characters.');
@@ -401,7 +412,7 @@ export async function castVote(store, me, seasonId, finalistId, drawing, change 
   if (!change && votesLeft(s, me, votes) < 1) fail('You already voted — tap "Change my vote" to switch it.');
   const isIdolVote = !change && votes.some(v => v.jurorId === me.id);
   const f = (await store.getMember(s.id, finalistId));
-  if (!f || f.role !== 'finalist') fail('Choose one of the Final 4 in the dropdown.');
+  if (!f || f.role !== 'finalist') fail(`Choose one of the Final ${seatsOf(s)} in the dropdown.`);
   if (drawing != null && (typeof drawing !== 'string' || drawing.length > 700000 || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(drawing))) fail('That parchment drawing could not be saved — try again.');
   if (change) await store.deleteVote(mainVote.id);
   (await store.insertVote({ seasonId: s.id, jurorId: me.id, finalistId: f.userId, finalistName: f.name, drawing: drawing || null, at: Date.now(), idol: isIdolVote }));
@@ -412,12 +423,12 @@ export async function castVote(store, me, seasonId, finalistId, drawing, change 
 export async function askQuestion(store, me, seasonId, text, toId) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
-  if (!m || m.role !== 'jury') fail('Only jurors ask the Final 4 questions.');
+  if (!m || m.role !== 'jury') fail(`Only jurors ask the Final ${seatsOf(s)} questions.`);
   if (s.revealed || s.endedAt) fail('The votes have been read — questions are closed.');
   text = String(text || '').replace(/\r\n/g, '\n').trim();
   if (text.length < 3) fail('Write your question first.');
   if (text.length > 600) fail('Keep your question under 600 characters.');
-  if (toId) { const f = (await store.getMember(s.id, toId)); if (!f || f.role !== 'finalist') fail('Pick one of the Final 4, or ask them all.'); }
+  if (toId) { const f = (await store.getMember(s.id, toId)); if (!f || f.role !== 'finalist') fail(`Pick one of the Final ${seatsOf(s)}, or ask them all.`); }
   const q = (await store.listQuestions(s.id)).find(x => x.jurorId === me.id);
   if (q && (await store.listAnswers(s.id)).some(a => a.questionId === q.id)) fail('Your question has already been answered, so it can\'t change.');
   (await store.upsertQuestion({ id: q ? q.id : null, seasonId: s.id, jurorId: me.id, toId: toId || null, text, at: Date.now() }));
@@ -427,7 +438,7 @@ export async function askQuestion(store, me, seasonId, text, toId) {
 export async function answerQuestion(store, me, seasonId, questionId, text) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
-  if (!m || m.role !== 'finalist') fail('Only the Final 4 answer jury questions.');
+  if (!m || m.role !== 'finalist') fail(`Only the Final ${seatsOf(s)} answer jury questions.`);
   if (s.revealed || s.endedAt) fail('The votes have been read — answers are closed.');
   const q = (await store.listQuestions(s.id)).find(x => x.id === questionId);
   if (!q) fail('That question was withdrawn.', 404);
@@ -597,6 +608,9 @@ export class MemoryStore {
   anyAdmin() { return this.d.users.some(u => u.isAdmin); }
   insertUser(u) { const x = { id: this.nid('u'), ...u }; this.d.users.push(x); return x; }
   updateUser(id, p) { Object.assign(this.getUserById(id), p); }
+  upsertSimMax(uid, steps, at) { const a = (this.d.sim = this.d.sim || []), r = a.find(x => x.userId === uid); if (r) { r.steps = Math.max(r.steps, steps); r.at = at; } else a.push({ userId: uid, steps, at }); }
+  getSim(uid) { const r = (this.d.sim || []).find(x => x.userId === uid); return r ? r.steps : 0; }
+  listSimTop(n) { return [...(this.d.sim || [])].sort((a, b) => b.steps - a.steps).slice(0, n).map(r => ({ ...r, name: (this.getUserById(r.userId) || {}).displayName || '?' })); }
   listSteps(uid, from) { return (this.d.steps || []).filter(r => r.userId === uid && r.day >= from).map(r => ({ ...r })); }
   upsertStepsMax(uid, day, steps, at) { const a = (this.d.steps = this.d.steps || []), r = a.find(x => x.userId === uid && x.day === day); if (r) { r.steps = Math.max(r.steps, steps); r.at = at; } else a.push({ userId: uid, day, steps, at }); }
   getUserBySync(h) { return this.d.users.find(u => u.syncHash === h) || null; }

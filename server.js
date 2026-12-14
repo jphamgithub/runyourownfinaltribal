@@ -49,6 +49,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS runs (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS course (user_id TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS steps (user_id TEXT NOT NULL, day TEXT NOT NULL, steps INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, day));
+    CREATE TABLE IF NOT EXISTS sim (user_id TEXT PRIMARY KEY, steps INTEGER NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS alliances (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, name TEXT NOT NULL, owner_id TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS alliance_members (alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (alliance_id, user_id));
     CREATE TABLE IF NOT EXISTS alliance_msgs (id TEXT PRIMARY KEY, alliance_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
@@ -137,6 +138,9 @@ const nodemailer = require('nodemailer');
       await run('DELETE FROM questions WHERE season_id = ? AND juror_id = ?', sid, uid);
       await run('DELETE FROM answers WHERE season_id = ? AND finalist_id = ?', sid, uid);
     },
+    upsertSimMax: (uid, steps, at) => run('INSERT INTO sim (user_id, steps, at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET steps = MAX(steps, excluded.steps), at = excluded.at', uid, steps, at),
+    getSim: async uid => { const r = await one('SELECT steps FROM sim WHERE user_id = ?', uid); return r ? r.steps : 0; },
+    listSimTop: async n => (await all('SELECT s.user_id, s.steps, u.display_name FROM sim s JOIN users u ON u.id = s.user_id ORDER BY s.steps DESC LIMIT ?', n)).map(r => ({ userId: r.user_id, steps: r.steps, name: r.display_name })),
     listSteps: async (uid, from) => (await all('SELECT * FROM steps WHERE user_id = ? AND day >= ? ORDER BY day', uid, from)).map(r => ({ userId: r.user_id, day: r.day, steps: r.steps, at: r.at })),
     upsertStepsMax: (uid, day, steps, at) => run('INSERT INTO steps (user_id, day, steps, at) VALUES (?,?,?,?) ON CONFLICT(user_id, day) DO UPDATE SET steps = MAX(steps, excluded.steps), at = excluded.at', uid, day, steps, at),
     getUserBySync: async h => user(await one('SELECT * FROM users WHERE sync_hash = ?', h)),
@@ -287,6 +291,11 @@ const nodemailer = require('nodemailer');
   };
   app.get('/api/seasons/:id/alliances', handleJ((me, b, req) => E.allianceView(store, me, req.params.id)));
   app.get('/api/seasons/:id/presence', handleJ((me, b, req) => E.beat(store, me, req.params.id, req.query)));
+  // ---- step simulator (the joke house) ----
+  app.get('/api/sim', async (req, res) => {   // the leaderboard is public; your own count shows when you are logged in
+    try { res.json(await E.simView(store, await currentUser(req))); } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/sim', handleJ(async (me, b) => { await E.simSave(store, me, b.steps); return E.simView(store, me); }));
   // ---- step tracker (off unless ENABLE_STEPS=1) ----
   if (process.env.ENABLE_STEPS === '1') {
   app.get('/api/steps', handleJ(async (me, b, req) => { const t = String(req.query.today || ''); return { view: await E.stepsView(store, me, t), board: await E.stepsBoard(store, me, t) }; }));
