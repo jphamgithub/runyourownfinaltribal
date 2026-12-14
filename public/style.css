@@ -336,3 +336,13 @@ body.simOn>*:not(#sim):not(#toast):not(.modal){visibility:hidden!important}
 .clCard{width:min(320px,84vw);text-align:center;background:#fff7ec;border-radius:20px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.4)}.clCard h2{margin:6px 0;font:700 22px Cinzel,Georgia,serif}.clSub{font-weight:700;color:#b8801a}.clRow{display:flex;gap:8px;justify-content:center;margin-top:12px}
 .clFoot{padding:6px 0 calc(env(safe-area-inset-bottom,0px) + 8px);font-size:12px;opacity:.7;display:flex;gap:14px}
 body.clipOn>*:not(#clip):not(#toast){visibility:hidden!important}
+
+/* ---- toenail clipper: the native assembly binary, in a terminal ---- */
+#asmclip{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:center;background:#0b0f0b;color:#7dff8a;font-family:'SFMono-Regular',Consolas,Menlo,monospace;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#asmclip[hidden]{display:none}
+.acTop{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0}
+.acTitle{text-align:center}.acTitle b{display:block;font:700 18px Cinzel,Georgia,serif;color:#cfffd4}.acTitle small{font-size:11px;opacity:.7}
+#acPre{margin:10px 0 0;flex:1;min-height:0;font-size:min(calc((100vw - 16px) / 29),17px);line-height:1.2;align-self:center;white-space:pre;overflow:hidden;cursor:pointer;text-shadow:0 0 6px rgba(125,255,138,.45)}
+.acSnap{width:min(320px,86vw);padding:18px;border-radius:16px;border:2px solid #7dff8a;background:#12301a;color:#cfffd4;font:700 22px Inter,system-ui,sans-serif;margin:6px 0;touch-action:manipulation}
+.acSnap:active{background:#1d5a2a}.acFoot{padding:4px 12px calc(env(safe-area-inset-bottom,0px) + 10px);font-size:12px;opacity:.7;text-align:center}
+body.acOn>*:not(#asmclip):not(#toast){visibility:hidden!important}

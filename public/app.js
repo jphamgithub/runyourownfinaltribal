@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createSim } from './sim.mjs';
 import { createShave } from './shave.mjs';
-import { createClip } from './toeclip.mjs';
+import { createAsmClip } from './asmclip.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1690,7 +1690,7 @@ function animate(t, dt) {
 
 let rendered = false;
 function tick() {
-  if (document.body.classList.contains('simOn') || document.body.classList.contains('shaveOn') || document.body.classList.contains('clipOn') || (HUB_ON && hubOpen)) { clock.getDelta(); requestAnimationFrame(tick); return; }
+  if (document.body.classList.contains('simOn') || document.body.classList.contains('shaveOn') || document.body.classList.contains('acOn') || (HUB_ON && hubOpen)) { clock.getDelta(); requestAnimationFrame(tick); return; }
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
   // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
@@ -2494,7 +2494,7 @@ hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your gam
   <button class="hubcard" data-go="tribal"><span class="em">🔥</span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
   <button class="hubcard" data-go="sim"><span class="em">🏠</span><b>Step Simulator</b><small>Didn't get your steps in? Walk your character around the house. The more you step, the more it goes from a dump to a mansion.</small></button>
   <button class="hubcard" data-go="shave"><span class="em">🪒</span><b>Back Shave Sweeper</b><small>Shave a hairy back, flag the hidden pimples, and don't nick one. Minesweeper, but itchier.</small></button>
-  <button class="hubcard" data-go="clip"><span class="em">💅</span><b>Toenail Clipper</b><small>Snip the overhang, spare the toe, and keep the clippings away from the sleeping dog. Written in assembly.</small></button></div>`;
+  <button class="hubcard" data-go="clip"><span class="em">💅</span><b>Toenail Clipper</b><small>Snip the overhang, spare the toe, and keep the clippings off the sleeping dog. Raw x86-64 assembly, running as a real binary.</small></button></div>`;
 if (HUB_ON) document.body.appendChild(hub);
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
@@ -2508,7 +2508,7 @@ const sim = createSim({
   showBoard: () => openSimBoard(), onExit: () => showHub(),
 });
 const shaveGame = createShave({ toast, onExit: () => showHub() });
-const clipGame = createClip({ onExit: () => showHub() });
+const clipGame = createAsmClip({ onExit: () => showHub() });
 function enterClip() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); }
 function enterShave() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); }
 function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); }
