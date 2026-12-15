@@ -2495,6 +2495,7 @@ let hubOpen = HUB_ON, stepsOpen = false, stepsData = null;
 const hub = document.createElement('div'); hub.id = 'hub';
 hub.innerHTML = `<div class="hubin"><p class="kick">Welcome</p><h1>Pick your game</h1>
   <button class="hubcard" data-go="tribal"><span class="em">🔥</span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
+  <h2 class="hubcat">Other games</h2>
   <button class="hubcard" data-go="sim"><span class="em">🏠</span><b>Step Simulator</b><small>Didn't get your steps in? Walk your character around the house. The more you step, the more it goes from a dump to a mansion.</small></button>
   <button class="hubcard" data-go="shave"><span class="em">🪒</span><b>Back Shave Sweeper</b><small>Shave a hairy back, flag the hidden pimples, and don't nick one. Minesweeper, but itchier.</small></button>
   <button class="hubcard" data-go="clip"><span class="em">💅</span><b>Toenail Clipper</b><small>Snip the overhang, spare the toe, and keep the clippings off the sleeping dog. Raw x86-64 assembly, running as a real binary.</small></button>

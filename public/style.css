@@ -418,3 +418,6 @@ body.znOn>*:not(#zone):not(#toast){visibility:hidden!important}
 .bcBag{padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.28)}.bcBagT{font-size:12px;opacity:.8;margin-bottom:4px}.bcChips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.bcChip{display:flex;align-items:center;gap:2px;font-size:14px}
 .bcScore{font:700 22px Cinzel,Georgia,serif;color:#ffd24a}
 body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
+
+.hubcat{font:600 13px Cinzel,serif;letter-spacing:.28em;text-transform:uppercase;color:var(--ember,#ff9a3c);margin:26px 0 2px;display:flex;align-items:center;gap:12px}.hubcat::before,.hubcat::after{content:'';flex:1;height:1px;background:rgba(201,164,106,.35)}
+#hub{place-items:start center}.hubin{margin:auto}
