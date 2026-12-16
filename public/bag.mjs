@@ -52,18 +52,19 @@ export function createBag(env) {
   function removeKind(k, n) { let c = 0; for (const arr of [G.bag, G.spent]) { for (let i = arr.length - 1; i >= 0 && c < n; i--) if (arr[i] === k) { arr.splice(i, 1); c++; } } return c; }
   function giveItem(it) { G.items.push(it); addTokens(it.add); if (it.heal) removeKind('w', it.heal); }
   const heal = n => removeKind('w', n);
-  function newRun(startIdx) {
-    G = { depth: 1, bag: [], spent: [], tray: [], items: [], enemy: null, sel: null, log: [], dodge: false, bosses: 0, doors: [], done: false };
-    addTokens({ r: 4, g: 4, b: 3 }); giveItem(ITEMS[startIdx]);
+  function newRun(cls) {
+    const C = CLASSES[cls];
+    G = { depth: 1, cls, phase: 'pull', bag: [], spent: [], tray: [], items: [{ n: C.n, ...C.pas }], enemy: null, log: [], dodge: false, stun: false, bosses: 0, doors: [], done: false };
+    addTokens(C.start);
     nextDoors();
   }
   const log = t => { G.log.unshift(t); G.log = G.log.slice(0, 4); };
 
   /* ---------- rooms ---------- */
   function nextDoors() {
-    G.sel = null; G.tray = []; G.bag = G.bag.concat(G.spent); G.spent = [];
+    G.phase = 'pull'; G.tray = []; G.bag = G.bag.concat(G.spent); G.spent = [];
     if (G.depth % 5 === 0) G.doors = [{ k: 'boss' }]; else {
-      const pool = ['fight', 'fight', 'fight', 'chest', 'chest', 'camp', 'shrine'], d = [];
+      const pool = ['fight', 'fight', 'fight', 'chest', 'shop', 'camp', 'shrine'], d = [];
       while (d.length < 3) { const k = pick(pool); if (d.filter(x => x.k === k).length < (k === 'fight' ? 2 : 1)) d.push({ k }); }
       if (!d.some(x => x.k === 'fight')) d[0] = { k: 'fight' };
       G.doors = d;
@@ -75,52 +76,70 @@ export function createBag(env) {
     const base = boss ? BOSSES[(dep / 5 - 1) % 3] : pick(FOES.filter(f => f.from <= dep));
     const sc = boss ? Math.floor((dep - 5) / 15) * 8 : 0;
     G.enemy = { ...base, hp: base.hp + Math.floor(dep * (boss ? 0.5 : 0.9)) + sc, dmg: base.dmg + Math.floor(dep / (boss ? 8 : 4)), arm: base.arm || 0 };
-    G.enemy.max = G.enemy.hp; G.enemy.intent = rollIntent(); G.spent = []; G.tray = []; G.sel = null; G.dodge = false; G.log = [];
+    G.enemy.max = G.enemy.hp; G.enemy.turn = 0; G.enemy.intent = intentAt(G.enemy, 0); G.spent = []; G.tray = []; G.phase = 'pull'; G.stun = false; G.dodge = false; G.log = [];
     log(boss ? `${base.e} ${base.n} blocks the stairs.` : `${base.e} A ${base.n} lunges out of the dark.`); view = 'fight'; render();
   }
-  const rollIntent = () => G.enemy.dmg + (Math.random() < 0.25 ? 1 : 0);
+  // Enemies follow a visible three-beat pattern (light, light, heavy) and grow bolder the longer a fight drags on.
+  const intentAt = (e, k) => { const d = e.dmg, plan = e.boss ? [d, d + 1, d + 3] : [d, d, d + 2], t = e.turn + k; return plan[t % 3] + Math.floor(t / 5); };
+  const strike = (e, intent) => { const hits = e.flurry ? 2 : 1, per = e.flurry ? Math.ceil(intent / 2) : intent, w = Math.max(e.boss ? 1 : 0, per - sum('arm') - (e.sticky ? 1 : 0)); return { hits, per, w, total: w * hits, fat: e.sticky && (e.boss || per - sum('arm') > 0) ? 1 : 0 }; };
 
-  /* ---------- fighting ---------- */
-  const ACTS = {
-    attack: { n: 'Attack', e: '⚔️', col: 'r', need: () => 2 },
-    cast: { n: 'Cast', e: '✨', col: 'b', need: () => 2 },
-    dodge: { n: 'Dodge', e: '💨', col: 'g', need: () => 2 },
-    flee: { n: 'Flee', e: '🏃', col: 'g', need: () => Math.max(1, 3 - sum('flee')) },
+  /* ---------- fighting: pull first, then choose a move (Yahtzee style) ---------- */
+  const CLASSES = {
+    fighter: { n: 'Fighter', e: '⚔️', start: { r: 6, g: 3, b: 2 }, pas: { atk: 1 }, blurb: 'Starts with lots of 🔴. All weapon attacks hit +1.' },
+    wizard: { n: 'Wizard', e: '🧙', start: { r: 2, g: 3, b: 6 }, pas: { sp: 1 }, blurb: 'Starts with lots of 🔵. All spells hit +1.' },
+    thief: { n: 'Thief', e: '🥷', start: { r: 2, g: 6, b: 3 }, pas: { flee: 1, grab: 1 }, blurb: 'Starts with lots of 🟢. Pull 1 extra token, flee for 1 less.' },
   };
-  const actDesc = k => ({ attack: `${3 + sum('atk')} dmg (armor blocks some)`, cast: `${4 + sum('sp')} dmg, ignores armor`, dodge: 'avoid the next hit', flee: 'leave, no loot' }[k]);
+  const hit = (e, base, pierce) => { const d = pierce ? base : Math.max(1, base - e.arm); e.hp -= d; return d; };
+  const MOVES = [
+    { id: 'strike', n: 'Strike', e: '⚔️', c: () => ({ r: 2 }), d: () => `${3 + sum('atk')} dmg`, run: e => log(`You strike for ${hit(e, 3 + sum('atk'))}.`) },
+    { id: 'power', n: 'Power Strike', e: '🔨', c: () => ({ r: 3 }), d: () => `${6 + sum('atk')} dmg`, run: e => log(`A crushing blow for ${hit(e, 6 + sum('atk'))}!`) },
+    { id: 'cast', n: 'Cast', e: '✨', c: () => ({ b: 2 }), d: () => `${4 + sum('sp')} dmg, ignores armor`, run: e => log(`Magic burns for ${hit(e, 4 + sum('sp'), 1)}.`) },
+    { id: 'dodge', n: 'Dodge', e: '💨', c: () => ({ g: 2 }), d: () => 'avoid the next hit', run: () => { G.dodge = true; log('You ready yourself to slip the blow.'); } },
+    { id: 'flee', n: 'Flee', e: '🏃', c: () => ({ g: Math.max(1, 3 - sum('flee')) }), d: () => 'leave, no loot', run: () => { log('You bolt for the stairs.'); G.depth++; nextDoors(); return 'left'; } },
+    { id: 'cleave', n: 'Cleave', cls: 'fighter', e: '🪓', c: () => ({ r: 4 }), d: () => `${10 + sum('atk')} dmg`, run: e => log(`CLEAVE! ${hit(e, 10 + sum('atk'))} damage.`) },
+    { id: 'bash', n: 'Shield Bash', cls: 'fighter', e: '🛡️', c: () => ({ r: 2, g: 1 }), d: () => `${3 + sum('atk')} dmg and the foe loses its attack`, run: e => { G.stun = true; log(`Bash for ${hit(e, 3 + sum('atk'))}. It reels.`); } },
+    { id: 'wind', n: 'Second Wind', cls: 'fighter', e: '😤', c: () => ({ r: 2, b: 1 }), d: () => 'heal 3 wounds', run: () => { heal(3); log('You breathe through the pain. Heal 3.'); } },
+    { id: 'surge', n: 'Arcane Surge', cls: 'wizard', e: '🌩️', c: () => ({ b: 3 }), d: () => `${8 + sum('sp')} dmg, ignores armor`, run: e => log(`Arcane Surge for ${hit(e, 8 + sum('sp'), 1)}!`) },
+    { id: 'nova', n: 'Frost Nova', cls: 'wizard', e: '❄️', c: () => ({ b: 2, g: 1 }), d: () => `${3 + sum('sp')} dmg and the foe loses its attack`, run: e => { G.stun = true; log(`Frost for ${hit(e, 3 + sum('sp'), 1)}. It freezes solid.`); } },
+    { id: 'mend', n: 'Mend', cls: 'wizard', e: '💚', c: () => ({ b: 2, r: 1 }), d: () => 'heal 3 wounds', run: () => { heal(3); log('Warm light knits you up. Heal 3.'); } },
+    { id: 'stab', n: 'Backstab', cls: 'thief', e: '🗡️', c: () => ({ g: 2, r: 1 }), d: () => '7 dmg, ignores armor', run: e => log(`Backstab for ${hit(e, 7, 1)}!`) },
+    { id: 'smoke', n: 'Smoke Bomb', cls: 'thief', e: '💣', c: () => ({ g: 3 }), d: () => 'dodge the next hit and deal 2', run: e => { G.dodge = true; log(`Smoke! You vanish and nick it for ${hit(e, 2, 1)}.`); } },
+    { id: 'pilfer', n: 'Pilfer', cls: 'thief', e: '🪙', c: () => ({ g: 2, b: 1 }), d: () => 'lift 2 treasure (score, but dead weight)', run: () => { G.bag.push('t', 't'); log('Light fingers. +2 treasure in the bag.'); } },
+  ];
+  const myMoves = () => MOVES.filter(m => !m.cls || m.cls === G.cls);
+  const canPay = m => Object.entries(m.c()).every(([k, n]) => count(G.tray, k) >= n);
+  const costSize = m => Object.values(m.c()).reduce((a, b) => a + b, 0);
   function pull() {
-    if (view !== 'fight' || !G.sel) return;
-    const a = ACTS[G.sel];
-    if (!G.bag.length) { log('The bag is empty! You fumble at nothing.'); return failTurn('Out of tokens.'); }
+    if (view !== 'fight' || G.phase !== 'pull') return;
+    if (!G.bag.length) { log('The bag is empty! You fumble at nothing.'); return failTurn('Nothing left to pull.'); }
     G.tray.push(G.bag.splice(rnd(G.bag.length), 1)[0]);
-    const junk = count(G.tray, 'w') + count(G.tray, 'f');
-    if (junk >= stumbleAt()) { log('You pull too much junk and STUMBLE!'); return failTurn('Stumbled.'); }
-    if (G.tray.length >= grabMax() && count(G.tray, a.col) < a.need()) { log('Out of breath. The moment passes.'); return failTurn('Out of breath.'); }
+    if (count(G.tray, 'w') + count(G.tray, 'f') >= stumbleAt()) { log('You pull too much junk and STUMBLE!'); return failTurn('Stumbled.'); }
+    if (G.tray.length >= grabMax()) { G.phase = 'act'; log('Your hands are full. Choose a move.'); }
     render();
   }
-  function failTurn(why) { G.bag = G.bag.concat(G.tray); G.tray = []; G.sel = null; log(`Turn wasted. ${why}`); enemyTurn(); }
-  function commit() {
-    const a = ACTS[G.sel], n = count(G.tray, a.col); if (n < a.need()) return;
-    const extra = n - a.need(), used = G.tray.filter(x => x === a.col), rest = G.tray.filter(x => x !== a.col);
-    G.spent = G.spent.concat(used); G.bag = G.bag.concat(rest); G.tray = []; const k = G.sel; G.sel = null; const e = G.enemy;
-    if (k === 'attack') { const d = Math.max(1, 3 + sum('atk') + extra - e.arm); e.hp -= d; log(`You strike for ${d}${extra ? ` (${extra} extra pull${extra > 1 ? 's' : ''}!)` : ''}.`); }
-    else if (k === 'cast') { const d = 4 + sum('sp') + extra; e.hp -= d; log(`Magic burns for ${d}.`); }
-    else if (k === 'dodge') { G.dodge = true; log('You ready yourself to slip the next blow.'); if (extra) { e.hp -= extra; log(`...and counter for ${extra}.`); } }
-    else if (k === 'flee') { log('You bolt for the stairs.'); G.depth++; return nextDoors(); }
+  function stopPull() { if (view === 'fight' && G.phase === 'pull' && G.tray.length) { G.phase = 'act'; render(); } }
+  function failTurn(why) { G.bag = G.bag.concat(G.tray); G.tray = []; G.phase = 'pull'; log(`Turn wasted. ${why}`); enemyTurn(); }
+  function use(id) {
+    const m = MOVES.find(x => x.id === id); if (!m || view !== 'fight' || G.phase !== 'act' || !canPay(m) || (id === 'flee' && G.enemy.boss)) return;
+    const need = { ...m.c() }, keep = [];
+    G.tray.forEach(k => { if (need[k] > 0) { need[k]--; G.spent.push(k); } else keep.push(k); });
+    G.bag = G.bag.concat(keep); G.tray = []; G.phase = 'pull'; const e = G.enemy;
+    if (m.run(e) === 'left') return;
     if (e.hp <= 0) return win();
     enemyTurn();
   }
-  function breath() { if (view !== 'fight' || G.sel) return; G.bag = G.bag.concat(G.spent); G.spent = []; G.bag.push('f'); log('You catch your breath. Tokens return, but you gain 1 fatigue.'); enemyTurn(); }
+  function pass() { if (view !== 'fight' || G.phase !== 'act') return; G.bag = G.bag.concat(G.tray); G.tray = []; G.phase = 'pull'; log('Nothing useful. You hold back and the turn slips by.'); enemyTurn(); }
+  function breath() { if (view !== 'fight' || G.phase !== 'pull' || G.tray.length) return; G.bag = G.bag.concat(G.spent); G.spent = []; G.bag.push('f'); log('You catch your breath. Tokens return, but you gain 1 fatigue.'); enemyTurn(); }
   function enemyTurn() {
     const e = G.enemy;
-    if (G.dodge) { log(`${e.n} swings and misses.`); G.dodge = false; }
+    if (G.stun) { log(`${e.n} is stunned and loses its attack.`); G.stun = false; G.dodge = false; }
+    else if (G.dodge) { log(`${e.n} swings and misses.`); G.dodge = false; }
     else {
-      const hits = e.flurry ? 2 : 1; let dealt = 0;
-      for (let i = 0; i < hits; i++) { const per = e.flurry ? 1 : e.intent, d = Math.max(e.boss ? 1 : 0, per - sum('arm') - (e.sticky ? 1 : 0)); dealt += d; for (let j = 0; j < d; j++) G.bag.push('w'); }
-      if (e.sticky && (e.boss || e.intent - sum('arm') > 0)) G.bag.push('f');
-      log(dealt || e.sticky ? `${e.n} hits you: ${dealt ? '+' + dealt + ' wound' + (dealt > 1 ? 's' : '') : 'no wounds'}${e.sticky ? ' but +1 fatigue sticks to you' : ''}.` : `${e.n} hits your armor for nothing.`);
+      const x = strike(e, e.intent), dealt = x.total;
+      for (let j = 0; j < dealt; j++) G.bag.push('w'); if (x.fat) G.bag.push('f');
+      log(dealt || x.fat ? `${e.n} hits you: ${dealt ? '+' + dealt + ' wound' + (dealt > 1 ? 's' : '') : 'no wounds'}${x.fat ? ' and +1 fatigue sticks to you' : ''}.` : `${e.n} hits your armor for nothing.`);
     }
-    e.intent = rollIntent();
+    e.turn++; e.intent = intentAt(e, 0);
     if (wounds() >= WCAP) return die();
     render();
   }
@@ -144,36 +163,39 @@ export function createBag(env) {
   }
   function render() {
     if (!root) return; bar.innerHTML = barHtml();
-    const v = { menu: vMenu, doors: vDoors, fight: vFight, reward: vReward, chest: vChest, camp: vCamp, shrine: vShrine, end: vEnd }[view]; main.innerHTML = v(); bind();
+    const v = { menu: vMenu, doors: vDoors, fight: vFight, reward: vReward, chest: vChest, camp: vCamp, shrine: vShrine, shop: vShop, end: vEnd }[view]; main.innerHTML = v(); bind();
   }
   function vMenu() {
     const b = best();
     return `<div class="bcMenu"><small>A PUSH-YOUR-LUCK DUNGEON CRAWL</small><h1>Bag Crawler</h1>
-      <p>Your whole body is a bag of tokens. Every move means pulling blind. 🔴 Strength attacks, 🟢 Agility dodges and flees, 🔵 Magic casts. Wounds <i class="bt w"></i> and fatigue <i class="bt f"></i> clog the bag, and treasure <i class="bt t"></i> is dead weight that does nothing but make it harder to find what you need.</p>
-      <p>Pull too much junk and you stumble and lose your turn. Dive as deep as you dare, rob the boss, and walk out with as much treasure as you can carry. Die, and the dungeon keeps it.</p>
-      <p class="bcPick">Pick your starting gear:</p><div class="bcRow">${[0, 4, 2].map(i => `<button class="bcBtn" data-start="${i}">${ITEMS[i].e} ${ITEMS[i].n}<small>${ITEMS[i].d}</small></button>`).join('')}</div>
+      <p>Your whole body is a bag of tokens. Each turn you pull tokens blind and decide when to stop, then spend what you pulled on a move. 🔴 Strength hits, 🟢 Agility dodges and flees, 🔵 Magic casts, and each class has special combos. Wounds <i class="bt w"></i> and fatigue <i class="bt f"></i> clog the bag, and treasure <i class="bt t"></i> is dead weight that does nothing but make it harder to find what you need.</p>
+      <p>Pull too much junk and you stumble and lose your turn. Anything you pull but do not spend goes back in the bag. Dive as deep as you dare, rob the boss, and walk out with as much treasure as you can carry. Die, and the dungeon keeps it.</p>
+      <p class="bcPick">Choose your class:</p><div class="bcRow">${Object.entries(CLASSES).map(([k, c]) => `<button class="bcBtn cls" data-cls="${k}">${c.e} ${c.n}<span class="bcDist">${toks(Array(c.start.r).fill('r'))}${toks(Array(c.start.g).fill('g'))}${toks(Array(c.start.b).fill('b'))}</span><small>${c.blurb}</small></button>`).join('')}</div>
       ${b.score ? `<em>Best score ${b.score} · deepest ${b.depth}</em>` : ''}<button class="bcBtn alt" data-exit="1">‹ Back to games</button></div>`;
   }
-  const DOOR = { fight: ['⚔️', 'A growl behind the door'], chest: ['📦', 'A glint of treasure'], camp: ['🔥', 'Warm firelight'], shrine: ['⛩️', 'A humming shrine'], boss: ['🚪', 'The boss door. Huge and cold.'] };
+  const DOOR = { fight: ['⚔️', 'A growl behind the door'], chest: ['📦', 'A glint of treasure'], camp: ['🔥', 'Warm firelight'], shrine: ['⛩️', 'A humming shrine'], shop: ['🧌', 'A merchant who wants your gold'], boss: ['🚪', 'The boss door. Huge and cold.'] };
   function vDoors() {
-    return `<div class="bcScene"><h2>${G.depth % 5 === 0 ? 'The stairs are guarded.' : 'Three doors. Pick one.'}</h2><div class="bcRow">${G.doors.map((d, i) => `<button class="bcDoor" data-door="${i}"><span>${DOOR[d.k][0]}</span><b>${d.k === 'fight' ? 'Monster' : d.k === 'chest' ? 'Treasure' : d.k === 'camp' ? 'Campfire' : d.k === 'shrine' ? 'Shrine' : 'BOSS'}</b><small>${DOOR[d.k][1]}</small></button>`).join('')}</div>
+    return `<div class="bcScene"><h2>${G.depth % 5 === 0 ? 'The stairs are guarded.' : 'Three doors. Pick one.'}</h2><div class="bcRow">${G.doors.map((d, i) => `<button class="bcDoor" data-door="${i}"><span>${DOOR[d.k][0]}</span><b>${d.k === 'fight' ? 'Monster' : d.k === 'chest' ? 'Treasure' : d.k === 'camp' ? 'Campfire' : d.k === 'shrine' ? 'Shrine' : d.k === 'shop' ? 'Merchant' : 'BOSS'}</b><small>${DOOR[d.k][1]}</small></button>`).join('')}</div>
       ${bagPanel()}<div class="bcRow"><button class="bcBtn alt" data-leave="1">🚪 Leave the dungeon with ${gold()} 💰 (score ${gold() * 10 + G.depth * 5 + G.bosses * 20})</button></div></div>`;
   }
+  function intentTxt(e, k) { const x = strike(e, intentAt(e, k)), base = (e.turn + k) % 3 === 2; const w = x.total ? `${x.total} wound${x.total > 1 ? 's' : ''}` : 'no wounds'; return `${base ? '⚠️ ' : ''}${w}${x.fat ? ' + fatigue' : ''}`; }
   function vFight() {
-    const e = G.enemy, pc = Math.max(0, e.hp) / e.max * 100, a = G.sel && ACTS[G.sel];
+    const e = G.enemy, pc = Math.max(0, e.hp) / e.max * 100;
+    const junk = count(G.tray, 'w') + count(G.tray, 'f'), n = G.bag.length, pctOf = k => n ? Math.round(count(G.bag, k) / n * 100) : 0, junkP = n ? Math.round((count(G.bag, 'w') + count(G.bag, 'f')) / n * 100) : 0;
+    const slots = Array.from({ length: grabMax() }, (_, i) => G.tray[i] ? tok(G.tray[i], 'pop') : '<i class="bt empty"></i>').join('');
     let body;
-    if (!a) {
-      body = `<div class="bcRow acts">${Object.keys(ACTS).map(k => { const x = ACTS[k]; const dis = k === 'flee' && e.boss; return `<button class="bcAct" data-act="${k}" ${dis ? 'disabled' : ''}><b>${x.e} ${x.n}</b><span>${toks(Array(x.need()).fill(x.col))}</span><small>${dis ? 'cannot flee a boss' : actDesc(k)}</small></button>`; }).join('')}</div>
-        <div class="bcRow"><button class="bcBtn alt" data-breath="1">😮‍💨 Catch your breath (tokens return, +1 fatigue)</button></div>`;
+    if (G.phase === 'pull') {
+      body = `<div class="bcPull"><div class="bcNeed">👜 Pull tokens, then choose a move. <small>Stop whenever you like.</small></div><div class="bcTray">${slots}</div>
+        <div class="bcMeter">Junk <b class="${junk >= stumbleAt() - 1 ? 'warn' : ''}">${junk}/${stumbleAt()}</b> before you stumble · next pull: ${pctOf('r')}% 🔴 ${pctOf('g')}% 🟢 ${pctOf('b')}% 🔵 ${junkP}% junk</div>
+        <div class="bcRow"><button class="bcBtn big" data-pull="1">👜 Pull a token</button><button class="bcBtn go" data-stop="1" ${G.tray.length ? '' : 'disabled'}>✋ Stop &amp; choose</button></div>
+        ${G.tray.length ? '' : '<div class="bcRow"><button class="bcBtn alt" data-breath="1">😮‍💨 Catch your breath (tokens return, +1 fatigue)</button></div>'}</div>`;
     } else {
-      const have = count(G.tray, a.col), need = a.need(), junk = count(G.tray, 'w') + count(G.tray, 'f'), pu = G.bag.length ? Math.round(count(G.bag, a.col) / G.bag.length * 100) : 0, junkP = G.bag.length ? Math.round((count(G.bag, 'w') + count(G.bag, 'f')) / G.bag.length * 100) : 0;
-      const slots = Array.from({ length: grabMax() }, (_, i) => G.tray[i] ? tok(G.tray[i], 'pop') : '<i class="bt empty"></i>').join('');
-      const full = G.tray.length >= grabMax();
-      body = `<div class="bcPull"><div class="bcNeed">${a.e} ${a.n}: need ${toks(Array(need).fill(a.col))} <small>(${have}/${need}) · extra ${ICON[a.col]} add power</small></div><div class="bcTray">${slots}</div>
-        <div class="bcMeter">Junk <b class="${junk >= stumbleAt() - 1 ? 'warn' : ''}">${junk}/${stumbleAt()}</b> before you stumble · next pull: ${pu}% ${ICON[a.col]}, ${junkP}% junk</div>
-        <div class="bcRow"><button class="bcBtn big" data-pull="1" ${full ? 'disabled' : ''}>👜 Pull a token</button><button class="bcBtn go" data-commit="1" ${have < need ? 'disabled' : ''}>✔ Commit</button>${G.tray.length ? '' : '<button class="bcBtn alt" data-cancel="1">Back</button>'}</div></div>`;
+      const mv = myMoves().map(m => ({ m, ok: canPay(m) && !(m.id === 'flee' && e.boss) })).sort((a, b) => (b.ok - a.ok) || (costSize(b.m) - costSize(a.m)));
+      body = `<div class="bcPull"><div class="bcNeed">Your pull: <small>pick one move. Unspent tokens go back in the bag.</small></div><div class="bcTray">${toks(G.tray)}</div>
+        <div class="acts">${mv.map(({ m, ok }) => `<button class="bcAct${m.cls ? ' sp' : ''}" data-use="${m.id}" ${ok ? '' : 'disabled'}><b>${m.e} ${m.n}</b><span>${toks(Object.entries(m.c()).flatMap(([k, c]) => Array(c).fill(k)))}</span><small>${m.id === 'flee' && e.boss ? 'cannot flee a boss' : m.d()}</small></button>`).join('')}</div>
+        <div class="bcRow"><button class="bcBtn alt" data-pass="1">Pass (waste the turn)</button></div></div>`;
     }
-    return `<div class="bcFight"><div class="bcFoe"><div class="bcFoeE">${e.e}</div><div class="bcFoeI"><b>${e.n}${e.boss ? ' · BOSS' : ''}</b><div class="bcHp"><i style="width:${pc}%"></i></div><small>${Math.max(0, e.hp)}/${e.max} HP${e.arm ? ` · armor ${e.arm}` : ''}${e.sticky ? ' · sticky (fatigue, 1 less wound)' : ''}${e.flurry ? ' · flurry' : ''}</small><div class="bcIntent">${G.dodge ? '💨 You are ready to dodge.' : `Next: ${e.flurry ? 'two hits of 1' : 'hits for ' + Math.max(e.boss ? 1 : 0, e.intent - sum('arm') - (e.sticky ? 1 : 0)) + (e.sticky ? ' + 1 fatigue' : '') + (sum('arm') ? ' (after armor)' : '')}`}</div></div></div>
+    return `<div class="bcFight"><div class="bcFoe"><div class="bcFoeE">${e.e}</div><div class="bcFoeI"><b>${e.n}${e.boss ? ' · BOSS' : ''}</b><div class="bcHp"><i style="width:${pc}%"></i></div><small>${Math.max(0, e.hp)}/${e.max} HP${e.arm ? ` · armor ${e.arm}` : ''}${e.sticky ? ' · sticky (fatigue, 1 less wound)' : ''}${e.flurry ? ' · flurry' : ''}</small><div class="bcIntent">${G.stun ? '❄️ It is stunned and will lose its attack.' : G.dodge ? '💨 You are ready to dodge.' : `Next: ${intentTxt(e, 0)} · then: ${intentTxt(e, 1)}`}</div></div></div>
       <div class="bcLog">${G.log.map((l, i) => `<p style="opacity:${1 - i * 0.22}">${l}</p>`).join('')}</div>${body}${bagPanel()}</div>`;
   }
   function vReward() {
@@ -189,6 +211,14 @@ export function createBag(env) {
   function vCamp() {
     return `<div class="bcScene"><h2>🔥 A quiet campfire</h2><p>You sit. The dungeon holds its breath.</p><div class="bcRow"><button class="bcBtn" data-camp="0">Rest<small>Heal 4 wounds and 2 fatigue</small></button><button class="bcBtn" data-camp="1">Train<small>Add ${tok('r')}${tok('g')}${tok('b')} to the bag</small></button></div></div>`;
   }
+  function vShop() {
+    G.shopItems = G.shopItems || threeItems(); const g = gold();
+    const row = (id, label, sub, cost) => `<button class="bcBtn" data-shop="${id}" ${g >= cost ? '' : 'disabled'}>${label}<small>${sub}</small><span class="bcCost">${cost} ${tok('t')}</span></button>`;
+    return `<div class="bcScene"><h2>🧌 The Merchant</h2><p>Treasure is score, but it is also dead weight in your bag. Spend it to travel lighter. You have <b>${g}</b> ${tok('t')}.</p><div class="bcRow">
+      ${row('heal', '🩹 Bandages', 'Heal 3 wounds', 1)}${row('purge', '🧂 Smelling salts', 'Remove 3 fatigue', 1)}${row('add', '🎲 Weighted tokens', 'Add 2 of your class colour', 2)}</div>
+      <p>Gear:</p><div class="bcRow">${G.shopItems.map((it, i) => `<button class="bcBtn item" data-shopi="${i}" ${g >= 3 ? '' : 'disabled'}>${it.e} ${it.n}<small>${it.d}</small><span class="bcCost">3 ${tok('t')}</span></button>`).join('')}</div>
+      <div class="bcRow"><button class="bcBtn go" data-leaveshop="1">Move on ›</button></div></div>`;
+  }
   function vShrine() {
     G.shrine = G.shrine || threeItems();
     return `<div class="bcScene"><h2>⛩️ A humming shrine</h2><p>Take one gift.</p><div class="bcRow">${G.shrine.map((it, i) => `<button class="bcBtn item" data-shr="${i}">${it.e} ${it.n}<small>${it.d}</small></button>`).join('')}</div></div>`;
@@ -200,12 +230,14 @@ export function createBag(env) {
   }
   function bind() {
     const on = (sel, fn) => main.querySelectorAll(sel).forEach(b => { b.onclick = () => fn(b); });
-    on('[data-start]', b => { newRun(+b.dataset.start); });
+    on('[data-cls]', b => { newRun(b.dataset.cls); });
     on('[data-exit]', () => { stop(); onExit(); });
-    on('[data-door]', b => { const d = G.doors[+b.dataset.door]; if (d.k === 'fight') startFight(false); else if (d.k === 'boss') startFight(true); else { if (d.k === 'shrine') G.shrine = null; view = d.k; render(); } });
+    on('[data-door]', b => { const d = G.doors[+b.dataset.door]; if (d.k === 'fight') startFight(false); else if (d.k === 'boss') startFight(true); else { if (d.k === 'shrine') G.shrine = null; if (d.k === 'shop') G.shopItems = null; view = d.k; render(); } });
     on('[data-leave]', () => leave());
-    on('[data-act]', b => { G.sel = b.dataset.act; render(); });
-    on('[data-pull]', () => pull()); on('[data-commit]', () => commit()); on('[data-cancel]', () => { G.sel = null; render(); }); on('[data-breath]', () => breath());
+    on('[data-pull]', () => pull()); on('[data-stop]', () => stopPull()); on('[data-use]', b => use(b.dataset.use)); on('[data-pass]', () => pass()); on('[data-breath]', () => breath());
+    on('[data-shop]', b => { const id = b.dataset.shop, c = id === 'add' ? 2 : 1; if (gold() < c) return; removeKind('t', c); if (id === 'heal') heal(3); else if (id === 'purge') removeKind('f', 3); else { const col = G.cls === 'fighter' ? 'r' : G.cls === 'wizard' ? 'b' : 'g'; G.bag.push(col, col); } render(); });
+    on('[data-shopi]', b => { if (gold() < 3) return; removeKind('t', 3); const i = +b.dataset.shopi; giveItem(G.shopItems[i]); G.shopItems.splice(i, 1); render(); });
+    on('[data-leaveshop]', () => { G.depth++; nextDoors(); });
     on('[data-item]', b => { giveItem(G.reward.items[+b.dataset.item]); G.reward.took = true; render(); });
     on('[data-next]', () => { G.depth++; nextDoors(); });
     on('[data-chest]', b => { const k = +b.dataset.chest; if (k < 2) { const n = k ? 6 : 3, trap = Math.random() < (k ? 0.65 : 0.35), w = k ? 3 : 2; for (let i = 0; i < n; i++) G.bag.push('t'); if (trap) { for (let i = 0; i < w; i++) G.bag.push('w'); if (wounds() >= WCAP) return die(); } } G.depth++; nextDoors(); });
@@ -218,7 +250,7 @@ export function createBag(env) {
     root.innerHTML = '<div class="bcTop"><button class="bcBack" id="bcBack">‹ Menu</button><div class="bcBar" id="bcBar"></div></div><div class="bcMain" id="bcMain"></div>';
     document.body.appendChild(root); main = root.querySelector('#bcMain'); bar = root.querySelector('#bcBar');
     root.querySelector('#bcBack').onclick = () => { if (view === 'menu') { stop(); onExit(); } else { view = 'menu'; render(); } };
-    window.addEventListener('keydown', e => { if (!running) return; if (e.key === 'Escape') { if (view === 'menu') { stop(); onExit(); } else { view = 'menu'; render(); } } else if ((e.key === ' ' || e.key === 'p') && view === 'fight' && G.sel && !(document.activeElement && document.activeElement.tagName === 'BUTTON')) { pull(); e.preventDefault(); } else if (e.key === 'Enter' && view === 'fight' && G.sel) commit(); });
+    window.addEventListener('keydown', e => { if (!running) return; if (e.key === 'Escape') { if (view === 'menu') { stop(); onExit(); } else { view = 'menu'; render(); } } else if ((e.key === ' ' || e.key === 'p') && view === 'fight' && G.phase === 'pull' && !(document.activeElement && document.activeElement.tagName === 'BUTTON')) { pull(); e.preventDefault(); } else if (e.key === 'Enter' && view === 'fight') stopPull(); });
   }
   function open() { if (!root) build(); root.hidden = false; document.body.classList.add('bcOn'); running = true; view = 'menu'; G = null; render(); }
   function stop() { running = false; if (root) root.hidden = true; document.body.classList.remove('bcOn'); }

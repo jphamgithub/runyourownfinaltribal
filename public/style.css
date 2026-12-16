@@ -421,3 +421,8 @@ body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
 
 .hubcat{font:600 13px Cinzel,serif;letter-spacing:.28em;text-transform:uppercase;color:var(--ember,#ff9a3c);margin:26px 0 2px;display:flex;align-items:center;gap:12px}.hubcat::before,.hubcat::after{content:'';flex:1;height:1px;background:rgba(201,164,106,.35)}
 #hub{place-items:start center}.hubin{margin:auto}
+
+.bcBtn.cls{flex:1 1 150px;max-width:200px}.bcDist{display:flex;flex-wrap:wrap;justify-content:center;max-width:150px}.bcDist .bt{width:14px;height:14px;margin:1px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.bcAct.sp{border-color:#ffd24a;background:#46345f}.bcAct span .bt{width:18px;height:18px}
+
+.bcCost{margin-top:2px}
