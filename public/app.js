@@ -2438,6 +2438,7 @@ function openHost() {
   const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}</small></span><span class="acts">${moves}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
   openModal(`<h2>Host controls</h2><p class="sub">${esc(s.name)} · only you see this panel.</p>
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
+    <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
     <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
     <h3>The vote</h3>
@@ -2466,6 +2467,9 @@ function openHost() {
   const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };
   const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };
   const fsz = $('#fsz', sheet); if (fsz) fsz.onchange = async () => { if (await act(api.host('seats', { n: +fsz.value }), `Final ${fsz.value} it is.`)) again(); else again(); };
+  const rnb = $('#rnb', sheet), rnm = $('#rnm', sheet);
+  const doRename = async () => { const nm = rnm.value.trim().replace(/\s+/g, ' '); if (nm === s.name) return toast('That is already the name.'); if (await act(api.host('rename', { name: nm }), 'Renamed to ' + nm + '.')) again(); };
+  rnb.onclick = doRename; rnm.onkeydown = e => { if (e.key === 'Enter') doRename(); };
   const allv = $('#allv', sheet); if (allv) allv.onclick = openSeasons;
   $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };
   armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });

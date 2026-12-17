@@ -437,3 +437,5 @@ body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
 .bcAct.star{border-color:#ffd24a;box-shadow:0 0 0 2px rgba(255,210,74,.4)}
 .bcHelp{align-items:stretch;text-align:left}.bcHelp h2{text-align:center}.bcStep1{padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.28)}.bcStep1 b{color:#ffd24a}.bcStep1 p{margin:4px 0 0;font-size:14px;text-align:left}
 .bcEasy{font-style:normal;font-size:10px;background:#2f7a43;border-radius:8px;padding:1px 6px;margin-left:4px;vertical-align:middle}
+
+.rnbox input{flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(201,164,106,.4);border-radius:8px;color:inherit;padding:8px 10px;font:inherit}
