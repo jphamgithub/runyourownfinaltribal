@@ -439,3 +439,8 @@ body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
 .bcEasy{font-style:normal;font-size:10px;background:#2f7a43;border-radius:8px;padding:1px 6px;margin-left:4px;vertical-align:middle}
 
 .rnbox input{flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(201,164,106,.4);border-radius:8px;color:inherit;padding:8px 10px;font:inherit}
+/* Bag Crawler isometric view */
+.bcView{position:relative;width:100%;height:clamp(230px,40vh,380px);background:#07050b;border-bottom:2px solid #3a2f1a;overflow:hidden}
+.bcView[hidden]{display:none}
+.bcView canvas{width:100%;height:100%;display:block;touch-action:manipulation}
+.bcConfirm{background:rgba(30,20,10,.92);border:2px solid #a88a4a;border-radius:10px;padding:10px;margin:0 0 8px;text-align:center}
