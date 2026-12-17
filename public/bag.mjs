@@ -56,7 +56,7 @@ export function createBag(env) {
 
   /* ---------- state ---------- */
   let root, main, bar, G, view = 'menu', running = false;
-  let mode = 'free', ascSel = 0;
+  let mode = 'free', ascSel = 0, tips = (() => { try { return localStorage.getItem('ryoft-bag-tips') !== 'off'; } catch (e) { return true; } })();
   const sum = f => G.items.reduce((a, i) => a + (i[f] || 0), 0);
   const count = (arr, k) => arr.filter(x => x === k).length;
   const total = () => G.bag.length + G.spent.length + G.tray.length;
@@ -211,17 +211,17 @@ export function createBag(env) {
   }
   function render() {
     if (!root) return; bar.innerHTML = barHtml();
-    const v = { menu: vMenu, doors: vDoors, fight: vFight, reward: vReward, chest: vChest, camp: vCamp, shrine: vShrine, shop: vShop, end: vEnd }[view]; main.innerHTML = v(); bind();
+    const v = { help: vHelp, menu: vMenu, doors: vDoors, fight: vFight, reward: vReward, chest: vChest, camp: vCamp, shrine: vShrine, shop: vShop, end: vEnd }[view]; main.innerHTML = (['menu', 'help', 'end'].includes(view) ? '' : tipHtml()) + v(); bind();
   }
   function vMenu() {
     const b = best(), td = today(), unlocked = b.asc || 0; if (ascSel > unlocked) ascSel = unlocked;
     const dd = b.daily && b.daily.date === td ? b.daily.score : 0;
     return `<div class="bcMenu"><small>A PUSH-YOUR-LUCK DUNGEON CRAWL</small><h1>Bag Crawler</h1>
-      <p>Your whole body is a bag of tokens. Each turn you pull tokens blind and decide when to stop, then spend what you pulled on a move. 🔴 Strength hits, 🟢 Agility dodges and flees, 🔵 Magic casts, and each class has special combos. Wounds <i class="bt w"></i> and fatigue <i class="bt f"></i> clog the bag, and treasure <i class="bt t"></i> is dead weight that does nothing but make it harder to find what you need.</p>
-      <p>Pull too much junk and you stumble and lose your turn. Anything you pull but do not spend goes back in the bag. Foes are weak to one kind of damage and resist another, and they telegraph every attack. Dive as deep as you dare, rob the boss, and walk out with as much treasure as you can carry. Die, and the dungeon keeps it.</p>
+      <p><b>Goal:</b> dive down the dungeon, beat monsters, grab treasure, and escape alive. Your health is a bag of tokens, and every turn you pull from it blind.</p>
+      <div class="bcRow"><button class="bcBtn go" data-help="1">❓ How to play</button><button class="bcBtn alt" data-tips="1">💡 Tips: ${tips ? 'on' : 'off'}</button></div>
       <div class="bcRow bcModes"><button class="bcBtn ${mode === 'free' ? 'go' : 'alt'}" data-mode="free">🎲 Free dive<small>A fresh random dungeon</small></button><button class="bcBtn ${mode === 'daily' ? 'go' : 'alt'}" data-mode="daily">📅 Daily dungeon<small>${td}: same dungeon for everyone${dd ? ` · your best ${dd}` : ''}</small></button></div>
       ${unlocked ? `<div class="bcAsc"><button class="bcStep" data-asc="-1" ${ascSel <= 0 ? 'disabled' : ''}>−</button><div><b>Difficulty ${ascSel}</b> ${ascSel ? `· score ×${1 + 0.25 * ascSel}` : ''}<small>${ASC.slice(0, ascSel + 1).slice(-1)[0]}${ascSel > 1 ? ' (plus every lower level)' : ''}</small></div><button class="bcStep" data-asc="1" ${ascSel >= unlocked ? 'disabled' : ''}>+</button></div>` : '<small class="bcHint">Escape alive after robbing a boss to unlock a harder difficulty.</small>'}
-      <p class="bcPick">Choose your class:</p><div class="bcRow">${Object.entries(CLASSES).map(([k, c]) => `<button class="bcBtn cls" data-cls="${k}">${c.e} ${c.n}<span class="bcDist">${toks(Array(c.start.r).fill('r'))}${toks(Array(c.start.g).fill('g'))}${toks(Array(c.start.b).fill('b'))}</span><small>${c.blurb}</small></button>`).join('')}</div>
+      <p class="bcPick">Choose your class:</p><div class="bcRow">${Object.entries(CLASSES).map(([k, c]) => `<button class="bcBtn cls" data-cls="${k}">${c.e} ${c.n}${k === 'fighter' ? ' <em class="bcEasy">easiest</em>' : ''}<span class="bcDist">${toks(Array(c.start.r).fill('r'))}${toks(Array(c.start.g).fill('g'))}${toks(Array(c.start.b).fill('b'))}</span><small>${c.blurb}</small></button>`).join('')}</div>
       ${b.score ? `<em>Best free-dive score ${b.score} · deepest ${b.depth}</em>` : ''}<button class="bcBtn alt" data-exit="1">‹ Back to games</button></div>`;
   }
   const DOOR = { fight: ['⚔️', 'A growl behind the door'], chest: ['📦', 'A glint of treasure'], camp: ['🔥', 'Warm firelight'], shrine: ['⛩️', 'A humming shrine'], shop: ['🧌', 'A merchant who wants your gold'], boss: ['🚪', 'The boss door. Huge and cold.'] };
@@ -241,6 +241,40 @@ export function createBag(env) {
       return `<div class="bcOddsR${miss === 0 ? ' rdy' : ''}"><span class="n">${m.e} ${m.n}</span><span class="c">${chips}</span><span class="s">${st}</span></div>`;
     }).join('')}</div>`;
   }
+  // Casual-friendly coaching: one plain sentence for whatever screen you are on.
+  function bestMove() {
+    const ok = myMoves().filter(m => canPay(m) && !(m.id === 'flee' && G.enemy.boss)); if (!ok.length) return null;
+    const heals = ok.filter(m => ['wind', 'mend'].includes(m.id)); if (wounds() >= 9 && heals.length) return heals[0];
+    const dmg = ok.filter(m => m.type); if (dmg.length) { const val = m => { const e = G.enemy; return (m.type ? dmgVs(e, { strike: 3, power: 6, cast: 4, cleave: 10, bash: 3, surge: 8, nova: 3, stab: 7, smoke: 2 }[m.id] + (m.type === 'phys' ? sum('atk') : m.type === 'magic' ? sum('sp') : 0), m.type, ['cast', 'surge', 'nova', 'stab', 'smoke'].includes(m.id)) : 0) * 10 - costSize(m); }; return dmg.sort((a, b) => val(b) - val(a))[0]; }
+    return ok[0];
+  }
+  function tipText() {
+    if (view === 'doors') return G.depth === 1 ? 'Pick a door. Monster doors give treasure and upgrades. Campfires heal. When you have enough treasure, tap Leave to bank your score. If you die, you lose it.' : 'Pick a door, or tap Leave to cash out your treasure.';
+    if (view === 'reward') return 'Free upgrade! Pick one. Most add tokens to your bag, which means more moves.';
+    if (view === 'chest') return 'Treasure adds to your score but also clogs your bag. Bigger loot means a bigger risk of a trap.';
+    if (view === 'camp') return 'Safe spot. Rest heals you, or Train adds one of each colour token for better turns.';
+    if (view === 'shop') return 'Spend treasure to heal, clear fatigue or buy gear. Anything you skip is gone when you leave.';
+    if (view === 'shrine') return 'A free gift. Pick one.';
+    if (view !== 'fight') return '';
+    const e = G.enemy;
+    if (G.phase === 'act') { const b = bestMove(); return b ? `Pick a move. The ⭐ one is the best you can afford right now (${b.n}). Tokens you do not use go back in the bag.` : 'Nothing you pulled makes a move. Tap Pass. The tokens go back and you try again next turn.'; }
+    if (!G.tray.length) return `Your turn! Tap Pull to grab a random token from your bag. 🔴 red = attack, 🟢 green = dodge or run, 🔵 blue = magic. ${e.weak ? `This ${e.n} is weak to ${TY[e.weak].split(' ')[1]}.` : ''}`;
+    const b = bestMove(), junk = count(G.tray, 'w') + count(G.tray, 'f');
+    if (junk >= stumbleAt() - 1) return `Careful! ${junk} junk tokens (☠ or z). One more and you stumble and lose the turn. Tap Stop & choose now.`;
+    if (b) return `You can already do ${b.n}. Tap Stop & choose to use it, or pull more for a stronger move. Pulling junk (☠ z) is the risk.`;
+    return 'Keep pulling until you have a matching set, like 2 red for a Strike. The odds panel below shows your chances.';
+  }
+  const tipHtml = () => { const t = tips ? tipText() : ''; return t ? `<div class="bcTip">💡 ${t}</div>` : ''; };
+  function vHelp() {
+    return `<div class="bcScene bcHelp"><h2>How to play</h2>
+      <div class="bcStep1"><b>1. The goal</b><p>Fight your way down the dungeon, collect treasure ${tok('t')}, then tap <b>Leave</b> to bank it. Die and you lose the treasure. Deeper floors mean a higher score.</p></div>
+      <div class="bcStep1"><b>2. Your health is a bag</b><p>Everything you have is a bag of tokens. ${tok('r')} red attacks, ${tok('g')} green dodges or runs, ${tok('b')} blue casts magic. Being hit adds wounds ${tok('w')} to the bag. You die at 16 wounds.</p></div>
+      <div class="bcStep1"><b>3. Each turn: pull, stop, choose</b><p>Tap <b>Pull</b> to grab a random token. Keep pulling for a stronger set, then tap <b>Stop &amp; choose</b> and spend them on a move. Example: 2 ${tok('r')} = Strike. Unused tokens go back in the bag.</p></div>
+      <div class="bcStep1"><b>4. Watch out for junk</b><p>Wounds ${tok('w')}, fatigue ${tok('f')} and coins ${tok('t')} do nothing and make good pulls rarer. Pull 4 wounds or fatigue in one turn and you stumble and lose it.</p></div>
+      <div class="bcStep1"><b>5. Read the monster</b><p>The monster card shows its next two attacks and what it is weak to. Use that damage type for big hits. A ⚠️ means a heavy attack is coming.</p></div>
+      <div class="bcStep1"><b>New? Start with the Fighter.</b><p>Tips appear on every screen and the ⭐ marks the best move you can afford. You can switch tips off from the menu.</p></div>
+      <div class="bcRow"><button class="bcBtn go" data-helpback="1">Got it</button></div></div>`;
+  }
   function vFight() {
     const e = G.enemy, pc = Math.max(0, e.hp) / e.max * 100;
     const junk = count(G.tray, 'w') + count(G.tray, 'f'), n = G.bag.length, pctOf = k => n ? Math.round(count(G.bag, k) / n * 100) : 0, junkP = n ? Math.round((count(G.bag, 'w') + count(G.bag, 'f')) / n * 100) : 0;
@@ -253,8 +287,8 @@ export function createBag(env) {
         ${G.tray.length ? '' : '<div class="bcRow"><button class="bcBtn alt" data-breath="1">😮‍💨 Catch your breath (tokens return, +1 fatigue)</button></div>'}</div>${oddsPanel()}`;
     } else {
       const mv = myMoves().map(m => ({ m, ok: canPay(m) && !(m.id === 'flee' && e.boss) })).sort((a, b) => (b.ok - a.ok) || (costSize(b.m) - costSize(a.m)));
-      body = `<div class="bcPull"><div class="bcNeed">Your pull: <small>pick one move. Unspent tokens go back in the bag.</small></div><div class="bcTray">${toks(G.tray)}</div>
-        <div class="acts">${mv.map(({ m, ok }) => `<button class="bcAct${m.cls ? ' sp' : ''}" data-use="${m.id}" ${ok ? '' : 'disabled'}><b>${m.e} ${m.n}</b><span>${toks(Object.entries(m.c()).flatMap(([k, c]) => Array(c).fill(k)))}</span><small>${m.id === 'flee' && e.boss ? 'cannot flee a boss' : m.d()}</small></button>`).join('')}</div>
+      const star = bestMove(); body = `<div class="bcPull"><div class="bcNeed">Your pull: <small>pick one move. Unspent tokens go back in the bag.</small></div><div class="bcTray">${toks(G.tray)}</div>
+        <div class="acts">${mv.map(({ m, ok }) => `<button class="bcAct${m.cls ? ' sp' : ''}${star && star.id === m.id ? ' star' : ''}" data-use="${m.id}" ${ok ? '' : 'disabled'}><b>${star && star.id === m.id ? '⭐ ' : ''}${m.e} ${m.n}</b><span>${toks(Object.entries(m.c()).flatMap(([k, c]) => Array(c).fill(k)))}</span><small>${m.id === 'flee' && e.boss ? 'cannot flee a boss' : m.d()}</small></button>`).join('')}</div>
         <div class="bcRow"><button class="bcBtn alt" data-pass="1">Pass (waste the turn)</button></div></div>`;
     }
     const traits = `${e.weak ? ` · weak to ${TY[e.weak]}` : ''}${e.res ? ` · resists ${TY[e.res]}` : ''}`;
@@ -303,6 +337,9 @@ export function createBag(env) {
     on('[data-cls]', b => { newRun(b.dataset.cls); });
     on('[data-mode]', b => { mode = b.dataset.mode; render(); });
     on('[data-asc]', b => { ascSel = Math.max(0, Math.min(best().asc || 0, ascSel + +b.dataset.asc)); render(); });
+    on('[data-help]', () => { view = 'help'; const b = best(); b.seen = 1; putBest(b); render(); });
+    on('[data-helpback]', () => { view = 'menu'; render(); });
+    on('[data-tips]', () => { tips = !tips; try { localStorage.setItem('ryoft-bag-tips', tips ? 'on' : 'off'); } catch (e) { /* ignore */ } render(); });
     on('[data-exit]', () => { stop(); onExit(); });
     on('[data-door]', b => { const d = G.doors[+b.dataset.door]; if (d.k === 'fight') startFight(false); else if (d.k === 'boss') startFight(true); else { if (d.k === 'shrine') G.shrine = null; if (d.k === 'shop') G.shopItems = null; view = d.k; render(); } });
     on('[data-leave]', () => leave());
@@ -324,7 +361,7 @@ export function createBag(env) {
     root.querySelector('#bcBack').onclick = () => { if (view === 'menu') { stop(); onExit(); } else { view = 'menu'; render(); } };
     window.addEventListener('keydown', e => { if (!running) return; if (e.key === 'Escape') { if (view === 'menu') { stop(); onExit(); } else { view = 'menu'; render(); } } else if ((e.key === ' ' || e.key === 'p') && view === 'fight' && G.phase === 'pull' && !(document.activeElement && document.activeElement.tagName === 'BUTTON')) { pull(); e.preventDefault(); } else if (e.key === 'Enter' && view === 'fight') stopPull(); });
   }
-  function open() { if (!root) build(); root.hidden = false; document.body.classList.add('bcOn'); running = true; view = 'menu'; G = null; render(); }
+  function open() { if (!root) build(); root.hidden = false; document.body.classList.add('bcOn'); running = true; view = best().seen ? 'menu' : 'help'; G = null; render(); }
   function stop() { running = false; if (root) root.hidden = true; document.body.classList.remove('bcOn'); }
   // exposed for tests only
   const _t = { st: () => ({ view, G }), view: () => view, unlock: n => { const b = best(); b.asc = n; putBest(b); }, setMode: m => { mode = m; } };
