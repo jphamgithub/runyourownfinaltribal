@@ -444,3 +444,21 @@ body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
 .bcView[hidden]{display:none}
 .bcView canvas{width:100%;height:100%;display:block;touch-action:manipulation}
 .bcConfirm{background:rgba(30,20,10,.92);border:2px solid #a88a4a;border-radius:10px;padding:10px;margin:0 0 8px;text-align:center}
+/* Closet Polish */
+body.plOn>*:not(#polishc):not(#toast){visibility:hidden!important}
+#polishc{position:fixed;inset:0;z-index:60;background:#14101c;color:#f1e9d8;overflow:auto;font-family:Inter,system-ui,sans-serif}
+#polishc[hidden]{display:none}
+.plTop{display:flex;align-items:center;gap:12px;padding:10px 12px;position:sticky;top:0;background:#14101cee;z-index:2}
+.plBody{max-width:560px;margin:0 auto;padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 30px)}
+.plStart h1{margin:8px 0}.plStart p,.plStart li{color:#cfc6dc;line-height:1.45}
+.plDrop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:30px 14px;margin:14px 0;border:2px dashed #a88a4a;border-radius:14px;background:#201a2e;cursor:pointer}
+.plDrop span{font-size:42px}.plDrop small{color:#a89fb8}.plDrop input{display:none}
+.plStage{background:conic-gradient(#2a2438 25%,#231e30 0 50%,#2a2438 0 75%,#231e30 0) 0 0/20px 20px;border-radius:10px;overflow:hidden;display:flex;justify-content:center}
+.plStage canvas{max-width:100%;max-height:56vh;display:block}
+.plRow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.plBtn{background:#2a2240;color:#f1e9d8;border:1px solid #5a4a7a;border-radius:10px;padding:10px 12px;font:600 14px Inter,sans-serif;cursor:pointer;touch-action:manipulation;user-select:none}
+.plBtn.on{background:#4a3a78;border-color:#a88a4a}.plBtn.go{background:#a88a4a;color:#1a1208;border-color:#a88a4a}
+.plSl label{display:grid;grid-template-columns:120px 1fr 34px;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+.plSl em{font-style:normal;color:#a89fb8;text-align:right;font-size:12px}.plSl input{width:100%}
+.plMsg{min-height:22px;color:#ffd24a;margin-top:8px}
+.plBtn.big{flex:1;padding:16px;font-size:17px}.plMore{margin:8px 0}.plMore summary{cursor:pointer;color:#a89fb8;padding:6px 0}.plMsg.ok{color:#7fe69a}
