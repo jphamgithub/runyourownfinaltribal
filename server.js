@@ -3,6 +3,7 @@
 // or a free hosted Turso database when DATABASE_URL is set), and emails results when a host ends a vote.
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const compression = require('compression');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -77,7 +78,7 @@ const nodemailer = require('nodemailer');
   const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at, idol: !!r.idol });
   const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look, u.flame_until FROM members m JOIN users u ON u.id = m.user_id';
   const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats', moon: 'moon', weather: 'weather' };
-  const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until', stepGoal: 'step_goal', shareSteps: 'share_steps', syncHash: 'sync_hash' };
+  const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until', stepGoal: 'step_goal', shareSteps: 'share_steps', syncHash: 'sync_hash', hash: 'hash' };
   const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
   const patch = async (table, cols, id, p) => {
     const keys = Object.keys(p).filter(k => cols[k]);
@@ -187,10 +188,20 @@ const nodemailer = require('nodemailer');
     await store.updateSeason(s.id, { emailedAt: mailer ? Date.now() : null, emailNote: note });
   }
 
+  /* ---------- passwords: scrypt for new hashes, bcrypt still accepted and upgraded on login ---------- */
+  const SC = { N: 32768, r: 8, p: 3 };
+  const scr = (pw, salt, n) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, { N: SC.N, r: SC.r, p: SC.p, maxmem: 128 * 1024 * 1024 }, (e, k) => e ? no(e) : ok(k)));
+  const hashPw = async pw => { const salt = crypto.randomBytes(16); return `scrypt$${SC.N}$${SC.r}$${SC.p}$${salt.toString('base64')}$${(await scr(pw, salt)).toString('base64')}`; };
+  const checkPw = async (pw, h) => {
+    if (typeof h === 'string' && h.startsWith('scrypt$')) { const [, N, r, p, salt, key] = h.split('$'); if (+N !== SC.N || +r !== SC.r || +p !== SC.p) return false; const k = await scr(pw, Buffer.from(salt, 'base64')); const want = Buffer.from(key, 'base64'); return k.length === want.length && crypto.timingSafeEqual(k, want); }
+    return bcrypt.compare(pw, h);
+  };
+
   /* ---------- app ---------- */
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use(compression());
   app.use(express.json({ limit: '1mb' }));
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -251,7 +262,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/register', handle(async (req, res, me, b) => {
     limited(req, 20, 'Too many sign-ups from here — wait a few minutes.').n++;
     const v = await E.validateSignup(b, store);
-    const hash = await bcrypt.hash(v.password, 10);
+    const hash = await hashPw(v.password);
     const u = await E.register(store, v, hash, b.challengeMs, { admin: ADMINS.length ? ADMINS.includes(v.username.toLowerCase()) : undefined });
     await startSession(res, u);
     return u;
@@ -260,9 +271,10 @@ const nodemailer = require('nodemailer');
   app.post('/api/login', handle(async (req, res, me, b) => {
     const a = limited(req, 10, 'Too many tries — wait 15 minutes and try again.');
     const u = (await store.getUserByName(b.username)) || (await store.getUserByEmail(b.username));
-    const ok = u && await bcrypt.compare(String(b.password || ''), u.hash);
+    const ok = u && await checkPw(String(b.password || ''), u.hash);
     if (!ok) { a.n++; throw new E.GameError('Wrong username or password.', 401); }
     attempts.delete(req.ip);
+    if (!String(u.hash).startsWith('scrypt$')) { try { await store.updateUser(u.id, { hash: await hashPw(String(b.password)) }); } catch (e) { /* keep the old hash */ } }
     await startSession(res, u);
     return u;
   }));
@@ -353,9 +365,15 @@ const nodemailer = require('nodemailer');
 
   const pub = path.join(__dirname, 'public');
   app.use(express.static(pub, {
-    setHeaders: (res, p) => { if (p.endsWith('.mjs')) res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); }
+    extensions: ['html'],
+    setHeaders: (res, p) => {
+      if (p.endsWith('.mjs')) res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+      // code and pages are revalidated every visit (cheap 304s thanks to ETag); icons and images can sit in the cache
+      res.setHeader('Cache-Control', /\.(png|ico|svg|webp|jpg|woff2?)$/.test(p) ? 'public, max-age=604800' : 'no-cache');
+    }
   }));
-  app.get('*', (req, res) => res.sendFile(path.join(pub, 'index.html')));
+  app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(pub, 'index.html')); });
+  app.use((req, res) => { res.status(404).sendFile(path.join(pub, '404.html')); });
 
   app.listen(PORT, () => console.log(`Run Your Own Final Tribal is live on http://localhost:${PORT}${mailer ? '' : '  (email not configured)'}`));
 })();
