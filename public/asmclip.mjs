@@ -176,7 +176,7 @@ export function createAsmClip(env) {
       <div class="acFoot">Tap SNAP, or press Space / Enter. R restarts after game over.</div>`;
     document.body.appendChild(root); pre = root.querySelector('#acPre');
     root.querySelector('#acBack').onclick = () => { stop(); onExit(); };
-    const snap = e => { e.preventDefault(); keys.push(32); };
+    const snap = e => { e.preventDefault(); keys.push(32); if (window.RYO) RYO.sfx('snip'); };
     root.querySelector('#acSnap').addEventListener('pointerdown', snap);
     pre.addEventListener('pointerdown', snap);
     window.addEventListener('keydown', e => { if (!running) return; if (e.code === 'Space' || e.key === 'Enter' || e.key.toLowerCase() === 'r') { e.preventDefault(); keys.push(32); } });

@@ -60,7 +60,7 @@ export function createPolish({ onExit } = {}) {
   function rebuild(first) {
     if (!srcImg) return; big = drawTo(srcImg, MAXW, P.square); small = drawTo(srcImg, PREV, P.square);
     stats = analyse(small.g.getImageData(0, 0, small.c.width, small.c.height).data);
-    $('#plStart').hidden = true; $('#plEdit').hidden = false; if (first) { msg(''); sync(); } paint(); $('#plDone').textContent = 'Polished and ready. Tap download to save it.';
+    $('#plStart').hidden = true; $('#plEdit').hidden = false; if (first) { msg(''); sync(); } paint(); $('#plDone').textContent = 'Polished and ready. Tap download to save it.'; if (first && window.RYO) RYO.sfx('good');
   }
   function msg(t) { const m = $('#plMsg'); if (m) m.textContent = t; }
   function sync() {
@@ -69,7 +69,7 @@ export function createPolish({ onExit } = {}) {
   }
   function download() {
     if (!big) return; const d = big.g.getImageData(0, 0, big.c.width, big.c.height), res = process(d, P), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-    c.toBlob(b => { if (!b) return msg('Could not save the photo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}-polished.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg(`Saved ${c.width}×${c.height} JPG. Upload it to your Poshmark listing.`); }, 'image/jpeg', 0.93);
+    c.toBlob(b => { if (!b) return msg('Could not save the photo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}-polished.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (window.RYO) RYO.sfx('coin'); msg(`Saved ${c.width}×${c.height} JPG. Upload it to your Poshmark listing.`); }, 'image/jpeg', 0.93);
   }
   function build() {
     root = document.createElement('div'); root.id = 'polishc'; root.hidden = true;

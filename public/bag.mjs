@@ -252,13 +252,14 @@ export function createBag(env) {
       if (d <= sp) { h.x = h.tx; h.y = h.ty; h.tx = null; h.moving = false; const cb = SC.cb; SC.cb = null; if (cb) cb(); }
       else { h.x += dx / d * sp; h.y += dy / d * sp; h.moving = true; h.walk += dt * 11; h.face = dx - dy >= 0 ? 1 : -1; }
     } else h.moving = false;
-    h.flash = Math.max(0, h.flash - dt * 4); h.cast = Math.max(0, h.cast - dt * 2); SC.shake = Math.max(0, SC.shake - dt);
+    h.flash = Math.max(0, h.flash - dt * 4); h.cast = Math.max(0, h.cast - dt * 2); SC.shake = (window.RYO && RYO.calm) ? 0 : Math.max(0, SC.shake - dt);
     const f = SC.foe; if (f) f.flash = Math.max(0, f.flash - dt * 4);
     // fx queue, one at a time
     h.ox = h.oy = 0; h.hop = 0; if (f && !f.dead) { f.ox = f.oy = 0; }
     if (!SC.cur && SC.q.length) SC.cur = SC.q.shift();
     const c = SC.cur;
     if (c) {
+      if (!c.s) { c.s = 1; const R = window.RYO; if (R) R.sfx({ atk: 'hit', cast: 'magic', foehit: 'hurt', foemiss: 'whoosh', dodge: 'whoosh', heal: 'good', foedie: 'win', herodie: 'lose', stumble: 'bad', spawn: 'blip', stun: 'pop' }[c.k] || 'tap'); }
       c.t += dt; const p = Math.min(1, c.t / c.dur), D = dirToFoe(), sn = Math.sin(Math.min(1, p / 0.6) * Math.PI);
       if (c.k === 'atk') { const reach = c.d.type === 'sneak' ? 3.4 : 2.7; h.ox = D.x * reach * sn; h.oy = D.y * reach * sn; h.alpha = c.d.type === 'sneak' ? 1 - 0.5 * sn : 1; if (p >= 0.3 && !c.fired) { c.fired = true; impactFoe(c.d); } }
       else if (c.k === 'cast') { h.cast = 1; if (p >= 0.12 && p < 0.62) { const q = (p - 0.12) / 0.5, a = P(h.x, h.y, 46), b = P(f.x, f.y, 40); SC.orb = { x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q - Math.sin(q * Math.PI) * 18 * scl, col: c.d.col || '#7fb2ff' }; } else SC.orb = null; if (p >= 0.62 && !c.fired) { c.fired = true; SC.orb = null; impactFoe(c.d); } }

@@ -6,6 +6,7 @@ import { createRomeo } from './romeo.mjs';
 import { createZone } from './zone.mjs';
 import { createBag } from './bag.mjs';
 import { createPolish } from './polish.mjs';
+import { createKit } from './kit.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -2497,6 +2498,7 @@ const STEPS_ON = false;   // the Apple Health step tracker stays off
 const HUB_ON = true;      // the landing page: Survivor vote or the Step Simulator
 const FN = () => 'Final ' + ((typeof S !== 'undefined' && S && S.seats) || 4);
 let hubOpen = HUB_ON, stepsOpen = false, stepsData = null;
+const kit = createKit(); window.RYO = kit;
 const hub = document.createElement('div'); hub.id = 'hub';
 hub.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-tribal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-5 .3 1.5 1 2 2 2-.5-3 0-6 1-8z"/></symbol><symbol id="i-sim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></symbol><symbol id="i-shave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17L17 5l2 2L7 19zM4 20l3-1-2-2zM11 11l2 2"/></symbol><symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM8.5 7.5L21 18M8.5 16.5L21 6"/></symbol><symbol id="i-romeo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16zM9 15l6-6M11 10l3 3M8 13l3 3"/></symbol><symbol id="i-zone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c0-1.5 2-1.5 2 0s-3 3-4 0 1-5 4-5 6 4 5 7-4 7-8 6-7-5-6-9"/></symbol><symbol id="i-bag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7a4 4 0 0 1 8 0M6 7h12l1 13H5zM9 12h6"/></symbol><symbol id="i-polish" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 3v4M17 5h4"/></symbol></defs></svg><div class="hubin"><p class="kick">Welcome</p><h1>Pick your game</h1>
   <button class="hubcard" data-go="tribal"><span class="em" aria-hidden="true"><svg width="28" height="28"><use href="#i-tribal"/></svg></span><b>Run Your Own Final Tribal</b><small>Host a vote, sit on the jury, read the cases and cast your parchment at the fire.</small></button>
@@ -2512,7 +2514,7 @@ if (HUB_ON) document.body.appendChild(hub);
 requestAnimationFrame(() => { const bt = document.getElementById('boot'); if (bt) { bt.style.opacity = '0'; setTimeout(() => bt.remove(), 450); } });
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
-function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); polishGame.stop(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); polishGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
 function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
@@ -2523,7 +2525,7 @@ const sim = createSim({
 });
 const shaveGame = createShave({ toast, onExit: () => showHub() });
 const clipGame = createAsmClip({ onExit: () => showHub() });
-function enterClip() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); }
+function enterClip() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); kit.attach(document.getElementById('asmclip')); }
 const romeoGame = createRomeo({ onExit: () => showHub() });
 if (location.hash.includes('rmdebug')) window.__rm = romeoGame;
 const zoneGame = createZone({ onExit: () => showHub() });
@@ -2531,13 +2533,13 @@ if (location.hash.includes('zndebug')) window.__zn = zoneGame;
 const bagGame = createBag({ onExit: () => showHub() });
 const polishGame = createPolish({ onExit: () => showHub() });
 if (location.hash.includes('pldebug')) window.__pl = polishGame;
-function enterPolish() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; polishGame.open(); }
+function enterPolish() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; polishGame.open(); kit.attach(document.getElementById('polishc')); }
 if (location.hash.includes('bcdebug')) window.__bc = bagGame;
-function enterBag() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; bagGame.open(); }
-function enterZone() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; zoneGame.open(); }
-function enterRomeo() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; romeoGame.open(); }
-function enterShave() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); }
-function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); }
+function enterBag() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; bagGame.open(); kit.attach(document.getElementById('bagc')); }
+function enterZone() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; zoneGame.open(); kit.attach(document.getElementById('zone')); }
+function enterRomeo() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; romeoGame.open(); kit.attach(document.getElementById('romeo')); }
+function enterShave() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); kit.attach(document.getElementById('shave'), { bottom: 12 }); }
+function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); kit.attach(document.getElementById('sim'), { top: 54, left: 8 }); }
 async function openSimBoard() {
   let r; try { r = await api.simGet(); } catch (x) { return toast(x.message); }
   const tier = n => [[45000, 'Billionaire Palace'], [30000, 'Mansion'], [22000, 'Luxury Estate'], [15000, 'Dream Home'], [10000, 'Nice House'], [6000, 'Cozy Home'], [3000, 'Starter Home'], [1500, 'Fixer-Upper'], [0, 'Dump']].find(t => n >= t[0])[1];

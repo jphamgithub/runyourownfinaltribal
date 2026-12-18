@@ -487,3 +487,8 @@ button,[role=button],a{touch-action:manipulation}
 .hubfoot a:hover{color:var(--ember);text-decoration:underline}
 #hub .kick{font-size:13px;letter-spacing:.3em;text-transform:uppercase}
 #hub{background:radial-gradient(ellipse at 50% 12%,#3a1c0c,#120c0a 70%)}
+/* shared game chrome */
+.kitBtn{position:fixed;z-index:90;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;border:1px solid rgba(201,164,106,.45);background:rgba(20,14,10,.78);color:#f1e6d2;cursor:pointer;backdrop-filter:blur(4px)}
+.kitPop{position:fixed;z-index:91;width:min(260px,calc(100vw - 16px));padding:8px 12px;border-radius:12px;border:1px solid rgba(201,164,106,.45);background:rgba(20,14,10,.96);color:#f1e6d2;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.kitPop[hidden]{display:none}
+.kitRow{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}.kitRow input{width:20px;height:20px;accent-color:#ff9a3c}

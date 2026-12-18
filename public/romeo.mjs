@@ -198,7 +198,7 @@ export function createRomeo(env) {
 
   /* ---------- game logic ---------- */
   const money = n => (n < 0 ? '-$' : '$') + Math.abs(n);
-  function say(t, ms = 3200) { hud.msg.textContent = t; hud.msg.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => hud.msg.classList.remove('show'), ms); }
+  function say(t, ms = 3200) { if (window.RYO) RYO.sfx(/New thing/.test(t) ? 'good' : 'blip'); hud.msg.textContent = t; hud.msg.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => hud.msg.classList.remove('show'), ms); }
   function did(id) { if (S.done.has(id)) return; S.done.add(id); say('✅ New thing: ' + THINGS[id] + '   (' + S.done.size + '/' + NTHINGS + ')', 3800); S.hype = clamp(S.hype + 3, 0, 100); paintHud(); }
   function fx(o) {
     if (o.money) S.money = Math.max(0, S.money + o.money); if (o.buzz) S.buzz = clamp(S.buzz + o.buzz, 0, 100); if (o.charm) S.charm = clamp(S.charm + o.charm, 0, 100);

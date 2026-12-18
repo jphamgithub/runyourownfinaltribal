@@ -59,9 +59,9 @@ export function createShave(env) {
     const q = [i];
     while (q.length) {
       const j = q.pop(); if (rev[j] || flag[j] || !inside[j]) continue;
-      rev[j] = true; when[j] = now + (j === i ? 0 : Math.random() * 120);
+      if (j === i && !mine[j] && window.RYO) RYO.sfx('pop'); rev[j] = true; when[j] = now + (j === i ? 0 : Math.random() * 120);
       for (let k = 0; k < 5; k++) particles.push({ i: j, x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 3, a: Math.random() * 6, life: 1 });
-      if (mine[j]) { hit[j] = true; lives--; try { navigator.vibrate && navigator.vibrate(60); } catch (e) { /* no vibration */ } toast(lives > 0 ? OUCH[(Math.random() * OUCH.length) | 0] : 'Too many cuts. The back wins.'); if (lives <= 0) { lose(now); return; } }
+      if (mine[j]) { hit[j] = true; lives--; if (window.RYO) RYO.sfx('boom'); toast(lives > 0 ? OUCH[(Math.random() * OUCH.length) | 0] : 'Too many cuts. The back wins.'); if (lives <= 0) { lose(now); return; } }
       else if (num[j] === 0) nbrs(j).forEach(k => { if (!rev[k]) q.push(k); });
     }
   }
@@ -73,10 +73,10 @@ export function createShave(env) {
   function check(now) {
     if (over) return;
     let left = 0; inside.forEach((v, i) => { if (v && !mine[i] && !rev[i]) left++; });
-    if (!left) { over = won = true; tEnd = now; inside.forEach((v, i) => { if (mine[i] && !rev[i]) flag[i] = true; }); finish(); }
+    if (!left) { if (window.RYO) RYO.sfx('win'); over = won = true; tEnd = now; inside.forEach((v, i) => { if (mine[i] && !rev[i]) flag[i] = true; }); finish(); }
     paintHud();
   }
-  function lose(now) { over = true; won = false; tEnd = now; finish(); }
+  function lose(now) { if (window.RYO) RYO.sfx('lose'); over = true; won = false; tEnd = now; finish(); }
   function finish() {
     paintHud();
     const el = tEnd - t0; let sub = '';
