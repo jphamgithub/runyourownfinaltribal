@@ -492,3 +492,10 @@ button,[role=button],a{touch-action:manipulation}
 .kitPop{position:fixed;z-index:91;width:min(260px,calc(100vw - 16px));padding:8px 12px;border-radius:12px;border:1px solid rgba(201,164,106,.45);background:rgba(20,14,10,.96);color:#f1e6d2;box-shadow:0 12px 30px rgba(0,0,0,.5)}
 .kitPop[hidden]{display:none}
 .kitRow{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}.kitRow input{width:20px;height:20px;accent-color:#ff9a3c}
+.plHold{position:absolute;inset:0;z-index:5;background:rgba(10,7,14,.94);display:grid;place-items:center;padding:16px}
+.plHoldIn{max-width:520px;text-align:center}.plHoldIn img{max-width:100%;max-height:60dvh;border-radius:10px;-webkit-touch-callout:default;user-select:auto}
+.lsWrap{margin-top:14px;padding:12px;border:1px solid #5a4a7a;border-radius:12px;background:#1b1626}.lsWrap[hidden]{display:none}.lsWrap summary{font-weight:700;color:#f1e9d8}
+.lsForm{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.lsForm label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#cfc6dc}.lsForm .wide{grid-column:1/-1}
+.lsForm input,.lsForm select{background:#120e1a;color:#f1e9d8;border:1px solid #5a4a7a;border-radius:8px;padding:10px;font:16px Inter,system-ui,sans-serif;min-height:44px;width:100%}
+.lsBox{margin-top:14px}.lsHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.lsHead small{flex:1;color:#a89fb8;min-width:120px}
+.lsCode{margin:6px 0 0;padding:12px;background:#0d0a13;border:1px solid #3a2f55;border-radius:10px;color:#e8e0f4;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;user-select:all}

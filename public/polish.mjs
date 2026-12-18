@@ -60,16 +60,82 @@ export function createPolish({ onExit } = {}) {
   function rebuild(first) {
     if (!srcImg) return; big = drawTo(srcImg, MAXW, P.square); small = drawTo(srcImg, PREV, P.square);
     stats = analyse(small.g.getImageData(0, 0, small.c.width, small.c.height).data);
-    $('#plStart').hidden = true; $('#plEdit').hidden = false; if (first) { msg(''); sync(); } paint(); $('#plDone').textContent = 'Polished and ready. Tap download to save it.'; if (first && window.RYO) RYO.sfx('good');
+    $('#plStart').hidden = true; $('#plEdit').hidden = false; $('#lsWrap').hidden = false; if (first) { msg(''); sync(); } paint(); $('#plDone').textContent = 'Polished and ready. Tap Save to Photos.'; if (first && window.RYO) RYO.sfx('good');
   }
   function msg(t) { const m = $('#plMsg'); if (m) m.textContent = t; }
   function sync() {
     SL.forEach(([k]) => { const e = $('#pl_' + k); if (e) { e.value = P[k]; e.nextElementSibling.textContent = Math.round(P[k] * 100); } });
     $('#plSq').classList.toggle('on', P.square); $('#plAuto').classList.toggle('on', P.auto > 0);
   }
-  function download() {
+  function makeBlob(cb) {
     if (!big) return; const d = big.g.getImageData(0, 0, big.c.width, big.c.height), res = process(d, P), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-    c.toBlob(b => { if (!b) return msg('Could not save the photo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}-polished.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (window.RYO) RYO.sfx('coin'); msg(`Saved ${c.width}×${c.height} JPG. Upload it to your Poshmark listing.`); }, 'image/jpeg', 0.93);
+    c.toBlob(b => { if (!b) return msg('Could not save the photo.'); cb(b, c.width, c.height); }, 'image/jpeg', 0.93);
+  }
+  function download() {
+    makeBlob((b, w, h) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}-polished.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (window.RYO) RYO.sfx('coin'); msg(`Saved ${w}×${h} JPG to your Downloads.`); });
+  }
+  // Websites cannot write to the camera roll directly. The share sheet can: on iPhone it offers "Save Image", on Android it offers Photos/Gallery.
+  function saveToPhotos() {
+    makeBlob(async (b, w, h) => {
+      const file = new File([b], `${name}-polished.jpg`, { type: 'image/jpeg' });
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); if (window.RYO) RYO.sfx('coin'); msg('Choose "Save Image" in the share sheet to put it in your camera roll.'); return; }
+      } catch (e) { if (e && e.name === 'AbortError') return; /* share failed, fall through to the press-and-hold screen */ }
+      showHold(b, w, h);
+    });
+  }
+  function showHold(b, w, h) {
+    const url = URL.createObjectURL(b), o = document.createElement('div'); o.className = 'plHold';
+    o.innerHTML = `<div class="plHoldIn"><img alt="Your polished photo" src="${url}"><p><b>Press and hold the photo</b>, then tap <b>Add to Photos</b> (iPhone) or <b>Download image</b> (Android) to put it in your camera roll.</p><button class="plBtn go big" type="button">Done</button></div>`;
+    o.querySelector('button').onclick = () => { o.remove(); URL.revokeObjectURL(url); }; root.appendChild(o); msg(`${w}×${h} photo ready.`);
+  }
+  /* ---------- listing text: title, description and keywords, built from a few quick answers ---------- */
+  const TYPES = {
+    dress: ['dress', 'midi dress', 'maxi dress', 'mini dress', 'sundress', 'cocktail dress', 'date night', 'wedding guest', 'summer', 'party dress'],
+    top: ['top', 'blouse', 'shirt', 'tee', 'tank', 'casual', 'work', 'going out', 'layering', 'basic'],
+    sweater: ['sweater', 'knit', 'cardigan', 'pullover', 'cozy', 'fall', 'winter', 'layering', 'soft', 'oversized'],
+    jeans: ['jeans', 'denim', 'high rise', 'skinny', 'straight leg', 'wide leg', 'boyfriend', 'casual', 'everyday', 'stretch'],
+    pants: ['pants', 'trousers', 'leggings', 'joggers', 'workwear', 'comfy', 'casual', 'stretch', 'high waist', 'athleisure'],
+    skirt: ['skirt', 'mini skirt', 'midi skirt', 'maxi skirt', 'a-line', 'pleated', 'summer', 'date night', 'casual', 'workwear'],
+    jacket: ['jacket', 'coat', 'blazer', 'puffer', 'outerwear', 'layering', 'fall', 'winter', 'streetwear', 'trendy'],
+    shoes: ['shoes', 'sneakers', 'boots', 'sandals', 'heels', 'flats', 'comfortable', 'casual', 'everyday', 'trendy'],
+    bag: ['bag', 'purse', 'handbag', 'crossbody', 'tote', 'shoulder bag', 'designer', 'everyday', 'travel', 'trendy'],
+    other: ['fashion', 'trendy', 'stylish', 'boutique', 'chic', 'must have', 'everyday', 'gift idea', 'closet staple', 'preloved'],
+  };
+  const COND = { nwt: ['NWT', 'Brand new with tags, never worn.'], nwot: ['NWOT', 'Brand new, never worn, tags removed.'], euc: ['EUC', 'Excellent used condition. Gently worn with plenty of life left.'], guc: ['GUC', 'Good used condition with normal signs of wear.'] };
+  const cap = s => String(s || '').trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  function listing(f) {
+    const brand = cap(f.brand), color = cap(f.color), item = cap(f.item), size = String(f.size || '').trim().toUpperCase(), c = COND[f.cond] || COND.euc, style = (f.style || '').trim();
+    const type = TYPES[f.type] || TYPES.other;
+    let parts = [brand, color, item || cap(type[0]), size && `Size ${size}`, c[0]].filter(Boolean), title = parts.join(' ');
+    while (title.length > 80 && parts.length > 3) { parts.splice(parts.length - 2 >= 3 ? parts.length - 2 : parts.length - 1, 1); title = parts.join(' '); }   // drop the least important words first, never past 80 characters (Poshmark's limit)
+    title = title.slice(0, 80).trim();
+    const mat = (f.material || '').trim(), meas = (f.measure || '').trim(), flaw = (f.flaws || '').trim();
+    const lines = [`${[brand, color, item || type[0]].filter(Boolean).join(' ')}${size ? ', size ' + size : ''}.`, c[1]];
+    if (mat) lines.push(`Material: ${mat}.`);
+    if (meas) lines.push(`Measurements: ${meas}.`);
+    if (flaw) lines.push(`Flaws: ${flaw}.`);   // only say what the seller told us
+    if (style) lines.push(`Great for ${style}.`);
+    lines.push('Bundle 2+ items to save. Questions? Just ask!');
+    const description = lines.join('\n');
+    const seen = new Set(), kw = [];
+    [brand, color, item, f.type === 'other' ? '' : f.type, ...style.split(/[,;]| and /), ...type, mat, c[0] === 'NWT' ? 'new with tags' : c[0] === 'NWOT' ? 'new without tags' : 'preloved', size && `size ${size}`, 'poshmark', 'boutique', 'sale'].forEach(w => {
+      const k = String(w || '').trim().toLowerCase(); if (k && k.length > 1 && !seen.has(k)) { seen.add(k); kw.push(k); }
+    });
+    return { title, description, keywords: kw.slice(0, 25).join(', '), hashtags: kw.slice(0, 12).map(k => '#' + k.replace(/[^a-z0-9]+/g, '')).join(' ') };
+  }
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e2) { /* manual copy */ } t.remove(); }
+    const o = btn.textContent; btn.textContent = 'Copied ✓'; if (window.RYO) RYO.sfx('coin'); setTimeout(() => { btn.textContent = o; }, 1500);
+  }
+  function makeListing() {
+    const g = id => ($('#' + id) ? $('#' + id).value : ''), f = { brand: g('lsBrand'), item: g('lsItem'), type: g('lsType'), color: g('lsColor'), size: g('lsSize'), cond: g('lsCond'), material: g('lsMat'), measure: g('lsMeas'), flaws: g('lsFlaw'), style: g('lsStyle') };
+    if (!f.brand && !f.item) { msg('Add at least the brand or the item name.'); return; }
+    const r = listing(f); msg('');
+    $('#lsOut').innerHTML = [['Title', r.title, `${r.title.length}/80 characters`], ['Description', r.description, `${r.description.length}/500 characters`], ['Keywords', r.keywords, 'Search words, separated by commas'], ['Hashtags', r.hashtags, 'Optional: paste at the end of the description']].map(([n, t, h], i) => `<div class="lsBox"><div class="lsHead"><b>${n}</b><small>${h}</small><button class="plBtn" type="button" data-copy="${i}">Copy</button></div><pre class="lsCode" tabindex="0"></pre></div>`).join('');
+    const texts = [r.title, r.description, r.keywords, r.hashtags];
+    $('#lsOut').querySelectorAll('.lsCode').forEach((pre, i) => { pre.textContent = texts[i]; });
+    $('#lsOut').querySelectorAll('[data-copy]').forEach(b => { b.onclick = () => copy(texts[+b.dataset.copy], b); });
   }
   function build() {
     root = document.createElement('div'); root.id = 'polishc'; root.hidden = true;
@@ -80,7 +146,15 @@ export function createPolish({ onExit } = {}) {
       <div id="plEdit" hidden><div class="plStage"><canvas id="plCv"></canvas></div>
       <div class="plRow"><button class="plBtn" id="plHold">👁 Hold to see original</button></div><div class="plMsg ok" id="plDone"></div>
       <details class="plMore"><summary>Fine-tune (optional)</summary><div class="plSl">${SL.map(([k, n, a, b]) => `<label><span>${n}</span><input type="range" id="pl_${k}" min="${a}" max="${b}" step="0.01"><em></em></label>`).join('')}</div><div class="plRow"><button class="plBtn" id="plAuto">🪄 Auto polish</button><button class="plBtn" id="plSq">⬜ Square crop</button><button class="plBtn" id="plReset">↺ Reset</button></div></details>
-      <div class="plRow"><button class="plBtn go big" id="plSave">⬇ Download polished photo</button><label class="plBtn">New photo<input type="file" id="plFile2" accept="image/*" hidden></label></div></div>
+      <div class="plRow"><button class="plBtn go big" id="plSave">📲 Save to Photos</button><button class="plBtn" id="plDl">⬇ Download file</button><label class="plBtn">New photo<input type="file" id="plFile2" accept="image/*" hidden></label></div></div>
+      <details class="plMore lsWrap" id="lsWrap" open hidden><summary>✍️ Write my listing (title, description, keywords)</summary>
+        <div class="lsForm"><label>Brand<input id="lsBrand" placeholder="Lululemon" autocomplete="off"></label><label>Item<input id="lsItem" placeholder="Align Leggings" autocomplete="off"></label>
+        <label>Kind<select id="lsType"><option value="dress">Dress</option><option value="top">Top</option><option value="sweater">Sweater</option><option value="jeans">Jeans</option><option value="pants">Pants / leggings</option><option value="skirt">Skirt</option><option value="jacket">Jacket / coat</option><option value="shoes">Shoes</option><option value="bag">Bag</option><option value="other">Other</option></select></label>
+        <label>Color<input id="lsColor" placeholder="Black" autocomplete="off"></label><label>Size<input id="lsSize" placeholder="M" autocomplete="off"></label>
+        <label>Condition<select id="lsCond"><option value="nwt">New with tags</option><option value="nwot">New without tags</option><option value="euc" selected>Excellent used</option><option value="guc">Good used</option></select></label>
+        <label>Material (optional)<input id="lsMat" placeholder="Nulu, 100% cotton" autocomplete="off"></label><label>Measurements (optional)<input id="lsMeas" placeholder="Waist 28 in, inseam 25 in" autocomplete="off"></label>
+        <label class="wide">Flaws (optional)<input id="lsFlaw" placeholder="Tiny pull near the hem" autocomplete="off"></label><label class="wide">Great for (optional)<input id="lsStyle" placeholder="yoga, travel, date night" autocomplete="off"></label></div>
+        <button class="plBtn go big" id="lsMake" type="button">Write my listing</button><div id="lsOut"></div></details>
       <div id="plMsg" class="plMsg" role="status"></div></div>`;
     document.body.appendChild(root); cv = $('#plCv'); cx = cv.getContext('2d');
     $('#plBack').onclick = () => { stop(); if (onExit) onExit(); };
@@ -91,9 +165,9 @@ export function createPolish({ onExit } = {}) {
     $('#plAuto').onclick = () => { P.auto = P.auto > 0 ? 0 : 1; sync(); queue(); };
     $('#plSq').onclick = () => { P.square = !P.square; sync(); rebuild(); };
     $('#plReset').onclick = () => { const sq = P.square; P = { ...DEF, square: sq }; sync(); queue(); };
-    $('#plSave').onclick = download;
+    $('#lsMake').onclick = makeListing; $('#plSave').onclick = saveToPhotos; $('#plDl').onclick = download;
   }
-  function open() { if (!root) build(); root.hidden = false; document.body.classList.add('plOn'); open_ = true; P = { ...DEF }; srcImg = null; big = small = null; $('#plStart').hidden = false; $('#plEdit').hidden = true; msg(''); }
+  function open() { if (!root) build(); root.hidden = false; document.body.classList.add('plOn'); open_ = true; P = { ...DEF }; srcImg = null; big = small = null; $('#plStart').hidden = false; $('#plEdit').hidden = true; $('#lsWrap').hidden = true; $('#lsOut').innerHTML = ''; msg(''); }
   function stop() { open_ = false; if (root) root.hidden = true; document.body.classList.remove('plOn'); }
   const _t = { load, P: () => P, set: o => { Object.assign(P, o); queue(); }, open: () => open_ };
   return { open, stop, _t };
