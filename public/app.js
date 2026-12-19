@@ -1839,8 +1839,19 @@ function renderDock() {
 }
 
 let dockMore = [];
+const MORE_CATS = [
+  ['The vote', ['cases', 'questions', 'allies', 'idol', 'seat', 'sit', 'overview', 'change', 'ready', 'towatch', 'tojury', 'pitch', 'reveal', 'highlights']],
+  ['Compete', ['board', 'challenge']],
+  ['Host', ['host']],
+  ['My stuff', ['votes', 'history', 'login', 'register', 'watchcode', 'unwatch', 'join']],
+  ['Navigate', ['menu']],
+];
 function openMore() {
-  openModal(`<h2>More</h2><div class="morelist">${dockMore.map(([t, a]) => `<button class="btn ghost big" data-a="${a}">${t}</button>`).join('')}</div>`, 'menu');
+  const used = new Set(), sec = MORE_CATS.map(([name, acts]) => [name, dockMore.filter(([, a]) => acts.includes(a))]);
+  sec.forEach(([, l]) => l.forEach(x => used.add(x)));
+  const rest = dockMore.filter(x => !used.has(x)); if (rest.length) sec.push(['Other', rest]);
+  const body = sec.filter(([, l]) => l.length).map(([n, l]) => `<section class="morecat"><h3>${n}</h3><div class="morelist">${l.map(([t, a]) => `<button class="btn ghost" data-a="${a}">${t}</button>`).join('')}</div></section>`).join('');
+  openModal(`<h2>More</h2>${body}`, 'menu');
   sheet.querySelectorAll('[data-a]').forEach(x => { x.onclick = () => { closeModal(); ACTIONS[x.dataset.a](); }; });
 }
 let lastW = innerWidth;
@@ -2515,7 +2526,7 @@ requestAnimationFrame(() => { const bt = document.getElementById('boot'); if (bt
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
 function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); polishGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
-function enterTribal() { hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
+function enterTribal() { kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
   THREE, makeAvatar, toast, getMe: () => (S && S.me) || null,
@@ -2548,7 +2559,7 @@ async function openSimBoard() {
 }
 hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'polish' ? enterPolish : b.dataset.go === 'bag' ? enterBag : b.dataset.go === 'zone' ? enterZone : b.dataset.go === 'romeo' ? enterRomeo : b.dataset.go === 'clip' ? enterClip : b.dataset.go === 'shave' ? enterShave : b.dataset.go === 'sim' ? enterSim : b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
 menuBtn.onclick = showHub;
-if (HUB_ON && (location.hash.includes('skip') || location.search)) { hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
+if (HUB_ON && (location.hash.includes('skip') || location.search)) { kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
 const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtN = n => Number(n).toLocaleString();
 function sampleSteps(v) {   // preview only: show what a connected account looks like

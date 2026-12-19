@@ -2,9 +2,9 @@
 // It is plumbing for the portal, not game state: each game still owns its own rules, canvas and saves.
 export function createKit() {
   const KEY = 'ryo.settings.v1';
-  const DEF = { sound: true, haptics: true, calm: false };
+  const DEF = { sound: true, music: true, haptics: true, calm: false };
   const load = () => { try { return { ...DEF, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { ...DEF }; } };
-  let S = load(), ac = null, master = null, last = {}, host = null, btn = null, pop = null, offHandlers = [];
+  let S = load(), ac = null, master = null, mus = null, musT = null, musStyle = null, musStep = 0, musNext = 0, last = {}, host = null, btn = null, pop = null, offHandlers = [];
   try { if (!localStorage.getItem(KEY) && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) S.calm = true; } catch (e) { /* default */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode */ } };
   function audio() {
@@ -23,6 +23,42 @@ export function createKit() {
     for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n);
     const s = a.createBufferSource(), fl = a.createBiquadFilter(), v = a.createGain(); s.buffer = b; fl.type = 'lowpass'; fl.frequency.value = f; v.gain.value = g; s.connect(fl); fl.connect(v); v.connect(master); s.start(t);
   };
+
+  /* ---------- background music: synthesized, looping, no audio files ---------- */
+  const MIDI = m => 440 * Math.pow(2, (m - 69) / 12);
+  const STYLES = {
+    // Slow, low and campfire-like: drone, soft drum heartbeat, sparse minor-pentatonic flute.
+    tribal: { bpm: 62, root: 45, chords: [[0, 7, 12], [-2, 5, 10], [-4, 3, 8], [-2, 5, 10]], mel: [0, 3, 5, 7, 10, 12, 15], drum: true },
+  };
+  function mnote(f, d, type, g, t) {
+    const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+    v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + Math.min(0.25, d * 0.3)); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(v); v.connect(mus); o.start(t); o.stop(t + d + 0.05);
+  }
+  function mdrum(t, g, f) {
+    const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * 2.2, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.12);
+    v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); o.connect(v); v.connect(mus); o.start(t); o.stop(t + 0.5);
+  }
+  function mstep(st, i, t) {   // one eighth note
+    const eighth = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16;
+    if (k === 0) { ch.forEach((c, j) => mnote(MIDI(st.root + c + (j ? 12 : 0)), eighth * 15, j ? 'sine' : 'triangle', j ? 0.05 : 0.09, t)); mnote(MIDI(st.root + ch[0] - 12), eighth * 8, 'sine', 0.12, t); }
+    if (st.drum) { if (k === 0 || k === 6 || k === 10) mdrum(t, k === 0 ? 0.5 : 0.28, 58); if (k === 8) mdrum(t, 0.2, 80); if (k % 4 === 2 && Math.random() < 0.5) mdrum(t, 0.06, 130); }
+    if (k % 2 === 0 && Math.random() < 0.34) { const n = st.mel[(Math.random() * st.mel.length) | 0] + 12; mnote(MIDI(st.root + n), eighth * 3, 'sine', 0.07, t); mnote(MIDI(st.root + n) * 2, eighth * 2, 'sine', 0.012, t); }
+  }
+  function musTick() {
+    if (!ac || !musStyle || ac.state !== 'running') return;
+    const st = STYLES[musStyle], eighth = 30 / st.bpm;
+    while (musNext < ac.currentTime + 0.4) { mstep(st, musStep++, Math.max(musNext, ac.currentTime)); musNext += eighth; }
+  }
+  function musStart() {
+    if (!S.sound || !S.music || !musStyle || musT) return; const a = audio(); if (!a) return;
+    if (!mus) { mus = a.createGain(); mus.gain.value = 0.5; mus.connect(master); }
+    mus.gain.cancelScheduledValues(a.currentTime); mus.gain.setValueAtTime(0.0001, a.currentTime); mus.gain.linearRampToValueAtTime(0.5, a.currentTime + 2.5);
+    musStep = 0; musNext = a.currentTime + 0.15; musTick(); musT = setInterval(musTick, 120);
+  }
+  function musStop() { if (musT) { clearInterval(musT); musT = null; } if (mus && ac) { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setValueAtTime(mus.gain.value, ac.currentTime); mus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.4); } catch (e) { /* ignore */ } } }
+  const musSync = () => { if (S.sound && S.music && musStyle && !document.hidden) musStart(); else musStop(); };
+  document.addEventListener('visibilitychange', musSync);
   const SFX = {
     tap: () => tone(520, 0.05, 'triangle', 0.12),
     pop: () => tone(300, 0.09, 'sine', 0.2, 500),
@@ -50,8 +86,8 @@ export function createKit() {
   function paintPop() {
     if (!pop) return;
     const row = (k, t) => `<label class="kitRow"><input type="checkbox" data-k="${k}" ${S[k] ? 'checked' : ''}><span>${t}</span></label>`;
-    pop.innerHTML = `${row('sound', 'Sound')}${row('haptics', 'Vibration')}${row('calm', 'Calmer effects (less shake and flashing)')}`;
-    pop.querySelectorAll('input').forEach(i => { i.onchange = () => { S[i.dataset.k] = i.checked; save(); paintBtn(); if (i.dataset.k === 'sound' && i.checked) sfx('good'); }; });
+    pop.innerHTML = `${row('sound', 'Sound')}${musStyle ? row('music', 'Music') : ''}${row('haptics', 'Vibration')}${row('calm', 'Calmer effects (less shake and flashing)')}`;
+    pop.querySelectorAll('input').forEach(i => { i.onchange = () => { S[i.dataset.k] = i.checked; save(); paintBtn(); if (i.dataset.k === 'sound' && i.checked) sfx('good'); musSync(); }; });
   }
   // o: { top, left } or { bottom, right } in px; default is the top-right corner. The settings popover opens just beside the button.
   function place(el, o, isPop) {
@@ -61,8 +97,8 @@ export function createKit() {
     if (o.left != null) st.left = o.left + 'px'; else st.right = (o.right != null ? o.right : 8) + 'px';
   }
   function attach(root, o = {}) {
-    detach(); host = root; if (!root) return;
-    const down = e => { audio(); const t = e.target.closest && e.target.closest('button,[role=button],a,[data-go],.btn'); if (t && !t.closest('.kitChrome') && !t.disabled) sfx('tap'); };
+    detach(); host = root; if (!root) return; musStyle = o.music && STYLES[o.music] ? o.music : null;
+    const down = e => { audio(); musSync(); const t = e.target.closest && e.target.closest('button,[role=button],a,[data-go],.btn'); if (t && !t.closest('.kitChrome') && !t.disabled) sfx('tap'); };
     root.addEventListener('pointerdown', down, true); offHandlers.push(() => root.removeEventListener('pointerdown', down, true));
     btn = document.createElement('button'); btn.className = 'kitChrome kitBtn'; btn.type = 'button'; btn.setAttribute('aria-haspopup', 'true'); place(btn, o, 0);
     pop = document.createElement('div'); pop.className = 'kitChrome kitPop'; pop.hidden = true; place(pop, o, 1);
@@ -71,6 +107,6 @@ export function createKit() {
     document.addEventListener('pointerdown', away); offHandlers.push(() => document.removeEventListener('pointerdown', away));
     root.appendChild(btn); root.appendChild(pop); paintBtn();
   }
-  function detach() { offHandlers.forEach(f => f()); offHandlers = []; if (btn) btn.remove(); if (pop) pop.remove(); btn = pop = host = null; }
+  function detach() { musStyle = null; musStop(); offHandlers.forEach(f => f()); offHandlers = []; if (btn) btn.remove(); if (pop) pop.remove(); btn = pop = host = null; }
   return { attach, detach, sfx, get calm() { return !!S.calm; }, get settings() { return S; } };
 }
