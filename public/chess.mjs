@@ -234,14 +234,23 @@ export function createChess({ onExit } = {}) {
   function pawnsOnFile(p, f, s) { let n = 0; for (let r = 0; r < 8; r++) if (p.b[r * 16 + f] === s) n++; return n; }
     const topLine = (p, pv, n) => { const out = []; let k = 0; try { for (const m of pv.slice(0, n)) { out.push(san(p, m)); make(p, m); k++; } } finally { while (k--) unmake(p); } return out; };
 
-  /* describe(): why is move m good, and what does it cost? Works on the position BEFORE the move. */
-  function describe(p, m, info) {
+  const withNull = (p, fn) => { const s0 = p.side, e0 = p.ep; p.side = -s0; p.ep = -1; try { return fn(); } finally { p.side = s0; p.ep = e0; } };
+  const CTR = [51, 52, 67, 68];
+  /* describe(): why is move m good, and what does it cost? Works on the position BEFORE the move.
+     With idea=true it also explains what a quiet move sets up: lines it opens, castling it prepares, the next move it makes possible, and the enemy idea it takes away. */
+  function describe(p, m, info, idea) {
     const us = p.side, them = -us, b = p.b, f = mfrom(m), t = mto(m), pr = mpro(m), fl = m >> 17, pc = Math.abs(b[f]);
     const capP = fl === 1 ? 1 : Math.abs(b[t]), good = [], bad = [], full = p.full;
     const add = (arr, k, w, label, txt) => arr.push({ k, w, label, txt });
     const T0us = threatened(p, us), T0them = threatened(p, them), chk0 = inCheck(p), adv = material(p) * us;
     const sanM = san(p, m), mob0 = pc > 1 && pc < 6 ? attacksFrom(p, f).length : 0, backRank = us === 1 ? 0 : 7;
     const fromBack = (f >> 4) === backRank;
+    let sl0 = [], legalBefore = null, castle0 = false, ctrl0 = null, o0 = null, o0san = '', o0d = null;
+    if (idea) {
+      for (let i = 0; i < 128; i++) { if (i & 0x88) { i += 7; continue; } const x = b[i]; if (x * us > 0 && i !== f && Math.abs(x) >= 3 && Math.abs(x) <= 5) sl0.push({ sq: i, t: Math.abs(x), set: new Set(attacksFrom(p, i)) }); }
+      legalBefore = new Set(legal(p)); castle0 = gen(p, false).some(z => (z >> 17) === 2 || (z >> 17) === 3); ctrl0 = CTR.map(q => attackers(p, q, us).length);
+      try { withNull(p, () => { const oa = analyze(p, 2, 150); if (oa.length) { o0 = oa[0]; o0san = san(p, o0.m); o0d = describe(p, o0.m, o0, false); } }); } catch (e) { o0 = null; }
+    }
     make(p, m);
     try {
       const T1us = threatened(p, us), T1them = threatened(p, them), gives = inCheck(p), mated = gives && legal(p).length === 0;
@@ -302,6 +311,31 @@ export function createChess({ onExit } = {}) {
       if (pc === 1 && (f >> 4) === (us === 1 ? 1 : 6) && (f & 7) >= 5 && (ksq >> 4) === backRank && (ksq & 7) >= 5 && !capP) add(bad, 'king', 40, 'Weakens the king', 'Moving a pawn in front of your castled king removes cover. Keep f, g and h pawns home unless you have a concrete reason.');
       if (pc > 1 && pc < 6 && pt === pc) { const mob1 = attacksFrom(p, t).length; if (mob1 - mob0 >= 3 && !good.some(z => z.w >= 60)) add(good, 'activity', 30, 'Activity', `Activates the ${PN[pc]}: it now eyes ${mob1} squares instead of ${mob0}.`); }
       if (!good.length && !bad.length && pc !== 6) { const dv = (PST[pt] ? PST[pt][pstIdx(t, us)] - PST[pc][pstIdx(f, us)] : 0); if (dv >= 10) add(good, 'place', 22, 'Placement', `A quiet improving move: the ${PN[pc]} goes to a better square (more central and more active).`); }
+      if (idea) {
+        // lines the move opens for pieces that did not move
+        let bestOpen = null;
+        for (const z of sl0) { if (b[z.sq] * us <= 0 || Math.abs(b[z.sq]) !== z.t) continue; const now = attacksFrom(p, z.sq), gain = now.length - z.set.size; if (gain >= 3 && (!bestOpen || gain > bestOpen.gain)) bestOpen = { z, gain, now, news: now.filter(q => !z.set.has(q)) }; }
+        if (bestOpen) { const z = bestOpen.z, tg = bestOpen.news.filter(q => b[q] * us < 0).slice(0, 2), key = bestOpen.news.filter(q => !b[q]).sort((a1, c1) => relRank(c1, us) - relRank(a1, us))[0];
+          add(good, 'prep', 56, 'Opens a line', `Quietly opens the ${z.t === 3 ? 'diagonal' : z.t === 4 ? 'file' : 'lines'} for your ${PN[z.t]} on ${sqn(z.sq)}: it now sees ${bestOpen.now.length} squares instead of ${z.set.size}${tg.length ? ', including pressure on ' + tg.map(q => 'the ' + PN[Math.abs(b[q])] + ' on ' + sqn(q)).join(' and ') : key ? ', for example ' + sqn(key) : ''}. Pieces that see more squares create threats later.`); }
+        // castling prepared
+        const castle1 = withNull(p, () => gen(p, false).some(z => (z >> 17) === 2 || (z >> 17) === 3));
+        if (!castle0 && castle1) add(good, 'prep', 58, 'Prepares castling', 'Clears the way to castle on your next move. A castled king is safe and the rook joins the game, so this small move quietly improves two things at once.');
+        // central control
+        const gainSq = CTR.filter((q, i) => attackers(p, q, us).length > ctrl0[i] && !(b[q] * us > 0 && Math.abs(b[q]) === 1));
+        if (gainSq.length && !good.some(z => z.k === 'center')) add(good, 'prep', 38, 'Controls the center', `Adds pressure on ${gainSq.map(sqn).join(' and ')}. Controlling central squares means your pieces can go there and theirs cannot.`);
+        // the next move this makes possible
+        try {
+          const na = withNull(p, () => analyze(p, 3, 260)); let shown = 0;
+          for (const x of na.slice(0, 4)) { if (shown || x.bound || legalBefore.has(x.m)) continue; const d2 = withNull(p, () => describe(p, x.m, x, false)); const g2 = d2.good.find(z => z.w >= 50 && z.k !== 'prep'); if (g2) { add(good, 'prep', 62, 'Sets up the next move', `Next you threaten ${d2.san}, which was not possible before: ${g2.txt.charAt(0).toLowerCase() + g2.txt.slice(1)} If they ignore it, you get that.`); shown = 1; } }
+        } catch (e) { /* skip */ }
+        // an enemy idea this move removes
+        try {
+          if (o0 && o0d && o0d.good[0] && o0d.good[0].w >= 55) {
+            const oa1 = analyze(p, 2, 150), e1 = oa1.find(z => z.m === o0.m);
+            if (!e1 || e1.score <= o0.score - 80 || (oa1[0] && oa1[0].score <= o0.score - 80)) add(good, 'prep', 60, 'Takes away their idea', `If you did nothing they were ready to play ${o0san} (${o0d.good[0].txt.charAt(0).toLowerCase() + o0d.good[0].txt.slice(1)}). This move quietly stops that, so you never have to deal with it.`);
+          }
+        } catch (e) { /* skip */ }
+      }
     } finally { unmake(p); }
     good.sort((a, c) => c.w - a.w); bad.sort((a, c) => c.w - a.w);
     return { san: sanM, good, bad };
@@ -339,11 +373,12 @@ export function createChess({ onExit } = {}) {
   function review(p, m, an) {   // p: position before the user's move; an: analyze(p)
     const best = an[0], e = an.find(x => x.m === m) || { m, score: best.score - 600, pv: [m], bound: true }; let loss = Math.max(0, best.score - e.score);
     if (m === best.m) loss = 0; const g = gradeOf(loss);
-    const dU = describe(p, m, e), dB = m === best.m ? dU : describe(p, best.m, best), lines = [], themes = [];
+    let dU = describe(p, m, e), dB = m === best.m ? dU : describe(p, best.m, best); const lines = [], themes = [];
+    if (loss <= 45 && !dU.good.some(z => z.w >= 60)) { dU = describe(p, m, e, true); if (m === best.m) dB = dU; }
     const lossTxt = e.bound ? 'a lot' : (loss / 100).toFixed(1) + ' pawns';
     const lineU = topLine(p, e.pv, 4), bestLine = topLine(p, best.pv, 4), lc = t => t.charAt(0).toLowerCase() + t.slice(1);
     if (loss <= 15) {
-      lines.push(...topTxt(dU, 2)); if (!lines.length) lines.push('A strong, sensible move. The engine agrees it is a top choice here.');
+      lines.push(...dU.good.filter(z => z.k !== 'prep').slice(0, 2).map(z => z.txt)); const pp = dU.good.find(z => z.k === 'prep'); if (pp) lines.push('Why this quiet move pays off: ' + pp.txt.charAt(0).toLowerCase() + pp.txt.slice(1)); if (!lines.length) lines.push('A strong, sensible move. The engine agrees it is a top choice here.');
       if (m !== best.m && dB.san) lines.push(`${dB.san} is equally good here.`);
       if (dU.good[0]) bump(prof.ok, dU.good[0].k);
     } else {
@@ -448,7 +483,7 @@ export function createChess({ onExit } = {}) {
     setTimeout(() => {
       try {
         const a = analysis(4, 1300); const top = a.filter(x => !x.bound).slice(0, 3);
-        hint = { lvl: hintLvl, cands: top.map(x => ({ x, d: describe(pos, x.m, x), line: topLine(pos, x.pv, 5) })), threats: threatLine() };
+        hint = { lvl: hintLvl, cands: top.map(x => { let d = describe(pos, x.m, x); if (!d.good.some(z => z.w >= 60)) d = describe(pos, x.m, x, true); return { x, d, line: topLine(pos, x.pv, 5) }; }), threats: threatLine() };
       } catch (e) { hint = { lvl: hintLvl, cands: [], threats: threatLine() }; }
       busy = false; paint(); const hc = root.querySelector('.hintc'); if (hc && hc.scrollIntoView) hc.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 30);
@@ -515,7 +550,8 @@ export function createChess({ onExit } = {}) {
       if (hint.lvl === 1) h += '<p class="chMuted">Try to find your own move. Tap Hint again if you want a suggestion.</p>';
       if (hint.lvl >= 2 && hint.cands.length) {
         const c0 = hint.cands[0]; h += `<p class="chK">Step 2: The suggested move</p><p><b class="chSan">${esc(c0.d.san)}</b> ${esc(evalText(an)) ? '' : ''}</p>`;
-        const why = c0.d.good.slice(0, 4); h += why.length ? `<ul>${why.map(z => `<li><b>${esc(z.label)}.</b> ${esc(z.txt)}</li>`).join('')}</ul>` : '<p>No flashy tactic here. It is the move that keeps everything protected and improves your position.</p>';
+        const why = c0.d.good.filter(z => z.k !== 'prep').slice(0, 3), prep = c0.d.good.filter(z => z.k === 'prep').slice(0, 3); h += why.length ? `<ul>${why.map(z => `<li><b>${esc(z.label)}.</b> ${esc(z.txt)}</li>`).join('')}</ul>` : '<p>No flashy tactic here. This is a quiet move, and quiet moves win games by preparing things.</p>';
+        if (prep.length) h += `<p class="chK">Why a quiet move pays off</p><ul>${prep.map(z => `<li><b>${esc(z.label)}.</b> ${esc(z.txt)}</li>`).join('')}</ul>`;
         if (c0.d.bad.length) h += `<p class="chMuted">Watch out: ${esc(c0.d.bad[0].txt)}</p>`;
         h += `<p class="chMuted">Likely continuation: ${esc(c0.line.join(' '))}</p><button class="chBtn" data-fu="0">Show follow-up moves and why</button><div id="chPlan0"></div>`;
       }
