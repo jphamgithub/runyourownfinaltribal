@@ -539,3 +539,8 @@ body.chOn>*:not(#chessc):not(#toast):not(.kitChrome){visibility:hidden!important
 .chNotes{margin:14px 0;padding:10px 14px;border-radius:14px;background:#1a1511;border:1px solid rgba(201,164,106,.22)}.chNotes summary{cursor:pointer;font-weight:700;color:#e7c27d;min-height:32px;display:flex;align-items:center}
 .chTip{margin:8px 0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04)}.chTip em{opacity:.65;font-style:normal;font-weight:400}.chTip p{margin:4px 0 0;font-size:14px}
 .chFoot{margin:14px 4px}
+
+.chWords{font:400 13px Inter,sans-serif;opacity:.8;color:#f1e9d8}.chGrade .chWords{flex-basis:100%}
+.chLegend{margin:0 0 10px;padding:8px 12px;border-radius:12px;background:#1a1511;border:1px solid rgba(201,164,106,.22);font-size:14px}.chLegend summary{cursor:pointer;font-weight:700;color:#e7c27d;min-height:32px;display:flex;align-items:center}
+.chLgGrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0}.chLgGrid span{padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.05);font-size:14px}.chLgGrid b{display:inline-block;min-width:18px;color:#e7c27d}
+.chLgSym{line-height:1.8}.chLgSym b{color:#e7c27d}

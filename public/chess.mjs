@@ -104,6 +104,15 @@ export function createChess({ onExit } = {}) {
     }
     make(p, m); const ck = inCheck(p); if (ck) s += legal(p).length ? '+' : '#'; unmake(p); return s;
   }
+  function sanWords(sn) {
+    if (/^O-O-O/.test(sn)) return 'Castle queenside' + (sn.endsWith('#') ? ', checkmate' : sn.endsWith('+') ? ', check' : '');
+    if (/^O-O/.test(sn)) return 'Castle kingside' + (sn.endsWith('#') ? ', checkmate' : sn.endsWith('+') ? ', check' : '');
+    let t = sn, suf = ''; if (t.endsWith('#')) { suf = ', checkmate'; t = t.slice(0, -1); } else if (t.endsWith('+')) { suf = ', check'; t = t.slice(0, -1); }
+    let pro = ''; const pm = t.match(/=([QRBN])$/); if (pm) { pro = ', promoting to a ' + PN[PL.indexOf(pm[1]) + 1]; t = t.slice(0, -2); }
+    const isCap = t.includes('x'); t = t.replace('x', ''); let piece = 'pawn'; if ('NBRQK'.includes(t[0])) { piece = PN[PL.indexOf(t[0]) + 1]; t = t.slice(1); }
+    const dest = t.slice(-2), dis = t.slice(0, -2), name = piece[0].toUpperCase() + piece.slice(1);
+    return name + (dis ? (piece === 'pawn' ? ` from the ${dis}-file` : ` from ${dis}`) : '') + (isCap ? ' takes on ' : ' to ') + dest + pro + suf;
+  }
   const uci = m => sqn(mfrom(m)) + sqn(mto(m)) + (mpro(m) ? PL[mpro(m) - 1].toLowerCase() : '');
   const posKey = p => { let k = ''; for (let i = 0; i < 128; i++) { if (i & 0x88) { i += 7; continue; } k += p.b[i] ? String.fromCharCode(80 + p.b[i]) : '.'; } return k + p.side + p.cast + p.ep; };
   const material = p => { let v = 0; for (let i = 0; i < 128; i++) { if (i & 0x88) { i += 7; continue; } const x = p.b[i]; if (x && Math.abs(x) !== 6) v += Math.sign(x) * VAL[Math.abs(x)]; } return v; };
@@ -538,7 +547,7 @@ export function createChess({ onExit } = {}) {
     if (promoAsk) h += `<div class="chCard"><b>Promote to:</b><div class="chRow">${[5, 4, 3, 2].map(t => `<button class="chBtn" data-pr="${t}">${PN[t][0].toUpperCase() + PN[t].slice(1)}</button>`).join('')}</div></div>`;
     if (fb && fb.redo) h += '<div class="chCard"><b>Take two.</b><p>Look again at what each piece attacks and what the opponent could do next, then choose a different move.</p></div>';
     else if (fb && fb.g) {
-      const g = fb.g; h += `<div class="chCard ${g[2]}"><div class="chGrade"><b>${g[1]}</b>${fb.dU ? `<span>${esc(fb.dU.san)}</span>` : ''}${fb.loss >= 45 ? `<em>costs about ${esc(fb.lossTxt)}</em>` : ''}</div>`;
+      const g = fb.g; h += `<div class="chCard ${g[2]}"><div class="chGrade"><b>${g[1]}</b>${fb.dU ? `<span>${esc(fb.dU.san)}</span><small class="chWords">${esc(sanWords(fb.dU.san))}</small>` : ''}${fb.loss >= 45 ? `<em>costs about ${esc(fb.lossTxt)}</em>` : ''}</div>`;
       h += fb.lines.map(t => `<p>${esc(t)}</p>`).join('');
       if (fb.g[2] !== 'best' && fb.best && fb.best.m !== fb.entry.m && fb.loss >= 45) h += `<p class="chMuted">Engine's line: ${esc(fb.bestLine.join(' '))}</p>`;
       if (pending) h += `<div class="chRow"><button class="chBtn go" id="chTake">Take it back and try again</button><button class="chBtn" id="chKeep">Keep it, play on</button></div><p class="chMuted">Taking moves back is how you learn here: you try again with what you now know.</p>`;
@@ -549,7 +558,7 @@ export function createChess({ onExit } = {}) {
       h += `<p class="chK">Step 1: Look around first</p>${hint.threats.map(t => `<p>${esc(t)}</p>`).join('')}`;
       if (hint.lvl === 1) h += '<p class="chMuted">Try to find your own move. Tap Hint again if you want a suggestion.</p>';
       if (hint.lvl >= 2 && hint.cands.length) {
-        const c0 = hint.cands[0]; h += `<p class="chK">Step 2: The suggested move</p><p><b class="chSan">${esc(c0.d.san)}</b> ${esc(evalText(an)) ? '' : ''}</p>`;
+        const c0 = hint.cands[0]; h += `<p class="chK">Step 2: The suggested move</p><p><b class="chSan">${esc(c0.d.san)}</b> <span class="chWords">${esc(sanWords(c0.d.san))}</span></p>`;
         const why = c0.d.good.filter(z => z.k !== 'prep').slice(0, 3), prep = c0.d.good.filter(z => z.k === 'prep').slice(0, 3); h += why.length ? `<ul>${why.map(z => `<li><b>${esc(z.label)}.</b> ${esc(z.txt)}</li>`).join('')}</ul>` : '<p>No flashy tactic here. This is a quiet move, and quiet moves win games by preparing things.</p>';
         if (prep.length) h += `<p class="chK">Why a quiet move pays off</p><ul>${prep.map(z => `<li><b>${esc(z.label)}.</b> ${esc(z.txt)}</li>`).join('')}</ul>`;
         if (c0.d.bad.length) h += `<p class="chMuted">Watch out: ${esc(c0.d.bad[0].txt)}</p>`;
@@ -557,7 +566,7 @@ export function createChess({ onExit } = {}) {
       }
       if (hint.lvl >= 3 && hint.cands.length > 1) {
         h += '<p class="chK">Step 3: Other good options</p>';
-        hint.cands.slice(1).forEach((c, i) => { const diff = hint.cands[0].x.score - c.x.score; h += `<div class="chAltM"><b>${esc(c.d.san)}</b> <em>${diff <= 15 ? 'about equal' : '≈ ' + (diff / 100).toFixed(1) + ' pawns worse'}</em>${c.d.good[0] ? `<p>${esc(c.d.good[0].txt)}</p>` : '<p>A quieter alternative.</p>'}${c.d.bad[0] ? `<p class="chMuted">Cost: ${esc(c.d.bad[0].txt)}</p>` : diff > 15 ? '<p class="chMuted">Why not this one? The first suggestion does the same job a little better.</p>' : ''}<button class="chBtn" data-fu="${i + 1}">Follow-ups for this move</button><div id="chPlan${i + 1}"></div></div>`; });
+        hint.cands.slice(1).forEach((c, i) => { const diff = hint.cands[0].x.score - c.x.score; h += `<div class="chAltM"><b>${esc(c.d.san)}</b> <span class="chWords">${esc(sanWords(c.d.san))}</span> <em>${diff <= 15 ? 'about equal' : '≈ ' + (diff / 100).toFixed(1) + ' pawns worse'}</em>${c.d.good[0] ? `<p>${esc(c.d.good[0].txt)}</p>` : '<p>A quieter alternative.</p>'}${c.d.bad[0] ? `<p class="chMuted">Cost: ${esc(c.d.bad[0].txt)}</p>` : diff > 15 ? '<p class="chMuted">Why not this one? The first suggestion does the same job a little better.</p>' : ''}<button class="chBtn" data-fu="${i + 1}">Follow-ups for this move</button><div id="chPlan${i + 1}"></div></div>`; });
       }
       h += '</div>';
     }
@@ -589,13 +598,16 @@ export function createChess({ onExit } = {}) {
     root.innerHTML = `<div class="chTop"><button class="chBtn" id="chBack">‹ Back to games</button><b>Chess Coach</b></div>
     <div class="chBody"><div class="chSetup"><label>You play <select id="chSide"><option value="1">White</option><option value="-1">Black</option></select></label><label>Opponent <select id="chLv"><option value="0">Learning</option><option value="1" selected>Club</option><option value="2">Strong</option></select></label><button class="chBtn go" id="chNew">New game</button><button class="chBtn" id="chFlip">Flip</button></div>
     <div class="chStatus"><b id="chStatus"></b><span id="chEval"></span></div><div id="chBoard" class="chBoard" role="grid" aria-label="Chess board"></div><div id="chMoves" class="chMoves"></div>
-    <div class="chActs"><button class="chBtn go" id="chHint">Hint</button></div><div id="chCoach"></div><details id="chNotes" class="chNotes"></details>
+    <div class="chActs"><button class="chBtn go" id="chHint">Hint</button></div>
+    <details class="chLegend" id="chLegend"><summary>Move letters and symbols</summary><div class="chLgGrid"><span><b>K</b> King</span><span><b>Q</b> Queen</span><span><b>R</b> Rook</span><span><b>B</b> Bishop</span><span><b>N</b> Knight</span><span><b>(none)</b> Pawn</span></div><p class="chLgSym"><b>x</b> capture &nbsp; <b>+</b> check &nbsp; <b>#</b> checkmate &nbsp; <b>O-O</b> castle kingside &nbsp; <b>O-O-O</b> castle queenside &nbsp; <b>=Q</b> promotes to a queen</p><p class="chMuted">A move is the piece letter plus the square it lands on. <b>Nc3</b> is "knight to c3". A pawn move has no letter: <b>e4</b> is "pawn to e4", and <b>exd5</b> is "the e-pawn takes on d5". Files run a to h across the board, ranks 1 to 8 up from White's side.</p></details><div id="chCoach"></div><details id="chNotes" class="chNotes"></details>
     <p class="chMuted chFoot">Every move you play is graded against the engine, with the reason. Mistakes can be taken back. Hints come in steps so you think first. Nothing leaves your device.</p></div>`;
     document.body.appendChild(root);
     $('#chBack').onclick = () => { stop(); onExit && onExit(); };
     $('#chNew').onclick = () => { userSide = +$('#chSide').value; level = +$('#chLv').value; newGame(); };
     $('#chFlip').onclick = () => { flipped = !flipped; paint(); };
     $('#chHint').onclick = showHint;
+    const lg = $('#chLegend'); try { lg.open = localStorage.getItem(KEY + '-leg') !== 'closed'; } catch (e) { lg.open = true; }
+    lg.addEventListener('toggle', () => { try { localStorage.setItem(KEY + '-leg', lg.open ? 'open' : 'closed'); } catch (e) { /* ignore */ } });
   }
   function open() { if (!root) build(); root.hidden = false; document.body.classList.add('chOn'); open_ = true; prof = loadProf(); userSide = +$('#chSide').value; level = +$('#chLv').value; newGame(); }
   function stop() { open_ = false; busy = false; if (root) root.hidden = true; document.body.classList.remove('chOn'); }
