@@ -494,7 +494,7 @@ export function createChess({ onExit } = {}) {
         const a = analysis(4, 1300); const top = a.filter(x => !x.bound).slice(0, 3);
         hint = { lvl: hintLvl, cands: top.map(x => { let d = describe(pos, x.m, x); if (!d.good.some(z => z.w >= 60)) d = describe(pos, x.m, x, true); return { x, d, line: topLine(pos, x.pv, 5) }; }), threats: threatLine() };
       } catch (e) { hint = { lvl: hintLvl, cands: [], threats: threatLine() }; }
-      busy = false; paint(); const hc = root.querySelector('.hintc'); if (hc && hc.scrollIntoView) hc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      busy = false; paint();
     }, 30);
   }
   function plan(i) {
@@ -596,11 +596,10 @@ export function createChess({ onExit } = {}) {
   function build() {
     root = document.createElement('div'); root.id = 'chessc'; root.hidden = true;
     root.innerHTML = `<div class="chTop"><button class="chBtn" id="chBack">‹ Back to games</button><b>Chess Coach</b></div>
-    <div class="chBody"><div class="chSetup"><label>You play <select id="chSide"><option value="1">White</option><option value="-1">Black</option></select></label><label>Opponent <select id="chLv"><option value="0">Learning</option><option value="1" selected>Club</option><option value="2">Strong</option></select></label><button class="chBtn go" id="chNew">New game</button><button class="chBtn" id="chFlip">Flip</button></div>
-    <div class="chStatus"><b id="chStatus"></b><span id="chEval"></span></div><div id="chBoard" class="chBoard" role="grid" aria-label="Chess board"></div><div id="chMoves" class="chMoves"></div>
-    <div class="chActs"><button class="chBtn go" id="chHint">Hint</button></div>
-    <details class="chLegend" id="chLegend"><summary>Move letters and symbols</summary><div class="chLgGrid"><span><b>K</b> King</span><span><b>Q</b> Queen</span><span><b>R</b> Rook</span><span><b>B</b> Bishop</span><span><b>N</b> Knight</span><span><b>(none)</b> Pawn</span></div><p class="chLgSym"><b>x</b> capture &nbsp; <b>+</b> check &nbsp; <b>#</b> checkmate &nbsp; <b>O-O</b> castle kingside &nbsp; <b>O-O-O</b> castle queenside &nbsp; <b>=Q</b> promotes to a queen</p><p class="chMuted">A move is the piece letter plus the square it lands on. <b>Nc3</b> is "knight to c3". A pawn move has no letter: <b>e4</b> is "pawn to e4", and <b>exd5</b> is "the e-pawn takes on d5". Files run a to h across the board, ranks 1 to 8 up from White's side.</p></details><div id="chCoach"></div><details id="chNotes" class="chNotes"></details>
-    <p class="chMuted chFoot">Every move you play is graded against the engine, with the reason. Mistakes can be taken back. Hints come in steps so you think first. Nothing leaves your device.</p></div>`;
+    <div class="chBody"><div class="chLeft"><div class="chBar"><div class="chStatus"><b id="chStatus"></b><span id="chEval"></span></div><button class="chBtn go" id="chHint">Hint</button></div><div id="chBoard" class="chBoard" role="grid" aria-label="Chess board"></div></div>
+    <div class="chRight"><div id="chCoach"></div><div id="chMoves" class="chMoves"></div><div class="chSetup"><label>You play <select id="chSide"><option value="1">White</option><option value="-1">Black</option></select></label><label>Opponent <select id="chLv"><option value="0">Learning</option><option value="1" selected>Club</option><option value="2">Strong</option></select></label><button class="chBtn go" id="chNew">New game</button><button class="chBtn" id="chFlip">Flip</button></div>
+    <details class="chLegend" id="chLegend"><summary>Move letters and symbols</summary><div class="chLgGrid"><span><b>K</b> King</span><span><b>Q</b> Queen</span><span><b>R</b> Rook</span><span><b>B</b> Bishop</span><span><b>N</b> Knight</span><span><b>(none)</b> Pawn</span></div><p class="chLgSym"><b>x</b> capture &nbsp; <b>+</b> check &nbsp; <b>#</b> checkmate &nbsp; <b>O-O</b> castle kingside &nbsp; <b>O-O-O</b> castle queenside &nbsp; <b>=Q</b> promotes to a queen</p><p class="chMuted">A move is the piece letter plus the square it lands on. <b>Nc3</b> is "knight to c3". A pawn move has no letter: <b>e4</b> is "pawn to e4", and <b>exd5</b> is "the e-pawn takes on d5". Files run a to h across the board, ranks 1 to 8 up from White's side.</p></details><details id="chNotes" class="chNotes"></details>
+    <p class="chMuted chFoot">Every move you play is graded against the engine, with the reason. Mistakes can be taken back. Hints come in steps so you think first. Nothing leaves your device.</p></div></div>`;
     document.body.appendChild(root);
     $('#chBack').onclick = () => { stop(); onExit && onExit(); };
     $('#chNew').onclick = () => { userSide = +$('#chSide').value; level = +$('#chLv').value; newGame(); };
