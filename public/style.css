@@ -597,3 +597,5 @@ body.opOn>*:not(#ops):not(#toast):not(.kitChrome){visibility:hidden!important}
 @media (prefers-reduced-motion:reduce){#opVoid i{animation-duration:14s}}
 #ops:not([data-screen=game]) .kitBtn,#ops:not([data-screen=game]) .kitPop{right:calc(var(--sr) + 8px)!important}
 #ops .opCast button.on,#ops #opGuns .opB.on{color:#1d1a10;text-shadow:none}#opMid{top:27%}.opSay{z-index:1}
+#opNear{position:absolute;left:50%;top:calc(var(--st) + 72px);transform:translateX(-50%);padding:2px 10px;border-radius:7px;background:rgba(47,127,168,.8);font-size:14px;font-weight:600;pointer-events:none;white-space:nowrap}
+@media (max-aspect-ratio:1/1){#opNear{top:calc(var(--st) + 126px)}}
