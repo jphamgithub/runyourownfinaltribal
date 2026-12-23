@@ -20,6 +20,7 @@ Every vote keeps its own jury, Final 4, questions and results, so past years sta
 |---|---|
 | `server.js` | Express server: database, accounts, votes, email |
 | `public/engine.mjs` | All the game rules, shared by the server and the preview |
+| `public/ops-sim.mjs`, `public/ops.mjs`, `ops-server.js` | Pocket Ops: the match rules, bots and maps (shared), the phone client, and the online rooms |
 | `public/app.js` | The 3D world (three.js), avatars, fire-making challenge and every screen |
 | `public/index.html`, `public/style.css` | Page shell and styles |
 | `render.yaml` | One-step free setup on Render |

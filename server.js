@@ -375,5 +375,6 @@ const nodemailer = require('nodemailer');
   app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(pub, 'index.html')); });
   app.use((req, res) => { res.status(404).sendFile(path.join(pub, '404.html')); });
 
-  app.listen(PORT, () => console.log(`Run Your Own Final Tribal is live on http://localhost:${PORT}${mailer ? '' : '  (email not configured)'}`));
+  const httpServer = app.listen(PORT, () => console.log(`Run Your Own Final Tribal is live on http://localhost:${PORT}${mailer ? '' : '  (email not configured)'}`));
+  require('./ops-server.js')(httpServer, (await import('./public/ops-sim.mjs')).OPS);   // Pocket Ops multiplayer
 })();
