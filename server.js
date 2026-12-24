@@ -59,10 +59,11 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS livechat (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, name TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wordplays (user_id TEXT NOT NULL, seed TEXT NOT NULL, points INTEGER NOT NULL, words INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (user_id, seed));
+    CREATE TABLE IF NOT EXISTS wordstate (user_id TEXT PRIMARY KEY, reveals INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT']]) {
+  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['wordplays', "found TEXT NOT NULL DEFAULT ''"], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT']]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -346,6 +347,21 @@ const nodemailer = require('nodemailer');
   app.get('/api/words', async (req, res) => {
     try { res.set('Cache-Control', 'no-store'); res.json(await wordBoard(await currentUser(req))); } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });
+  app.get('/api/words/progress', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to keep your trail across devices.' });
+      const rows = await all('SELECT seed, found FROM wordplays WHERE user_id = ?', me.id), st = await one('SELECT reveals FROM wordstate WHERE user_id = ?', me.id);
+      res.set('Cache-Control', 'no-store'); res.json({ plays: rows.map(r => ({ seed: r.seed, found: String(r.found || '').split(' ').filter(Boolean) })), reveals: st ? st.reveals : 0 });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/words/state', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in first.' });
+      if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+      const n = Math.max(0, Math.min(99, parseInt((req.body || {}).reveals, 10) || 0));
+      await run('INSERT INTO wordstate (user_id, reveals) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET reveals = excluded.reveals', me.id, n); res.json({ ok: true, reveals: n });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
   app.post('/api/words/play', async (req, res) => {
     try {
       const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to put your score on the board.' });
@@ -353,9 +369,10 @@ const nodemailer = require('nodemailer');
       const b = req.body || {}, seed = String(b.seed || ''), found = Array.isArray(b.found) ? b.found.slice(0, 200).map(w => String(w).toLowerCase()) : [];
       if (!WLm.valid(seed)) return res.status(400).json({ error: 'Unknown puzzle.' });
       const now = Date.now(), a = wRate.get(me.id) || { n: 0, t: now }; if (now - a.t > 60e3) { a.n = 0; a.t = now; } wRate.set(me.id, a); if (++a.n > 40) return res.status(429).json({ error: 'Slow down a little.' });
-      const sc = WLm.score(seed, found), old = await one('SELECT points FROM wordplays WHERE user_id = ? AND seed = ?', me.id, seed);
-      if (!old) await run('INSERT INTO wordplays (user_id, seed, points, words, complete, at) VALUES (?,?,?,?,?,?)', me.id, seed, sc.points, sc.words, +sc.complete, now);
-      else if (sc.points > old.points) await run('UPDATE wordplays SET points = ?, words = ?, complete = ?, at = ? WHERE user_id = ? AND seed = ?', sc.points, sc.words, +sc.complete, now, me.id, seed);
+      const old = await one('SELECT points, found FROM wordplays WHERE user_id = ? AND seed = ?', me.id, seed);
+      const union = [...new Set(found.concat(old && old.found ? String(old.found).split(' ').filter(Boolean) : []))], sc = WLm.score(seed, union), txt = union.join(' ').slice(0, 2500);
+      if (!old) await run('INSERT INTO wordplays (user_id, seed, points, words, complete, at, found) VALUES (?,?,?,?,?,?,?)', me.id, seed, sc.points, sc.words, +sc.complete, now, txt);
+      else if (sc.points > old.points || txt.length > String(old.found || '').length) await run('UPDATE wordplays SET points = ?, words = ?, complete = ?, at = ?, found = ? WHERE user_id = ? AND seed = ?', Math.max(sc.points, old.points), sc.words, +sc.complete, now, txt, me.id, seed);
       res.json({ ...(await wordBoard(me)), saved: sc });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error — try again.' }); }
   });

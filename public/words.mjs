@@ -6,13 +6,13 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   const demo = () => typeof demoArg === 'function' ? !!demoArg() : !!demoArg;
   const KEY = 'ryoft-words-v1';
   let root = null, open_ = false, bg = null, bgT = 0, bgRun = false;
-  let st = { lv: 0, done: {} };
-  let dragging = false, moved = false, autoT = 0, seed = '', pz = null, order = [], pick = [], found = [], bonus = [], hinted = {}, busyMsg = 0, saveT = 0, celebrate = false;
+  let st = { lv: 0, done: {}, reveals: 0 };
+  let dragging = false, moved = false, autoT = 0, seed = '', pz = null, order = [], pick = [], found = [], bonus = [], rev = {}, busyMsg = 0, saveT = 0, celebrate = false;
   const $ = s => root.querySelector(s);
   const sfx = n => { try { window.RYO && window.RYO.sfx(n); } catch (e) { /* no sound */ } };
   const calm = () => { try { return !!(window.RYO && window.RYO.calm) || (matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {} }; } catch (e) { /* fresh */ } };
+  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {}, reveals: Math.max(0, Math.min(99, +o.reveals || 0)) }; } catch (e) { /* fresh */ } };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } };
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -40,7 +40,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc[hidden]{display:none}
 #wordsc canvas#wBg{position:absolute;inset:0;width:100%;height:100%;display:block}
 #wordsc .wWrap{position:relative;height:100%;display:flex;flex-direction:column;max-width:760px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px))}
-#wordsc .wTop{display:flex;align-items:center;gap:8px;padding-right:52px;flex-wrap:wrap}
+#wordsc .wTop{display:flex;align-items:center;gap:6px;padding-right:52px;flex-wrap:wrap}
 #wordsc .wTop b{font:600 20px Cinzel,Georgia,serif;letter-spacing:.04em;margin-right:auto;color:#e9f6f1}
 .wBtn{min-height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:inherit;font-weight:600;font-size:14px;font-family:inherit;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .wBtn:hover{background:rgba(255,255,255,.16)}.wBtn.go{background:rgba(120,210,190,.28);border-color:rgba(150,230,210,.55)}
@@ -58,31 +58,32 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 @keyframes wBreath{50%{box-shadow:0 0 0 12px rgba(255,214,140,0);transform:scale(1.08)}0%{box-shadow:0 0 0 0 rgba(255,214,140,.55)}}
 #wordsc .wChap{position:absolute;left:0;right:0;text-align:center;font:600 12px Cinzel,Georgia,serif;letter-spacing:.2em;text-transform:uppercase;color:rgba(190,240,225,.55);margin-top:-52px}
 #wordsc .wStars{color:#ffe3a1;letter-spacing:2px;font-size:16px}
-#wordsc .wProg{display:flex;align-items:baseline;gap:10px;margin:12px 2px 6px;font-size:14px;opacity:.9;flex-wrap:wrap}
+#wordsc .wProg{display:flex;align-items:baseline;gap:10px;margin:6px 2px 2px;font-size:14px;opacity:.9;flex-wrap:wrap}
 #wordsc .wProg b{font-size:22px;color:#bdf3e2}#wordsc .wProg .mut{opacity:.65}
 #wordsc .wSlots{flex:1;min-height:0;overflow-y:auto;padding:6px 2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;mask-image:linear-gradient(#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(#000 calc(100% - 16px),transparent)}
-#wordsc .wGrp{margin:0 0 12px}#wordsc .wGrp h4{margin:0 0 6px;font-weight:600;font-size:11px;font-family:inherit;letter-spacing:.14em;text-transform:uppercase;opacity:.55}
-#wordsc .wRow{display:flex;flex-wrap:wrap;gap:8px 12px}
-.wSlot{display:inline-flex;gap:3px;padding:4px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);transition:background .4s,border-color .4s}
+#wordsc .wSlots.tight .wGrp h4{min-width:34px;font-size:9px;letter-spacing:.04em}#wordsc .wSlots.tight .wRow{gap:3px 5px}#wordsc .wSlots.tight .wGrp{margin:0 0 3px}
+#wordsc .wGrp{margin:0 0 6px}#wordsc .wGrp h4{margin:0;min-width:58px;align-self:center;line-height:1.35;font-weight:600;font-size:11px;font-family:inherit;letter-spacing:.14em;text-transform:uppercase;opacity:.55}
+#wordsc .wRow{display:flex;flex-wrap:wrap;gap:5px 8px}
+.wSlot{display:inline-flex;gap:calc(var(--cw,26px)*.1);padding:calc(var(--cw,26px)*.14);border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);transition:background .4s,border-color .4s}
 .wSlot i{width:var(--cw,26px);height:var(--cw,26px);border-radius:7px;background:rgba(255,255,255,.12);display:grid;place-items:center;font:700 calc(var(--cw,26px)*.58) system-ui;font-style:normal;text-transform:uppercase;color:#eafff8}
 .wSlot.hit{background:rgba(120,220,190,.16);border-color:rgba(150,240,210,.5)}.wSlot.hit i{background:rgba(150,240,210,.28)}
 .wSlot.fresh{animation:wGlow 1.2s ease-out}
 @keyframes wGlow{0%{box-shadow:0 0 0 0 rgba(160,255,225,.8);transform:scale(1.07)}100%{box-shadow:0 0 0 14px rgba(160,255,225,0);transform:scale(1)}}
-.wSlot.hint i:first-child{color:rgba(255,255,255,.45)}
+.wSlot i.rv{color:rgba(255,255,255,.5)}
 #wordsc .wBonus{margin:2px 2px 8px;font-size:12px;opacity:.85;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #wordsc .wBonus em{font-style:normal;padding:2px 8px;border-radius:9px;background:rgba(255,220,150,.16);border:1px solid rgba(255,220,150,.4);color:#ffe9b8;text-transform:uppercase;font-weight:600;letter-spacing:.04em}
-#wordsc .wCur{display:flex;justify-content:center;gap:6px;min-height:56px;align-items:center;margin:2px 0 4px}
-#wordsc .wCur i{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font:700 26px system-ui;font-style:normal;text-transform:uppercase;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);cursor:pointer;animation:wPop .16s ease-out}
+#wordsc .wCur{display:flex;justify-content:center;gap:6px;min-height:46px;align-items:center;margin:2px 0 4px}
+#wordsc .wCur i{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;font:700 26px system-ui;font-style:normal;text-transform:uppercase;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);cursor:pointer;animation:wPop .16s ease-out}
 @keyframes wPop{from{transform:scale(.7);opacity:.4}to{transform:none;opacity:1}}
 #wordsc .wCur.shake{animation:wShake .35s}@keyframes wShake{20%{transform:translateX(-7px)}50%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
 #wordsc .wCur .ph{opacity:.5;font-size:14px;text-transform:none;font-weight:500;width:auto;height:auto;background:none;border:0;cursor:default;animation:none}
-#wordsc .wMsg{min-height:22px;text-align:center;font-size:14px;margin:0 0 8px;color:#cfeee4}
-#wordsc .wTiles{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;width:var(--ww,250px);height:var(--ww,250px);margin:0 auto 10px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.1),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12)}
+#wordsc .wMsg{min-height:18px;text-align:center;font-size:13px;margin:0 0 4px;color:#cfeee4}
+#wordsc .wTiles{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;width:var(--ww,250px);height:var(--ww,250px);margin:0 auto 8px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.1),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12)}
 .wLine{position:absolute;left:0;top:0;pointer-events:none;z-index:0}
 .wTile{position:absolute;z-index:1;-webkit-touch-callout:none;width:var(--tw,60px);height:var(--tw,60px);border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.32),rgba(255,255,255,.1));color:#fff;font:700 calc(var(--tw,60px)*.46) system-ui;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .15s,opacity .2s}
 .wTile:active{transform:scale(.93)}.wTile.used{opacity:.22;pointer-events:none;transform:scale(.88)}
 #wordsc .wBtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-#wordsc .wBtns .wBtn{flex:1 1 90px;max-width:150px}
+#wordsc .wBtns .wBtn{flex:1 1 64px;max-width:150px;min-height:38px;padding:0 8px;font-size:13px}
 #wordsc .wFoot{text-align:center;font-size:11px;opacity:.5;margin:8px 0 0}
 #wordsc .wCard{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:rgba(5,14,18,.62);padding:20px}
 #wordsc .wCard>div{max-width:420px;width:100%;max-height:88%;overflow:auto;border-radius:20px;padding:22px;background:rgba(18,38,44,.94);border:1px solid rgba(160,240,215,.35);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
@@ -90,7 +91,8 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc .wCard .wBtns{margin-top:14px}
 #wordsc table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;margin-top:8px}#wordsc td,#wordsc th{padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.08)}#wordsc th{font-size:11px;letter-spacing:.1em;opacity:.55;text-transform:uppercase}
 #wordsc tr.me td{color:#bdf3e2;font-weight:700}
-@media (max-width:480px){#wordsc .wTop b{font-size:17px}#wordsc .wCur i{width:42px;height:42px;font-size:23px}}
+@media (max-height:900px){#wordsc .wFoot{display:none}}
+@media (max-width:480px){#wordsc .wTop .wBtn{padding:0 10px;font-size:13px}#wordsc .wTop b{font-size:16px;white-space:nowrap}#wordsc .wCur i{width:42px;height:42px;font-size:23px}}
 `;
 
   function build() {
@@ -102,12 +104,12 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 <div class="wSlots" id="wSlots"></div><div class="wBonus" id="wBonus"></div>
 <div class="wCur" id="wCur"></div><p class="wMsg" id="wMsg" aria-live="polite"></p>
 <div class="wTiles" id="wTiles"></div>
-<div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn go" id="wNext" hidden>Next level ›</button></div>
+<div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn" id="wRev" hidden>Reveal</button><button class="wBtn go" id="wNext" hidden>Next level ›</button></div>
 <p class="wFoot">Swipe across the letters, or tap them. A real word of 3 or more letters registers by itself. Rarer words earn bonus points.</p></div>`;
     document.body.appendChild(root);
     $('#wBack').onclick = () => { stop(); onExit && onExit(); };
     $('#wShuf').onclick = reshuffle; $('#wClr').onclick = () => { pick = []; paintCur(); sfx('tap'); };
-    $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wNext').onclick = () => goLevel(lvIdx() + 1); $('#wMap').onclick = showMap;
+    $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wRev').onclick = revealLetter; $('#wNext').onclick = () => goLevel(lvIdx() + 1); $('#wMap').onclick = showMap;
     $('#wBoard').onclick = showBoard;
     $('#wTiles').onclick = e => { const b = e.target.closest('[data-i]'); if (b && e.detail === 0) add(+b.dataset.i); };   // keyboard activation; touch and mouse use the swipe handlers below
     const tiles = $('#wTiles');
@@ -157,7 +159,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function setPuzzle(s) {
     seed = s; pz = WL.puzzle(s); st.lv = Math.max(0, LEVELS.indexOf(s)); hueShift = (Math.floor(st.lv / 20) * 24) % 360;
     const d = st.done[s]; found = d ? d.found.filter(w => pz.targets.includes(w)) : []; bonus = d ? d.found.filter(w => !pz.targets.includes(w) && pz.bonus.has(w)) : [];
-    hinted = {}; pick = []; order = shuffle(pz.letters.map((_, i) => i));
+    rev = {}; pick = []; order = shuffle(pz.letters.map((_, i) => i));
     if (order.join() === pz.letters.map((_, i) => i).join() && order.length > 1) order.reverse();
     celebrate = false; save(); paintAll(); say('');
   }
@@ -182,13 +184,44 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
       const now = starsFor(found.length, pz.targets.length);
       if (now > before) levelUp(before, now);
     } else if (pz.bonus.has(w)) {
-      bonus.push(w); pick = []; sfx('coin'); say(`Bonus word! ${w.toUpperCase()}  +${WL.bpts(w)}`); persist(); paintAll();
+      bonus.push(w); pick = []; sfx('coin'); st.reveals = Math.min(99, st.reveals + 1); save(); syncState(); say(`Bonus word! ${w.toUpperCase()}  +${WL.bpts(w)}  and a free letter reveal saved for later`); persist(); paintAll();
     } else wrong(w.length > 2 ? 'Not in our word list. No harm done.' : 'Not a word we know.');
   }
-  function hint() {
-    const left = pz.targets.filter(w => !found.includes(w) && !hinted[w]);
-    if (!left.length) return say('No more hints. Every word has its first letter showing.');
-    const w = left[(Math.random() * left.length) | 0]; hinted[w] = 1; sfx('magic'); say(`One starts with “${w[0].toUpperCase()}” and has ${w.length} letters.`); paintSlots();
+  function hint() {   // free: shows the first letter of one hidden word
+    const left = pz.targets.filter(w => !found.includes(w) && !rev[w]);
+    if (!left.length) return say('Every hidden word already has a letter showing.');
+    const w = left[(Math.random() * left.length) | 0]; rev[w] = [0]; sfx('magic'); say(`One starts with “${w[0].toUpperCase()}” and has ${w.length} letters.`); paintSlots();
+  }
+  function revealLetter() {   // earned from bonus words: shows one more letter of a hidden word
+    if (!st.reveals) return say('Find a bonus word to earn a reveal.');
+    const pool = pz.targets.filter(w => !found.includes(w) && (rev[w] || []).length < w.length - 1);
+    if (!pool.length) return say('Nothing left to reveal here.');
+    const w = pool.filter(x => rev[x]).length ? pool.filter(x => rev[x])[(Math.random() * pool.filter(x => rev[x]).length) | 0] : pool[(Math.random() * pool.length) | 0];
+    const have = rev[w] || [], free = [...w].map((_, i) => i).filter(i => !have.includes(i)), i = free[(Math.random() * free.length) | 0];
+    rev[w] = have.concat(i); st.reveals--; save(); syncState(); sfx('magic'); say(`Revealed a letter: ${w.length} letters, “${w[i].toUpperCase()}” is number ${i + 1}.`); paintSlots(); paintBtns();
+  }
+  function paintBtns() { const r = $('#wRev'); r.hidden = st.reveals < 1; r.textContent = 'Reveal ×' + st.reveals; }
+  let stT = 0;
+  function syncState() { clearTimeout(stT); stT = setTimeout(async () => { if (demo() || !getMe || !getMe()) return; try { await fetch('/api/words/state', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reveals: st.reveals }) }); } catch (e) { /* later */ } }, 700); }
+  async function pullProgress() {   // a signed-in player's trail follows them between devices
+    if (demo() || !getMe || !getMe()) return;
+    try {
+      const r = await fetch('/api/words/progress', { cache: 'no-store', credentials: 'same-origin' }); if (!r.ok) return; const d = await r.json();
+      const onServer = {};
+      d.plays.forEach(pl => {
+        onServer[pl.seed] = pl.found; if (!LEVELS.includes(pl.seed)) return;
+        const t = WL.puzzle(pl.seed).targets, mine = st.done[pl.seed] ? st.done[pl.seed].found : [], u = [...new Set(mine.concat(pl.found))], n = u.filter(w => t.includes(w)).length;
+        st.done[pl.seed] = { found: u, complete: n === t.length, stars: starsFor(n, t.length) };
+      });
+      st.reveals = Math.max(st.reveals, d.reveals || 0);
+      save(); if (open_ && pz) { const dd = st.done[seed]; if (dd) { found = dd.found.filter(w => pz.targets.includes(w)); bonus = dd.found.filter(w => !pz.targets.includes(w) && pz.bonus.has(w)); } paintAll(); }
+      let sent = 0;   // upload anything this device has that the server has not seen
+      for (const sd of Object.keys(st.done)) {
+        const mine = st.done[sd].found || [], have = onServer[sd] || []; if (!LEVELS.includes(sd) || !mine.some(w => !have.includes(w)) || sent >= 25) continue; sent++;
+        try { await fetch('/api/words/play', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ seed: sd, found: mine }) }); } catch (e) { break; }
+      }
+      syncState();
+    } catch (e) { /* offline: local progress is still saved */ }
   }
   function persist() {
     st.done[seed] = { found: found.concat(bonus), complete: found.length === pz.targets.length, stars: starsFor(found.length, pz.targets.length) }; save();
@@ -245,7 +278,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 
   /* ---------- drawing ---------- */
   const total = () => WL.score(seed, found.concat(bonus)).points - (found.length === pz.targets.length ? 100 : 0);
-  function paintAll(fresh) { paintLv(); paintProg(); paintSlots(fresh); paintBonus(); paintCur(); paintTiles(); }
+  function paintAll(fresh) { paintBtns(); paintLv(); paintProg(); paintBonus(); paintCur(); paintTiles(); paintSlots(fresh); }   // the wheel is sized first, so the slot list measures the room that is really left
   function paintLv() { const i = lvIdx(); $('#wLvT').textContent = 'Level ' + (i + 1); $('#wNext').hidden = !(starsOf(seed) >= 1 && i < LEVELS.length - 1 && i + 1 <= reach()); }
   function paintProg() {
     const T = pz.targets.length, n = starsFor(found.length, T), need = Math.ceil(T * 0.5);
@@ -253,12 +286,13 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   }
   function paintSlots(fresh) {
     const by = {}; pz.targets.forEach(w => (by[w.length] = by[w.length] || []).push(w));
-    const cw = Math.max(20, Math.min(30, Math.floor((Math.min(innerWidth, 760) - 56) / 9)));
-    $('#wSlots').style.setProperty('--cw', cw + 'px');
-    $('#wSlots').innerHTML = Object.keys(by).sort((a, b) => a - b).map(L => `<div class="wGrp"><h4>${L} letters · ${by[L].filter(w => found.includes(w)).length}/${by[L].length}</h4><div class="wRow">${by[L].map(w => {
-      const hit = found.includes(w), h = !hit && hinted[w];
-      return `<span class="wSlot${hit ? ' hit' : ''}${h ? ' hint' : ''}${hit && w === fresh ? ' fresh' : ''}" aria-label="${hit ? w : L + ' letter word'}">${w.split('').map((ch, i) => `<i>${hit || (h && i === 0) ? ch : ''}</i>`).join('')}</span>`;
+    let cw = Math.max(20, Math.min(30, Math.floor((Math.min(innerWidth, 760) - 56) / 9)));
+    $('#wSlots').style.setProperty('--cw', cw + 'px'); $('#wSlots').classList.remove('tight');
+    $('#wSlots').innerHTML = Object.keys(by).sort((a, b) => a - b).map(L => `<div class="wGrp"><div class="wRow"><h4>${L} letters<br>${by[L].filter(w => found.includes(w)).length}/${by[L].length}</h4>${by[L].map(w => {
+      const hit = found.includes(w), r = !hit && rev[w] || [];
+      return `<span class="wSlot${hit ? ' hit' : ''}${r.length ? ' hint' : ''}${hit && w === fresh ? ' fresh' : ''}" aria-label="${hit ? w : L + ' letter word'}">${w.split('').map((ch, i) => `<i${r.includes(i) ? ' class="rv"' : ''}>${hit || r.includes(i) ? ch : ''}</i>`).join('')}</span>`;
     }).join('')}</div></div>`).join('');
+    const box = $('#wSlots'); while (cw > 9 && box.scrollHeight > box.clientHeight + 2) { cw -= 1; box.style.setProperty('--cw', cw + 'px'); box.classList.toggle('tight', cw < 15); }   // shrink the cells until every slot is on screen
   }
   function paintBonus() { $('#wBonus').innerHTML = bonus.length ? `<span style="opacity:.6">Bonus:</span>${bonus.map(w => `<em>${w}</em>`).join('')}` : ''; }
   function paintCur() {
@@ -281,7 +315,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     svg.innerHTML = pts.length > 1 ? `<polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="rgba(190,255,235,.7)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>` : '';
   }
   function sizeTiles() {
-    const n = pz.letters.length, ww = Math.max(190, Math.min(260, innerWidth - 90, Math.floor(innerHeight * 0.32))), tw = Math.round(ww * (n <= 5 ? 0.27 : n === 6 ? 0.25 : 0.23));
+    const n = pz.letters.length, ww = Math.max(pz.targets.length > 30 ? 140 : 160, Math.min(pz.targets.length > 30 ? 160 : 210, innerWidth - 150, Math.floor(innerHeight * 0.25))), tw = Math.round(ww * (n <= 5 ? 0.27 : n === 6 ? 0.25 : 0.23));
     const t = $('#wTiles'); t.style.setProperty('--ww', ww + 'px'); t.style.setProperty('--tw', tw + 'px'); return { ww, tw };
   }
   function paintTiles(soft) {
@@ -324,7 +358,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function bgStop() { bgRun = false; cancelAnimationFrame(bgT); }
   document.addEventListener('visibilitychange', () => { if (!open_) return; if (document.hidden) bgStop(); else bgStart(); });
 
-  function open() { if (!root) { build(); load(); } else load(); root.hidden = false; open_ = true; document.body.classList.add('wdOn'); setPuzzle(LEVELS[Math.min(st.lv, reach())]); bgStart(); }
+  function open() { if (!root) { build(); load(); } else load(); root.hidden = false; open_ = true; document.body.classList.add('wdOn'); setPuzzle(LEVELS[Math.min(st.lv, reach())]); bgStart(); pullProgress(); }
   function stop() { open_ = false; bgStop(); if (root) { root.hidden = true; root.querySelectorAll('.wCard').forEach(c => c.remove()); } document.body.classList.remove('wdOn'); }
   return { open, stop };
 }
