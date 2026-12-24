@@ -40,7 +40,7 @@ export function createLiveChat(opts = {}) {
 #lcPanel form button:disabled{opacity:.5}
 #lcPanel .note{font-size:11px;opacity:.6;margin:0}
 #lcPanel .err{font-size:12px;color:#ff9b8a;margin:0;min-height:0}
-@media (max-width:600px){#lcPanel{left:0;right:0;bottom:0;width:auto;max-width:none;height:min(72dvh,560px);border-radius:16px 16px 0 0;border-bottom:0}}
+@media (max-width:600px){#lcBtn{left:0;bottom:auto;top:56%;height:52px;width:34px;padding:0;justify-content:center;gap:0;border-radius:0 14px 14px 0;border-left:0}#lcBtn>span:not(.lcn){display:none}#lcBtn .lcn{position:absolute;top:-6px;right:-6px}#lcPanel{left:0;right:0;bottom:0;width:auto;max-width:none;height:min(72dvh,560px);border-radius:16px 16px 0 0;border-bottom:0}}
 @media (prefers-reduced-motion:no-preference){#lcPanel.on{animation:lcUp .18s ease-out}@keyframes lcUp{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}}
 `;
   document.head.appendChild(css);

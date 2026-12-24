@@ -28,6 +28,8 @@ export function createKit() {
   const MIDI = m => 440 * Math.pow(2, (m - 69) / 12);
   const STYLES = {
     // Slow, low and campfire-like: drone, soft drum heartbeat, sparse minor-pentatonic flute.
+    // Slow, warm and weightless: long overlapping pads, soft bell plucks that drift left and right, and quiet brush-like textures for an ASMR feel.
+    calm: { bpm: 44, root: 50, chords: [[0, 7, 14, 16], [-3, 4, 9, 14], [-5, 2, 7, 12], [-7, 0, 5, 9]], mel: [0, 2, 4, 7, 9, 12, 14, 16], ambient: true },
     tribal: { bpm: 62, root: 45, chords: [[0, 7, 12], [-2, 5, 10], [-4, 3, 8], [-2, 5, 10]], mel: [0, 3, 5, 7, 10, 12, 15], drum: true },
   };
   function mnote(f, d, type, g, t) {
@@ -39,7 +41,36 @@ export function createKit() {
     const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * 2.2, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.12);
     v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); o.connect(v); v.connect(mus); o.start(t); o.stop(t + 0.5);
   }
+  function pad(f, d, g, t, att, pan) {   // a slow swell: sine with a long attack and a long release, gently panned
+    const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.detune.value = (Math.random() - 0.5) * 8;
+    v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + att); v.gain.setValueAtTime(g, t + d - att * 1.4); v.gain.linearRampToValueAtTime(0.0001, t + d);
+    let out = v; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; v.connect(p); out = p; }
+    o.connect(v); out.connect(mus); o.start(t); o.stop(t + d + 0.1);
+  }
+  function bell(f, g, t, pan) {   // a soft pluck: quick attack, long glassy decay, a faint octave above
+    [[1, g], [2, g * 0.16], [3.01, g * 0.05]].forEach(([m, gg]) => {
+      const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * m, t);
+      v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(gg, t + 0.012); v.gain.exponentialRampToValueAtTime(0.0001, t + 3.6 / m + 0.8);
+      let out = v; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; v.connect(p); out = p; }
+      o.connect(v); out.connect(mus); o.start(t); o.stop(t + 4.6);
+    });
+  }
+  function brush(t, g, pan, lo) {   // a breath of filtered noise, like a soft brush or a page turning
+    const d = 0.9 + Math.random() * 1.4, n = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), c = b.getChannelData(0);
+    for (let i = 0; i < n; i++) { const x = i / n; c[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * x) * Math.sin(Math.PI * x); }
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; fl.type = 'bandpass'; fl.frequency.value = lo; fl.Q.value = 0.8; v.gain.value = g;
+    s.connect(fl); fl.connect(v); let out = v; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; v.connect(p); out = p; }
+    out.connect(mus); s.start(t);
+  }
+  function astep(st, i, t) {
+    const eighth = 30 / st.bpm, bar = Math.floor(i / 32) % st.chords.length, ch = st.chords[bar], k = i % 32;
+    if (k === 0) { ch.forEach((c, j) => pad(MIDI(st.root + c + (j > 1 ? 12 : 0)), eighth * 36, 0.03, t, 5.5, (j - 1.5) * 0.35)); pad(MIDI(st.root + ch[0] - 12), eighth * 36, 0.05, t, 6, 0); }
+    if (k % 2 === 0 && Math.random() < 0.28) { const n = st.mel[(Math.random() * st.mel.length) | 0] + (Math.random() < 0.3 ? 24 : 12); bell(MIDI(st.root + n), 0.045, t, (Math.random() * 2 - 1) * 0.8); }
+    if (k % 4 === 1 && Math.random() < 0.3) brush(t, 0.016 + Math.random() * 0.012, (Math.random() * 2 - 1) * 0.9, 3500 + Math.random() * 4500);
+    if (k % 8 === 5 && Math.random() < 0.35) brush(t, 0.012, (Math.random() * 2 - 1) * 0.6, 1100 + Math.random() * 800);
+  }
   function mstep(st, i, t) {   // one eighth note
+    if (st.ambient) return astep(st, i, t);
     const eighth = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16;
     if (k === 0) { ch.forEach((c, j) => mnote(MIDI(st.root + c + (j ? 12 : 0)), eighth * 15, j ? 'sine' : 'triangle', j ? 0.05 : 0.09, t)); mnote(MIDI(st.root + ch[0] - 12), eighth * 8, 'sine', 0.12, t); }
     if (st.drum) { if (k === 0 || k === 6 || k === 10) mdrum(t, k === 0 ? 0.5 : 0.28, 58); if (k === 8) mdrum(t, 0.2, 80); if (k % 4 === 2 && Math.random() < 0.5) mdrum(t, 0.06, 130); }

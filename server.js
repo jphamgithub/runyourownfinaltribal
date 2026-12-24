@@ -58,6 +58,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, from_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, reply TEXT, reply_at INTEGER);
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS livechat (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, name TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS wordplays (user_id TEXT NOT NULL, seed TEXT NOT NULL, points INTEGER NOT NULL, words INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (user_id, seed));
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
@@ -331,6 +332,30 @@ const nodemailer = require('nodemailer');
       const me = await currentUser(req); if (!me || !me.isAdmin) return res.status(403).json({ error: 'Only the site admin can remove messages.' });
       await run('DELETE FROM livechat WHERE id = ?', parseInt(req.params.id, 10) || 0); res.json({ ok: true });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  // ---- Word Hunt: the score is worked out here from the words found, so nobody can post an invented number ----
+  const WLm = (await import('./public/wordlogic.mjs')).WL, wRate = new Map();
+  const wordBoard = async me => {
+    const top = await all('SELECT u.display_name AS name, SUM(w.points) AS pts, COUNT(*) AS n, SUM(w.words) AS words FROM wordplays w JOIN users u ON u.id = w.user_id GROUP BY w.user_id ORDER BY pts DESC, n DESC LIMIT 25');
+    let mine = null;
+    if (me) { const r = await one('SELECT SUM(points) AS pts, COUNT(*) AS n, SUM(words) AS words FROM wordplays WHERE user_id = ?', me.id); if (r && r.n) { const above = await one('SELECT COUNT(*) AS c FROM (SELECT SUM(points) AS pts FROM wordplays GROUP BY user_id) WHERE pts > ?', r.pts); mine = { pts: r.pts, puzzles: r.n, words: r.words, rank: above.c + 1 }; } }
+    return { board: top.map(r => ({ name: r.name, pts: r.pts, puzzles: r.n, words: r.words })), mine };
+  };
+  app.get('/api/words', async (req, res) => {
+    try { res.set('Cache-Control', 'no-store'); res.json(await wordBoard(await currentUser(req))); } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/words/play', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to put your score on the board.' });
+      if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+      const b = req.body || {}, seed = String(b.seed || ''), found = Array.isArray(b.found) ? b.found.slice(0, 200).map(w => String(w).toLowerCase()) : [];
+      if (!WLm.valid(seed)) return res.status(400).json({ error: 'Unknown puzzle.' });
+      const now = Date.now(), a = wRate.get(me.id) || { n: 0, t: now }; if (now - a.t > 60e3) { a.n = 0; a.t = now; } wRate.set(me.id, a); if (++a.n > 40) return res.status(429).json({ error: 'Slow down a little.' });
+      const sc = WLm.score(seed, found), old = await one('SELECT points FROM wordplays WHERE user_id = ? AND seed = ?', me.id, seed);
+      if (!old) await run('INSERT INTO wordplays (user_id, seed, points, words, complete, at) VALUES (?,?,?,?,?,?)', me.id, seed, sc.points, sc.words, +sc.complete, now);
+      else if (sc.points > old.points) await run('UPDATE wordplays SET points = ?, words = ?, complete = ?, at = ? WHERE user_id = ? AND seed = ?', sc.points, sc.words, +sc.complete, now, me.id, seed);
+      res.json({ ...(await wordBoard(me)), saved: sc });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error — try again.' }); }
   });
   const chatRate = new Map();
   const handleJ = fn => async (req, res) => {   // chat endpoints answer with chat data, not the whole state
