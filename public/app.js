@@ -2608,9 +2608,10 @@ if (HUB_ON) document.body.appendChild(hub);
 requestAnimationFrame(() => { const bt = document.getElementById('boot'); if (bt) { bt.style.opacity = '0'; setTimeout(() => bt.remove(), 450); } });
 const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.hidden = true; document.body.appendChild(stepsPg);
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
-function showHub() { if (!HUB_ON) return; sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); polishGame.stop(); chessGame.stop(); wordsGame.stop(); opsGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
-function enterTribal() { kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
-function enterSteps() { hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
+const chatRoom = (r, l) => { try { window.RYO_CHAT && window.RYO_CHAT.setRoom(r, l); } catch (e) { /* chat not ready */ } };
+function showHub() { if (!HUB_ON) return; chatRoom('hub', 'Lobby'); sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); polishGame.stop(); chessGame.stop(); wordsGame.stop(); opsGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
+function enterTribal() { chatRoom('tribal', 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
+function enterSteps() { chatRoom('steps', 'Steps'); hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
   THREE, makeAvatar, toast, getMe: () => (S && S.me) || null,
   loadRemote: async () => { try { return (await api.simGet()).mine || 0; } catch (e) { return 0; } },
@@ -2619,7 +2620,7 @@ const sim = createSim({
 });
 const shaveGame = createShave({ toast, onExit: () => showHub() });
 const clipGame = createAsmClip({ onExit: () => showHub() });
-function enterClip() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); kit.attach(document.getElementById('asmclip')); }
+function enterClip() { chatRoom('clip', 'Toenail'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; clipGame.open(); kit.attach(document.getElementById('asmclip')); }
 const romeoGame = createRomeo({ onExit: () => showHub() });
 if (location.hash.includes('rmdebug')) window.__rm = romeoGame;
 const zoneGame = createZone({ onExit: () => showHub() });
@@ -2629,19 +2630,19 @@ const polishGame = createPolish({ onExit: () => showHub() });
 const chessGame = createChess({ onExit: () => showHub() });
 const opsGame = createOps({ onExit: () => showHub(), online: !!document.querySelector('script[src="app.js"]'), getName: () => (S && S.me && S.me.displayName) || '' });
 if (location.hash.includes('opdebug')) window.__op = opsGame;
-function enterOps(code) { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; opsGame.open(typeof code === 'string' ? code : ''); kit.attach(document.getElementById('ops'), { top: 8, right: 186 }); }
+function enterOps(code) { chatRoom('ops', 'Pocket Ops'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; opsGame.open(typeof code === 'string' ? code : ''); kit.attach(document.getElementById('ops'), { top: 8, right: 186 }); }
 if (location.hash.includes('chdebug')) window.__ch = chessGame;
 const wordsGame = createWords({ onExit: () => showHub(), getMe: () => (typeof S !== 'undefined' && S && S.me) || null, demo: () => api.demo });
-function enterWords() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; wordsGame.open(); kit.attach(document.getElementById('wordsc'), { top: 8, right: 8, music: 'calm' }); }
-function enterChess() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; chessGame.open(); kit.attach(document.getElementById('chessc'), { top: 8, right: 8 }); }
+function enterWords() { chatRoom('words', 'Word Hunt'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; wordsGame.open(); kit.attach(document.getElementById('wordsc'), { top: 8, right: 8, music: 'calm' }); }
+function enterChess() { chatRoom('chess', 'Chess'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; chessGame.open(); kit.attach(document.getElementById('chessc'), { top: 8, right: 8 }); }
 if (location.hash.includes('pldebug')) window.__pl = polishGame;
-function enterPolish() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; polishGame.open(); kit.attach(document.getElementById('polishc')); }
+function enterPolish() { chatRoom('polish', 'Closet Polish'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; polishGame.open(); kit.attach(document.getElementById('polishc')); }
 if (location.hash.includes('bcdebug')) window.__bc = bagGame;
-function enterBag() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; bagGame.open(); kit.attach(document.getElementById('bagc')); }
-function enterZone() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; zoneGame.open(); kit.attach(document.getElementById('zone')); }
-function enterRomeo() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; romeoGame.open(); kit.attach(document.getElementById('romeo')); }
-function enterShave() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); kit.attach(document.getElementById('shave'), { bottom: 12 }); }
-function enterSim() { stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); kit.attach(document.getElementById('sim'), { top: 54, left: 8 }); }
+function enterBag() { chatRoom('bag', 'Bag Crawler'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; bagGame.open(); kit.attach(document.getElementById('bagc')); }
+function enterZone() { chatRoom('zone', 'Booth Nine'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; zoneGame.open(); kit.attach(document.getElementById('zone')); }
+function enterRomeo() { chatRoom('romeo', 'Romeo'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; romeoGame.open(); kit.attach(document.getElementById('romeo')); }
+function enterShave() { chatRoom('shave', 'Back Shave'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; shaveGame.open(); kit.attach(document.getElementById('shave'), { bottom: 12 }); }
+function enterSim() { chatRoom('sim', 'Step Sim'); stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = true; sim.open(); kit.attach(document.getElementById('sim'), { top: 54, left: 8 }); }
 async function openSimBoard() {
   let r; try { r = await api.simGet(); } catch (x) { return toast(x.message); }
   const tier = n => [[45000, 'Billionaire Palace'], [30000, 'Mansion'], [22000, 'Luxury Estate'], [15000, 'Dream Home'], [10000, 'Nice House'], [6000, 'Cozy Home'], [3000, 'Starter Home'], [1500, 'Fixer-Upper'], [0, 'Dump']].find(t => n >= t[0])[1];

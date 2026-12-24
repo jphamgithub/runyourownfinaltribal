@@ -2,10 +2,12 @@
 // It owns its own DOM and styles. On the real site it talks to /api/livechat; in preview mode it keeps messages in this browser.
 export function createLiveChat(opts = {}) {
   const demo = !!opts.demo;
-  const NICK = 'ryo.chat.nick', SEEN = 'ryo.chat.seen';
+  const NICK = 'ryo.chat.nick';
+  let room = opts.room || 'hub', label = opts.label || 'Lobby';
+  const seenKey = () => 'ryo.chat.seen.' + room, demoKey = () => 'ryo.chat.demo.' + room;
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
-  let open = false, msgs = [], latest = 0, seen = +lsGet(SEEN) || 0, unread = 0, timer = null, admin = false, meName = null, busy = false, fail = 0;
+  let open = false, msgs = [], latest = 0, seen = +lsGet('ryo.chat.seen.' + (opts.room || 'hub')) || 0, unread = 0, timer = null, admin = false, meName = null, busy = false, fail = 0;
   const demoMsgs = [
     { id: 1, name: 'Maya', guest: false, text: 'Anyone else nervous about the vote tonight?', at: Date.now() - 600e3 },
     { id: 2, name: 'Dre', guest: false, text: 'Only if you are on the jury 😏', at: Date.now() - 540e3 }
@@ -46,10 +48,10 @@ export function createLiveChat(opts = {}) {
   document.head.appendChild(css);
   const btn = document.createElement('button');
   btn.id = 'lcBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Open live chat');
-  btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.7 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Live chat</span><span class="lcdot" title="live"></span><span class="lcn" hidden></span>';
+  btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.7 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="lcl">Lobby chat</span><span class="lcdot" title="live"></span><span class="lcn" hidden></span>';
   const panel = document.createElement('div');
   panel.id = 'lcPanel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Live chat');
-  panel.innerHTML = `<header><b>Live chat</b><small id="lcWho"></small><button type="button" id="lcX" aria-label="Close chat">×</button></header>
+  panel.innerHTML = `<header><b id="lcT">Live chat</b><small id="lcWho"></small><button type="button" id="lcX" aria-label="Close chat">×</button></header>
 <div id="lcList" aria-live="polite"></div>
 <form id="lcForm" autocomplete="off"><p class="err" id="lcErr"></p>
 <div class="row" id="lcNickRow"><input id="lcNick" maxlength="20" placeholder="Pick a nickname" aria-label="Nickname"></div>
@@ -66,6 +68,7 @@ export function createLiveChat(opts = {}) {
     list.innerHTML = msgs.length ? msgs.map(m => `<div class="m${m.mine ? ' me' : ''}"><b>${esc(m.name)}</b>${m.guest ? '<i>guest</i>' : ''}${esc(m.text)}<time>${ago(m.at)}</time>${admin ? `<button type="button" data-rm="${m.id}">remove</button>` : ''}</div>`).join('') : '<div class="empty">No messages yet. Say hi.</div>';
     if (stick || near) list.scrollTop = list.scrollHeight;
   }
+  function title() { $('#lcT').textContent = label + ' chat'; btn.querySelector('.lcl').textContent = label + ' chat'; btn.setAttribute('aria-label', 'Open ' + label + ' chat'); }
   function chrome() {
     const named = !!(meName || (opts.me && opts.me()));
     $('#lcNickRow').style.display = named ? 'none' : '';
@@ -76,10 +79,10 @@ export function createLiveChat(opts = {}) {
     n.hidden = open || unread < 1; n.textContent = unread > 9 ? '9+' : unread;
   }
   async function pull() {
-    if (demo) { if (!msgs.length) { msgs = JSON.parse(lsGet('ryo.chat.demo') || 'null') || demoMsgs.slice(); } latest = msgs.length ? msgs[msgs.length - 1].id : 0; }
+    if (demo) { if (!msgs.length) { msgs = JSON.parse(lsGet(demoKey()) || 'null') || demoMsgs.slice(); } latest = msgs.length ? msgs[msgs.length - 1].id : 0; }
     else {
       try {
-        const r = await fetch('/api/livechat' + (latest && msgs.length ? '?after=' + latest : ''), { cache: 'no-store', credentials: 'same-origin' });
+        const r = await fetch('/api/livechat?room=' + encodeURIComponent(room) + (latest && msgs.length ? '&after=' + latest : ''), { cache: 'no-store', credentials: 'same-origin' });
         if (!r.ok) throw new Error('bad');
         const d = await r.json(); fail = 0;
         admin = !!d.admin; meName = d.me;
@@ -91,7 +94,7 @@ export function createLiveChat(opts = {}) {
     }
     const mine = m => m.mine;
     unread = msgs.filter(m => m.id > seen && !mine(m)).length;
-    if (open) { seen = latest; lsSet(SEEN, String(seen)); unread = 0; }
+    if (open) { seen = latest; lsSet(seenKey(), String(seen)); unread = 0; }
     badge(); if (open) { chrome(); paint(false); }
   }
   function schedule() {
@@ -111,9 +114,9 @@ export function createLiveChat(opts = {}) {
       if (demo) {
         const id = (msgs.length ? msgs[msgs.length - 1].id : 0) + 1;
         msgs.push({ id, name: (opts.me && opts.me() && opts.me().displayName) || n, guest: !(opts.me && opts.me()), text: t, at: Date.now(), mine: true }); latest = id;
-        lsSet('ryo.chat.demo', JSON.stringify(msgs.slice(-60).map(m => ({ ...m, mine: false }))));
+        lsSet(demoKey(), JSON.stringify(msgs.slice(-60).map(m => ({ ...m, mine: false }))));
       } else {
-        const r = await fetch('/api/livechat', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ text: t, name: n }) });
+        const r = await fetch('/api/livechat', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ text: t, name: n, room }) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || 'Could not send.');
         if (!named) lsSet(NICK, n);
@@ -127,7 +130,7 @@ export function createLiveChat(opts = {}) {
   }
   function show(v) {
     open = v; panel.classList.toggle('on', v); btn.style.display = v && innerWidth <= 600 ? 'none' : '';
-    if (v) { chrome(); seen = latest; lsSet(SEEN, String(seen)); unread = 0; paint(true); pull().then(() => paint(true)); setTimeout(() => (meName || (opts.me && opts.me()) ? text : nick.value ? text : nick).focus({ preventScroll: true }), 60); }
+    if (v) { chrome(); seen = latest; lsSet(seenKey(), String(seen)); unread = 0; paint(true); pull().then(() => paint(true)); setTimeout(() => (meName || (opts.me && opts.me()) ? text : nick.value ? text : nick).focus({ preventScroll: true }), 60); }
     badge(); schedule();
   }
   btn.onclick = () => show(!open);
@@ -140,5 +143,11 @@ export function createLiveChat(opts = {}) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && open) show(false); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { pull(); } schedule(); });
   pull().then(schedule);
-  return { open: () => show(true), close: () => show(false), refresh: () => { chrome(); return pull(); } };
+  function setRoom(r, l) {   // each game has its own room: switching clears the view and loads that room's messages
+    if (r === room) { if (l && l !== label) { label = l; title(); } return; }
+    room = r; label = l || r; msgs = []; latest = 0; unread = 0; seen = +lsGet(seenKey()) || 0; fail = 0;
+    if (open) show(false); title(); badge(); pull().then(schedule);
+  }
+  title();
+  return { setRoom, open: () => show(true), close: () => show(false), refresh: () => { chrome(); return pull(); } };
 }

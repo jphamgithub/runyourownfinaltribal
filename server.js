@@ -62,7 +62,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT']]) {
+  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT']]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -296,14 +296,16 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/sand', handle(async (req, res, me, b) => { await E.addSand(store, me, req.params.id, b); }));
   app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
-  // ---- site-wide live chat: anyone can read, anyone can post (guests pick a nickname); admins can remove messages ----
+  // ---- live chat, one room per game: anyone can read, anyone can post (guests pick a nickname); admins can remove messages ----
+  const ROOMS = new Set(['hub', 'tribal', 'steps', 'sim', 'shave', 'clip', 'romeo', 'zone', 'bag', 'polish', 'chess', 'words', 'ops']);
+  const roomOf = v => (ROOMS.has(String(v || '')) ? String(v) : 'hub');
   const lcRate = new Map();
   const lcRow = r => ({ id: r.id, name: r.name, guest: !!r.guest, text: r.text, at: r.at, mine: false });
   app.get('/api/livechat', async (req, res) => {
     try {
-      const me = await currentUser(req), after = Math.max(0, parseInt(req.query.after, 10) || 0);
-      const rows = after ? await all('SELECT * FROM livechat WHERE id > ? ORDER BY id LIMIT 200', after) : (await all('SELECT * FROM livechat ORDER BY id DESC LIMIT 80')).reverse();
-      const latest = (await one('SELECT MAX(id) AS m FROM livechat')).m || 0;
+      const me = await currentUser(req), room = roomOf(req.query.room), after = Math.max(0, parseInt(req.query.after, 10) || 0);
+      const rows = after ? await all('SELECT * FROM livechat WHERE room = ? AND id > ? ORDER BY id LIMIT 200', room, after) : (await all('SELECT * FROM livechat WHERE room = ? ORDER BY id DESC LIMIT 80', room)).reverse();
+      const latest = (await one('SELECT MAX(id) AS m FROM livechat WHERE room = ?', room)).m || 0;
       res.set('Cache-Control', 'no-store');
       res.json({ messages: rows.map(r => ({ ...lcRow(r), mine: !!me && r.user_id === me.id })), latest, admin: !!(me && me.isAdmin), me: me ? me.displayName : null });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
@@ -311,7 +313,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/livechat', async (req, res) => {
     try {
       if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
-      const me = await currentUser(req), b = req.body || {};
+      const me = await currentUser(req), b = req.body || {}, room = roomOf(b.room);
       const text = String(b.text || '').replace(/\s+/g, ' ').trim();
       if (!text) return res.status(400).json({ error: 'Write something first.' });
       if (text.length > 300) return res.status(400).json({ error: 'Keep it under 300 characters.' });
@@ -322,8 +324,8 @@ const nodemailer = require('nodemailer');
       if (now - a.last < 1200 || ++a.n > 15) return res.status(429).json({ error: 'Slow down a little.' });
       if (a.txt === text && now - a.last < 20e3) return res.status(429).json({ error: 'You just said that.' });
       a.last = now; a.txt = text; lcRate.set(key, a);
-      await run('INSERT INTO livechat (user_id, name, guest, text, at) VALUES (?,?,?,?,?)', me ? me.id : null, name, me ? 0 : 1, text, now);
-      await run('DELETE FROM livechat WHERE id <= (SELECT MAX(id) FROM livechat) - 500');
+      await run('INSERT INTO livechat (user_id, name, guest, text, at, room) VALUES (?,?,?,?,?,?)', me ? me.id : null, name, me ? 0 : 1, text, now, room);
+      await run('DELETE FROM livechat WHERE room = ? AND id NOT IN (SELECT id FROM livechat WHERE room = ? ORDER BY id DESC LIMIT 500)', room, room);
       res.json({ ok: true });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error — try again.' }); }
   });

@@ -318,8 +318,8 @@ body.simOn #toast{top:auto!important;bottom:calc(max(18px,env(safe-area-inset-bo
 .shvCard h2{margin:6px 0;font:700 22px Cinzel,Georgia,serif}.shvBig{font-size:46px}.shvSub{font-weight:700;color:#b8801a}.shvRow{display:flex;gap:8px;justify-content:center;margin-top:12px}
 body.shaveOn #toast{z-index:100}
 
-body.shaveOn>*:not(#shave):not(#toast){visibility:hidden!important}
-body.simOn>*:not(#sim):not(#toast):not(.modal){visibility:hidden!important}
+body.shaveOn>*:not(#shave):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
+body.simOn>*:not(#sim):not(#toast):not(#lcBtn):not(#lcPanel):not(.modal){visibility:hidden!important}
 
 /* ---- toenail clipper (self-contained; the game engine is WebAssembly) ---- */
 #clip{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:center;color:#3a2418;font-family:Inter,system-ui,sans-serif;background:linear-gradient(#cfe3ea,#e9dcc6);touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -335,7 +335,7 @@ body.simOn>*:not(#sim):not(#toast):not(.modal){visibility:hidden!important}
 .clOver{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,5,.5)}.clOver[hidden]{display:none}
 .clCard{width:min(320px,84vw);text-align:center;background:#fff7ec;border-radius:20px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.4)}.clCard h2{margin:6px 0;font:700 22px Cinzel,Georgia,serif}.clSub{font-weight:700;color:#b8801a}.clRow{display:flex;gap:8px;justify-content:center;margin-top:12px}
 .clFoot{padding:6px 0 calc(env(safe-area-inset-bottom,0px) + 8px);font-size:12px;opacity:.7;display:flex;gap:14px}
-body.clipOn>*:not(#clip):not(#toast){visibility:hidden!important}
+body.clipOn>*:not(#clip):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 
 /* ---- toenail clipper: the native assembly binary, in a terminal ---- */
 #asmclip{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;align-items:center;background:#0b0f0b;color:#7dff8a;font-family:'SFMono-Regular',Consolas,Menlo,monospace;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -345,7 +345,7 @@ body.clipOn>*:not(#clip):not(#toast){visibility:hidden!important}
 #acPre{margin:10px 0 0;flex:1;min-height:0;font-size:min(calc((100vw - 16px) / 29),17px);line-height:1.2;align-self:center;white-space:pre;overflow:hidden;cursor:pointer;text-shadow:0 0 6px rgba(125,255,138,.45)}
 .acSnap{width:min(320px,86vw);padding:18px;border-radius:16px;border:2px solid #7dff8a;background:#12301a;color:#cfffd4;font:700 22px Inter,system-ui,sans-serif;margin:6px 0;touch-action:manipulation}
 .acSnap:active{background:#1d5a2a}.acFoot{padding:4px 12px calc(env(safe-area-inset-bottom,0px) + 10px);font-size:12px;opacity:.7;text-align:center}
-body.acOn>*:not(#asmclip):not(#toast){visibility:hidden!important}
+body.acOn>*:not(#asmclip):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 
 /* ---- Romeo's Game Day (self-contained) ---- */
 #romeo{position:fixed;inset:0;z-index:65;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;font-family:Inter,system-ui,sans-serif}
@@ -372,7 +372,7 @@ body.acOn>*:not(#asmclip):not(#toast){visibility:hidden!important}
 .rmTap{width:100%;padding:22px;font-size:26px!important}
 .rmMeter{position:relative;height:30px;border-radius:15px;background:#d8cdb8;margin:12px 0;overflow:hidden}.rmMeter i{position:absolute;top:0;bottom:0;background:rgba(60,190,90,.75)}.rmMeter i.mid{left:42%;width:16%}.rmMeter b{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#c0171d}
 .rmThings{list-style:none;margin:0;padding:0;text-align:left;columns:1;font-size:14px}.rmThings li{padding:3px 0;opacity:.6}.rmThings li.y{opacity:1;font-weight:700}
-body.rmOn>*:not(#romeo):not(#toast){visibility:hidden!important}
+body.rmOn>*:not(#romeo):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 
 .simFlash{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle,#fff 0%,#ffe9b0 40%,#ff7a2a 100%);mix-blend-mode:screen}
 
@@ -397,7 +397,7 @@ body.rmOn>*:not(#romeo):not(#toast){visibility:hidden!important}
 .znBtn{width:min(300px,80vw);padding:13px;border:1px solid #eee;background:#eee;color:#111;font:700 16px Georgia,serif;border-radius:4px;touch-action:manipulation}.znBtn.alt{background:transparent;color:#eee}
 .znLogP h3{margin:0 0 6px;font:400 24px Georgia,serif}.znLogP p{margin:2px 0;font:16px 'Courier New',monospace}
 .znEnd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(0,0,0,.78);text-align:center;padding:20px;box-sizing:border-box}.znEnd[hidden]{display:none}.znEnd h2{margin:0;font:400 44px Georgia,serif;letter-spacing:.05em}.znEnd p{margin:0 0 8px;opacity:.75;font:italic 15px Georgia,serif}
-body.znOn>*:not(#zone):not(#toast){visibility:hidden!important}
+body.znOn>*:not(#zone):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 
 /* ---- Bag Crawler (self-contained) ---- */
 #bagc{position:fixed;inset:0;z-index:67;background:radial-gradient(ellipse at top,#2a1f3a,#120d1a 70%);color:#f1e9d8;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}#bagc[hidden]{display:none}
@@ -417,7 +417,7 @@ body.znOn>*:not(#zone):not(#toast){visibility:hidden!important}
 .bcPull{display:flex;flex-direction:column;gap:10px;align-items:center;padding:10px;border-radius:14px;background:rgba(122,63,176,.18);border:1px solid rgba(180,130,255,.4)}.bcNeed{font-size:15px}.bcNeed small{opacity:.7}.bcTray{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;min-height:30px}.bcTray .bt{width:30px;height:30px;line-height:30px;font-size:15px}.bcMeter{font-size:12px;opacity:.85;text-align:center}.bcMeter b.warn{color:#ff6b5a}
 .bcBag{padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.28)}.bcBagT{font-size:12px;opacity:.8;margin-bottom:4px}.bcChips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.bcChip{display:flex;align-items:center;gap:2px;font-size:14px}
 .bcScore{font:700 22px Cinzel,Georgia,serif;color:#ffd24a}
-body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
+body.bcOn>*:not(#bagc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 
 .hubcat{font:600 13px Cinzel,serif;letter-spacing:.28em;text-transform:uppercase;color:var(--ember,#ff9a3c);margin:26px 0 2px;display:flex;align-items:center;gap:12px}.hubcat::before,.hubcat::after{content:'';flex:1;height:1px;background:rgba(201,164,106,.35)}
 #hub{place-items:start center}.hubin{margin:auto}
@@ -445,7 +445,7 @@ body.bcOn>*:not(#bagc):not(#toast){visibility:hidden!important}
 .bcView canvas{width:100%;height:100%;display:block;touch-action:manipulation}
 .bcConfirm{background:rgba(30,20,10,.92);border:2px solid #a88a4a;border-radius:10px;padding:10px;margin:0 0 8px;text-align:center}
 /* Closet Polish */
-body.plOn>*:not(#polishc):not(#toast){visibility:hidden!important}
+body.plOn>*:not(#polishc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}
 #polishc{position:fixed;inset:0;z-index:60;background:#14101c;color:#f1e9d8;overflow:auto;font-family:Inter,system-ui,sans-serif}
 #polishc[hidden]{display:none}
 .plTop{display:flex;align-items:center;gap:12px;padding:10px 12px;position:sticky;top:0;background:#14101cee;z-index:2}
@@ -503,7 +503,7 @@ button,[role=button],a{touch-action:manipulation}
 .morecat{margin-top:14px}.morecat h3{margin:0 0 8px;font:700 12px Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#c9a46a}.morecat .morelist{grid-template-columns:1fr 1fr;gap:8px}.morecat .btn{min-height:48px;font-size:15px;padding:8px 10px}
 
 /* Chess Coach */
-body.chOn>*:not(#chessc):not(#toast):not(.kitChrome){visibility:hidden!important}
+body.chOn>*:not(#chessc):not(#toast):not(#lcBtn):not(#lcPanel):not(.kitChrome){visibility:hidden!important}
 #chessc{position:fixed;inset:0;z-index:60;background:#14110f;color:#f1e9d8;overflow:auto;font-family:Inter,system-ui,sans-serif;-webkit-overflow-scrolling:touch}
 #chessc[hidden]{display:none}
 .chTop{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:rgba(20,17,15,.96);border-bottom:1px solid rgba(201,164,106,.25)}
@@ -553,7 +553,7 @@ body.chOn>*:not(#chessc):not(#toast):not(.kitChrome){visibility:hidden!important
 @media (min-width:760px){.chBody{display:grid;grid-template-columns:minmax(0,520px) minmax(0,1fr);gap:18px;align-items:start}.chBoard{width:100%}.chRight{min-width:0}}
 
 /* Pocket Ops */
-body.opOn>*:not(#ops):not(#toast):not(.kitChrome){visibility:hidden!important}
+body.opOn>*:not(#ops):not(#toast):not(#lcBtn):not(#lcPanel):not(.kitChrome){visibility:hidden!important}
 #ops{position:fixed;inset:0;z-index:65;background:#1a2014;color:#f3ecd9;font:500 15px/1.4 'Work Sans',system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden;--kh:#c3a572;--ln:rgba(243,236,217,.22);--pn:rgba(22,26,17,.88);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px)}
 #ops [hidden]{display:none!important}#opCv{position:absolute;inset:0;width:100%;height:100%;display:block}
 #ops button,#ops input,#ops select{font:inherit;color:inherit;touch-action:manipulation}#ops input,#ops select{user-select:text;-webkit-user-select:text;font-size:16px;background:#12160e;border:1px solid var(--ln);border-radius:8px;padding:9px 11px;min-height:44px;min-width:0}
