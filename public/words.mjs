@@ -290,7 +290,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     $('#wSlots').style.setProperty('--cw', cw + 'px'); $('#wSlots').classList.remove('tight');
     $('#wSlots').innerHTML = Object.keys(by).sort((a, b) => a - b).map(L => `<div class="wGrp"><div class="wRow"><h4>${L} letters<br>${by[L].filter(w => found.includes(w)).length}/${by[L].length}</h4>${by[L].map(w => {
       const hit = found.includes(w), r = !hit && rev[w] || [];
-      return `<span class="wSlot${hit ? ' hit' : ''}${r.length ? ' hint' : ''}${hit && w === fresh ? ' fresh' : ''}" aria-label="${hit ? w : L + ' letter word'}">${w.split('').map((ch, i) => `<i${r.includes(i) ? ' class="rv"' : ''}>${hit || r.includes(i) ? ch : ''}</i>`).join('')}</span>`;
+      return `<span class="wSlot${hit ? ' hit' : ''}${r.length ? ' wRevd' : ''}${hit && w === fresh ? ' fresh' : ''}" aria-label="${hit ? w : L + ' letter word'}">${w.split('').map((ch, i) => `<i${r.includes(i) ? ' class="rv"' : ''}>${hit || r.includes(i) ? ch : ''}</i>`).join('')}</span>`;
     }).join('')}</div></div>`).join('');
     const box = $('#wSlots'); while (cw > 9 && box.scrollHeight > box.clientHeight + 2) { cw -= 1; box.style.setProperty('--cw', cw + 'px'); box.classList.toggle('tight', cw < 15); }   // shrink the cells until every slot is on screen
   }

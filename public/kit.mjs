@@ -81,13 +81,56 @@ export function createKit() {
     const st = STYLES[musStyle], eighth = 30 / st.bpm;
     while (musNext < ac.currentTime + 0.4) { mstep(st, musStep++, Math.max(musNext, ac.currentTime)); musNext += eighth; }
   }
+  /* ---- Calm: a slow generative soundscape in the spirit of ambient "music for airports".
+     A few soft voices repeat on unrelated periods so the pattern never quite lines up, everything washes through a long synthetic reverb,
+     and a low, slow breathing of water-like noise sits underneath. Nothing is loud, nothing has a hard edge. ---- */
+  let amb = null;
+  function ambStart(a) {
+    const bus = a.createGain(), cv = a.createConvolver(), lpw = a.createBiquadFilter(), wet = a.createGain(), len = Math.floor(a.sampleRate * 6.5), ir = a.createBuffer(2, len, a.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) { const x = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 2.4) * (1 - Math.exp(-i / (a.sampleRate * 0.05))); } }
+    cv.buffer = ir; lpw.type = 'lowpass'; lpw.frequency.value = 2600; wet.gain.value = 1.1;
+    bus.connect(mus); bus.connect(cv); cv.connect(lpw); lpw.connect(wet); wet.connect(mus);
+    const nodes = [bus, cv, lpw, wet];
+    // a bed of slow, soft water-like noise: brown noise, low-passed, breathing in and out
+    const nl = a.sampleRate * 8, nb = a.createBuffer(2, nl, a.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = nb.getChannelData(c); let last = 0; for (let i = 0; i < nl; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.2; } }
+    const src = a.createBufferSource(), nf = a.createBiquadFilter(), ng = a.createGain(), lfo = a.createOscillator(), lg = a.createGain(), lf2 = a.createOscillator(), lg2 = a.createGain();
+    src.buffer = nb; src.loop = true; nf.type = 'lowpass'; nf.frequency.value = 480; ng.gain.value = 0.05;
+    lfo.frequency.value = 0.07; lg.gain.value = 0.022; lfo.connect(lg); lg.connect(ng.gain);
+    lf2.frequency.value = 0.045; lg2.gain.value = 170; lf2.connect(lg2); lg2.connect(nf.frequency);
+    src.connect(nf); nf.connect(ng); ng.connect(mus); src.start(); lfo.start(); lf2.start(); nodes.push(src, lfo, lf2, nf, ng);
+    function note(f, t, dur, att, g, pan, type, cut) {
+      const o = a.createOscillator(), v = a.createGain(), fl = a.createBiquadFilter(); o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = (Math.random() - 0.5) * 7;
+      fl.type = 'lowpass'; fl.frequency.value = cut;
+      v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + att); v.gain.setTargetAtTime(0.0001, t + att, Math.max(0.4, (dur - att) / 3.2));
+      let out = v; if (a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = pan; v.connect(p); out = p; }
+      o.connect(fl); fl.connect(v); out.connect(bus); o.start(t); o.stop(t + dur + 0.2);
+    }
+    const P = [0, 2, 4, 7, 9];   // a pentatonic scale: no note clashes with any other
+    const pick = arr => arr[(Math.random() * arr.length) | 0];
+    let shift = 0, nextShift = a.currentTime + 52;
+    const voices = [
+      { period: 15.1, next: a.currentTime + 0.5, play: (t, r) => [0, 7, 16].forEach((o, j) => note(MIDI(r + shift + o), t + j * 0.35, 17, 5.5, 0.04, (j - 1) * 0.4, 'sine', 1300)) },
+      { period: 9.7, next: a.currentTime + 3, play: (t, r) => note(MIDI(r + shift + 12 + pick(P)), t, 10, 2.4, 0.034, (Math.random() * 2 - 1) * 0.6, 'triangle', 1500) },
+      { period: 7.3, next: a.currentTime + 6, play: (t, r) => { if (Math.random() < 0.72) note(MIDI(r + shift + 24 + pick(P)), t, 7, 0.03, 0.036, (Math.random() * 2 - 1) * 0.85, 'sine', 3400); } },
+      { period: 20.9, next: a.currentTime + 1.5, play: (t, r) => note(MIDI(r + shift - 12 + pick([0, 7])), t, 22, 7.5, 0.05, 0, 'sine', 600) },
+      { period: 11.3, next: a.currentTime + 9, play: (t) => { if (Math.random() < 0.55) brush(t, 0.008 + Math.random() * 0.006, (Math.random() * 2 - 1) * 0.9, 2200 + Math.random() * 3000); } }
+    ];
+    const tick = () => {
+      const now = a.currentTime; if (now > nextShift) { shift = pick([0, -2, -5, -7, 2]); nextShift = now + 52 + Math.random() * 20; }
+      voices.forEach(v => { while (v.next < now + 1.8) { v.play(Math.max(v.next, now + 0.05), musStyle ? musStyle.root : 50); v.next += v.period * (0.85 + Math.random() * 0.3); } });
+    };
+    amb = { nodes, tick, off() { nodes.forEach(n => { try { if (n.stop) n.stop(); n.disconnect(); } catch (e) { /* already gone */ } }); } };
+    tick(); return setInterval(tick, 600);
+  }
   function musStart() {
     if (!S.sound || !S.music || !musStyle || musT) return; const a = audio(); if (!a) return;
     if (!mus) { mus = a.createGain(); mus.gain.value = 0.5; mus.connect(master); }
-    mus.gain.cancelScheduledValues(a.currentTime); mus.gain.setValueAtTime(0.0001, a.currentTime); mus.gain.linearRampToValueAtTime(0.5, a.currentTime + 2.5);
+    mus.gain.cancelScheduledValues(a.currentTime); mus.gain.setValueAtTime(0.0001, a.currentTime); mus.gain.linearRampToValueAtTime(musStyle.ambient ? 1.2 : 0.5, a.currentTime + (musStyle.ambient ? 6 : 2.5));
+    if (musStyle.ambient) { musT = ambStart(a); return; }
     musStep = 0; musNext = a.currentTime + 0.15; musTick(); musT = setInterval(musTick, 120);
   }
-  function musStop() { if (musT) { clearInterval(musT); musT = null; } if (mus && ac) { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setValueAtTime(mus.gain.value, ac.currentTime); mus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.4); } catch (e) { /* ignore */ } } }
+  function musStop() { if (musT) { clearInterval(musT); musT = null; } if (amb) { const old = amb; amb = null; setTimeout(() => old.off(), 700); } if (mus && ac) { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setValueAtTime(mus.gain.value, ac.currentTime); mus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.4); } catch (e) { /* ignore */ } } }
   const musSync = () => { if (S.sound && S.music && musStyle && !document.hidden) musStart(); else musStop(); };
   document.addEventListener('visibilitychange', musSync);
   const SFX = {
