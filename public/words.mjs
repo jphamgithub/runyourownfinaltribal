@@ -62,6 +62,9 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc .wProg b{font-size:22px;color:#bdf3e2}#wordsc .wProg .mut{opacity:.65}
 #wordsc .wSlots{flex:1;min-height:0;overflow-y:auto;padding:6px 2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;mask-image:linear-gradient(#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(#000 calc(100% - 16px),transparent)}
 #wordsc .wSlots.tight .wGrp h4{min-width:34px;font-size:9px;letter-spacing:.04em}#wordsc .wSlots.tight .wRow{gap:3px 5px}#wordsc .wSlots.tight .wGrp{margin:0 0 3px}
+#wordsc button.wSlot{font:inherit;color:inherit;cursor:pointer}
+#wordsc .wSlot.wFull{border-color:rgba(255,214,140,.55)}#wordsc .wSlot.wFull.hit{background:rgba(255,214,140,.16)}
+#wordsc button:focus-visible{outline:2px solid #bdf3e2;outline-offset:2px}
 #wordsc .wGrp{margin:0 0 6px}#wordsc .wGrp h4{margin:0;min-width:58px;align-self:center;line-height:1.35;font-weight:600;font-size:11px;font-family:inherit;letter-spacing:.14em;text-transform:uppercase;opacity:.55}
 #wordsc .wRow{display:flex;flex-wrap:wrap;gap:5px 8px}
 .wSlot{display:inline-flex;gap:calc(var(--cw,26px)*.1);padding:calc(var(--cw,26px)*.14);border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);transition:background .4s,border-color .4s}
@@ -80,7 +83,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc .wMsg{min-height:18px;text-align:center;font-size:13px;margin:0 0 4px;color:#cfeee4}
 #wordsc .wTiles{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;width:var(--ww,250px);height:var(--ww,250px);margin:0 auto 8px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.1),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12)}
 .wLine{position:absolute;left:0;top:0;pointer-events:none;z-index:0}
-.wTile{position:absolute;z-index:1;-webkit-touch-callout:none;width:var(--tw,60px);height:var(--tw,60px);border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.32),rgba(255,255,255,.1));color:#fff;font:700 calc(var(--tw,60px)*.46) system-ui;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .15s,opacity .2s}
+.wTile{transition:left .5s cubic-bezier(.3,.7,.2,1),top .5s cubic-bezier(.3,.7,.2,1),transform .15s,opacity .2s;position:absolute;z-index:1;-webkit-touch-callout:none;width:var(--tw,60px);height:var(--tw,60px);border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.32),rgba(255,255,255,.1));color:#fff;font:700 calc(var(--tw,60px)*.46) system-ui;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .wTile:active{transform:scale(.93)}.wTile.used{opacity:.22;pointer-events:none;transform:scale(.88)}
 #wordsc .wBtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #wordsc .wBtns .wBtn{flex:1 1 64px;max-width:150px;min-height:38px;padding:0 8px;font-size:13px}
@@ -111,6 +114,8 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     $('#wShuf').onclick = reshuffle; $('#wClr').onclick = () => { pick = []; paintCur(); sfx('tap'); };
     $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wRev').onclick = revealLetter; $('#wNext').onclick = () => goLevel(lvIdx() + 1); $('#wMap').onclick = showMap;
     $('#wBoard').onclick = showBoard;
+    $('#wSlots').onclick = e => { const b = e.target.closest('[data-w]'); if (b) define(b.dataset.w); };
+    $('#wSlots').setAttribute('role', 'group'); $('#wSlots').setAttribute('aria-label', 'Words to find');
     $('#wTiles').onclick = e => { const b = e.target.closest('[data-i]'); if (b && e.detail === 0) add(+b.dataset.i); };   // keyboard activation; touch and mouse use the swipe handlers below
     const tiles = $('#wTiles');
     const hit = e => {   // the nearest tile to the finger, within a generous radius
@@ -165,7 +170,9 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   }
   function reshuffle() {
     const before = order.join(); let n = 0; do { shuffle(order); } while (order.join() === before && order.length > 1 && ++n < 6);
-    paintTiles(); sfx('magic');
+    const { ww, tw } = sizeTiles(), cnt = order.length;
+    $('#wTiles').querySelectorAll('[data-i]').forEach(b => { const q = tilePos(order.indexOf(+b.dataset.i), cnt, ww, tw); b.style.left = q.x + 'px'; b.style.top = q.y + 'px'; });
+    sfx('magic');
   }
 
   /* ---------- play ---------- */
@@ -263,6 +270,16 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     v.querySelector('.wTrail').onclick = e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n <= cur) goLevel(+b.dataset.n); };
     const sc = v.querySelector('.wScroll'); sc.scrollTop = Math.max(0, pt(Math.min(cur, N - 1)).y - sc.clientHeight / 2);
   }
+  const defs = {};
+  async function define(w) {   // tap a found word to see what it means (free online dictionary; quietly says so if offline)
+    const c = document.createElement('div'); c.className = 'wCard'; c.innerHTML = `<div><h3 style="text-transform:capitalize">${esc(w)}</h3><div id="wDef"><p>Looking it up…</p></div><div class="wBtns"><button class="wBtn" id="wDx">Close</button></div></div>`;
+    root.querySelector('.wWrap').appendChild(c); c.onclick = e => { if (e.target === c || e.target.id === 'wDx') c.remove(); };
+    const out = c.querySelector('#wDef');
+    try {
+      if (!defs[w]) { const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); if (!r.ok) throw new Error('none'); defs[w] = (await r.json())[0]; }
+      out.innerHTML = (defs[w].meanings || []).slice(0, 2).map(m => `<p style="text-align:left"><i style="opacity:.6">${esc(m.partOfSpeech || '')}</i> ${esc(((m.definitions || [])[0] || {}).definition || '')}</p>`).join('') || '<p>No definition on file.</p>';
+    } catch (e) { out.innerHTML = '<p>No definition available right now.</p>'; }
+  }
   async function showBoard() {
     const c = document.createElement('div'); c.className = 'wCard';
     c.innerHTML = '<div><h3>Leaderboard</h3><p>Loading…</p><div class="wBtns"><button class="wBtn" id="wClose">Close</button></div></div>';
@@ -290,7 +307,8 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     $('#wSlots').style.setProperty('--cw', cw + 'px'); $('#wSlots').classList.remove('tight');
     $('#wSlots').innerHTML = Object.keys(by).sort((a, b) => a - b).map(L => `<div class="wGrp"><div class="wRow"><h4>${L} letters<br>${by[L].filter(w => found.includes(w)).length}/${by[L].length}</h4>${by[L].map(w => {
       const hit = found.includes(w), r = !hit && rev[w] || [];
-      return `<span class="wSlot${hit ? ' hit' : ''}${r.length ? ' wRevd' : ''}${hit && w === fresh ? ' fresh' : ''}" aria-label="${hit ? w : L + ' letter word'}">${w.split('').map((ch, i) => `<i${r.includes(i) ? ' class="rv"' : ''}>${hit || r.includes(i) ? ch : ''}</i>`).join('')}</span>`;
+      const full = w.length === pz.letters.length, tag = hit ? 'button' : 'span';
+      return `<${tag} class="wSlot${hit ? ' hit' : ''}${full ? ' wFull' : ''}${r.length ? ' wRevd' : ''}${hit && w === fresh ? ' fresh' : ''}" ${hit ? `data-w="${w}" type="button" aria-label="${w}. Tap for the definition."` : `aria-label="${L} letter word${full ? ', uses every letter' : ''}"`}>${w.split('').map((ch, i) => `<i${r.includes(i) ? ' class="rv"' : ''}>${hit || r.includes(i) ? ch : ''}</i>`).join('')}</${tag}>`;
     }).join('')}</div></div>`).join('');
     const box = $('#wSlots'); while (cw > 9 && box.scrollHeight > box.clientHeight + 2) { cw -= 1; box.style.setProperty('--cw', cw + 'px'); box.classList.toggle('tight', cw < 15); }   // shrink the cells until every slot is on screen
   }
@@ -314,6 +332,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     svg.setAttribute('width', r.width); svg.setAttribute('height', r.height);
     svg.innerHTML = pts.length > 1 ? `<polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="rgba(190,255,235,.7)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>` : '';
   }
+  const tilePos = (k, n, ww, tw) => { const R = ww / 2 - tw / 2 - 6, a = -Math.PI / 2 + (k / n) * Math.PI * 2; return { x: +(ww / 2 + R * Math.cos(a) - tw / 2).toFixed(1), y: +(ww / 2 + R * Math.sin(a) - tw / 2).toFixed(1) }; };
   function sizeTiles() {
     const n = pz.letters.length, ww = Math.max(pz.targets.length > 30 ? 140 : 160, Math.min(pz.targets.length > 30 ? 160 : 210, innerWidth - 150, Math.floor(innerHeight * 0.25))), tw = Math.round(ww * (n <= 5 ? 0.27 : n === 6 ? 0.25 : 0.23));
     const t = $('#wTiles'); t.style.setProperty('--ww', ww + 'px'); t.style.setProperty('--tw', tw + 'px'); return { ww, tw };
@@ -321,9 +340,9 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function paintTiles(soft) {
     const { ww, tw } = sizeTiles(), t = $('#wTiles');
     if (soft) { t.querySelectorAll('[data-i]').forEach(b => b.classList.toggle('used', pick.includes(+b.dataset.i))); return; }
-    const n = order.length, R = ww / 2 - tw / 2 - 6;
+    const n = order.length;
     t.innerHTML = '<svg class="wLine"></svg>' + order.map((i, k) => {
-      const a = -Math.PI / 2 + (k / n) * Math.PI * 2, x = ww / 2 + R * Math.cos(a) - tw / 2, y = ww / 2 + R * Math.sin(a) - tw / 2;
+      const q = tilePos(k, n, ww, tw), x = q.x, y = q.y;
       return `<button class="wTile${pick.includes(i) ? ' used' : ''}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" data-i="${i}" aria-label="letter ${pz.letters[i]}">${pz.letters[i]}</button>`;
     }).join('');
   }
