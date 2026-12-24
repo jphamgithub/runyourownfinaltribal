@@ -9,6 +9,7 @@ import { createPolish } from './polish.mjs';
 import { createChess } from './chess.mjs';
 import { createOps } from './ops.mjs';
 import { createKit } from './kit.mjs';
+import { createLiveChat } from './livechat.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, sendHostNote, replyHostNote, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -2798,6 +2799,7 @@ function openSeasons() {
    START
    ========================================================= */
 const api = await makeApi();
+const liveChat = createLiveChat({ demo: api.demo, me: () => (typeof S !== 'undefined' && S && S.me) || null }); window.RYO_CHAT = liveChat;
 api.seasonId = pref.get('ryoft-season');
 api.watchCode = pref.get('ryoft-watch') || null;
 try { adopt(await api.state()); } catch (e) { adopt({ me: null, seasons: [], leaderboard: [], season: null }); }

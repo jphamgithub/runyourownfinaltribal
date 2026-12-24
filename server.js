@@ -57,6 +57,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS confessions (season_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (season_id, user_id));
     CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, from_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, reply TEXT, reply_at INTEGER);
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS livechat (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, name TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
@@ -294,6 +295,43 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/sand', handle(async (req, res, me, b) => { await E.addSand(store, me, req.params.id, b); }));
   app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
+  // ---- site-wide live chat: anyone can read, anyone can post (guests pick a nickname); admins can remove messages ----
+  const lcRate = new Map();
+  const lcRow = r => ({ id: r.id, name: r.name, guest: !!r.guest, text: r.text, at: r.at, mine: false });
+  app.get('/api/livechat', async (req, res) => {
+    try {
+      const me = await currentUser(req), after = Math.max(0, parseInt(req.query.after, 10) || 0);
+      const rows = after ? await all('SELECT * FROM livechat WHERE id > ? ORDER BY id LIMIT 200', after) : (await all('SELECT * FROM livechat ORDER BY id DESC LIMIT 80')).reverse();
+      const latest = (await one('SELECT MAX(id) AS m FROM livechat')).m || 0;
+      res.set('Cache-Control', 'no-store');
+      res.json({ messages: rows.map(r => ({ ...lcRow(r), mine: !!me && r.user_id === me.id })), latest, admin: !!(me && me.isAdmin), me: me ? me.displayName : null });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/livechat', async (req, res) => {
+    try {
+      if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+      const me = await currentUser(req), b = req.body || {};
+      const text = String(b.text || '').replace(/\s+/g, ' ').trim();
+      if (!text) return res.status(400).json({ error: 'Write something first.' });
+      if (text.length > 300) return res.status(400).json({ error: 'Keep it under 300 characters.' });
+      let name = me ? me.displayName : String(b.name || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 20);
+      if (!name || name.length < 2) return res.status(400).json({ error: 'Pick a nickname of at least 2 letters.' });
+      const key = me ? me.id : 'ip:' + req.ip, now = Date.now(), a = lcRate.get(key) || { n: 0, t: now, last: 0, txt: '' };
+      if (now - a.t > 60e3) { a.n = 0; a.t = now; }
+      if (now - a.last < 1200 || ++a.n > 15) return res.status(429).json({ error: 'Slow down a little.' });
+      if (a.txt === text && now - a.last < 20e3) return res.status(429).json({ error: 'You just said that.' });
+      a.last = now; a.txt = text; lcRate.set(key, a);
+      await run('INSERT INTO livechat (user_id, name, guest, text, at) VALUES (?,?,?,?,?)', me ? me.id : null, name, me ? 0 : 1, text, now);
+      await run('DELETE FROM livechat WHERE id <= (SELECT MAX(id) FROM livechat) - 500');
+      res.json({ ok: true });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error — try again.' }); }
+  });
+  app.post('/api/livechat/:id/remove', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me || !me.isAdmin) return res.status(403).json({ error: 'Only the site admin can remove messages.' });
+      await run('DELETE FROM livechat WHERE id = ?', parseInt(req.params.id, 10) || 0); res.json({ ok: true });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
   const chatRate = new Map();
   const handleJ = fn => async (req, res) => {   // chat endpoints answer with chat data, not the whole state
     try {
