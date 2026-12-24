@@ -6,15 +6,34 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   const demo = () => typeof demoArg === 'function' ? !!demoArg() : !!demoArg;
   const KEY = 'ryoft-words-v1';
   let root = null, open_ = false, bg = null, bgT = 0, bgRun = false;
-  let st = { level: 6, done: {}, cur: {} };
-  let seed = '', pz = null, order = [], pick = [], found = [], bonus = [], hinted = {}, busyMsg = 0, saveT = 0, celebrate = false;
+  let st = { lv: 0, done: {} };
+  let dragging = false, moved = false, autoT = 0, seed = '', pz = null, order = [], pick = [], found = [], bonus = [], hinted = {}, busyMsg = 0, saveT = 0, celebrate = false;
   const $ = s => root.querySelector(s);
   const sfx = n => { try { window.RYO && window.RYO.sfx(n); } catch (e) { /* no sound */ } };
   const calm = () => { try { return !!(window.RYO && window.RYO.calm) || (matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { level: [5, 6, 7].includes(o.level) ? o.level : 6, done: o.done || {}, cur: o.cur || {} }; } catch (e) { /* fresh */ } };
+  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {} }; } catch (e) { /* fresh */ } };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } };
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+  /* ---------- the trail: one long path of puzzles that gets gently harder ---------- */
+  const CHAPTERS = ['Meadow', 'Lakeside', 'Pine Forest', 'Hill Country', 'Desert Dusk', 'Misty Coast', 'Night Garden', 'Highlands', 'Rainforest', 'Moonlit Sea', 'Aurora', 'Starfield', 'Orchard', 'Glacier', 'Canyon', 'Harbor', 'Bamboo Grove', 'Lantern Town', 'Summit', 'Dawn'];
+  const LEVELS = (() => {
+    const pools = {}; [5, 6, 7].forEach(L => { pools[L] = WL.SEEDS[L].map(sd => [sd, WL.puzzle(sd).targets.length]).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]); });
+    const out = []; let i = 0;
+    while (pools[5].length + pools[6].length + pools[7].length) {
+      const pat = i < 8 ? [5] : i < 30 ? [5, 5, 6] : i < 70 ? [5, 6, 6] : i < 150 ? [6, 6, 7] : [6, 7, 7];
+      let L = pat[i % pat.length]; if (!pools[L].length) L = [5, 6, 7].filter(x => pools[x].length).sort((a, b) => Math.abs(a - L) - Math.abs(b - L))[0];
+      out.push(pools[L].shift()); i++;
+    }
+    return out;
+  })();
+  const starsFor = (n, T) => n >= T ? 3 : n >= Math.ceil(T * 0.75) ? 2 : n >= Math.ceil(T * 0.5) ? 1 : 0;
+  const starsOf = sd => { const d = st.done[sd]; return d ? (d.stars != null ? d.stars : d.complete ? 3 : 0) : 0; };
+  const reach = () => { const i = LEVELS.findIndex(sd => starsOf(sd) < 1); return i < 0 ? LEVELS.length - 1 : i; };   // the furthest level you can play
+  const lvIdx = () => Math.max(0, LEVELS.indexOf(seed));
+  const STAR = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+  let hueShift = 0;
 
   const CSS = `
 #wordsc{position:fixed;inset:0;z-index:60;color:#eef4f2;font-family:Inter,system-ui,sans-serif;overflow:hidden;background:#0d1a1f}
@@ -27,6 +46,18 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 .wBtn:hover{background:rgba(255,255,255,.16)}.wBtn.go{background:rgba(120,210,190,.28);border-color:rgba(150,230,210,.55)}
 .wBtn:disabled{opacity:.4;cursor:default}
 #wordsc .wLv{display:flex;gap:4px}#wordsc .wLv .wBtn{min-width:40px;padding:0 10px}#wordsc .wLv .wBtn.on{background:rgba(150,230,210,.35);border-color:#9fe8d4}
+#wordsc .wMapV{position:absolute;inset:0;z-index:6;background:#07151a;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top,0px)) 0 0}
+#wordsc .wMapV header{display:flex;align-items:center;gap:10px;max-width:760px;width:100%;margin:0 auto;padding:0 58px 8px 14px;box-sizing:border-box}#wordsc .wMapV header b{flex:1;font:600 20px Cinzel,Georgia,serif;color:#e9f6f1}
+#wordsc .wMapV .wScroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#wordsc .wTrail{position:relative;max-width:760px;margin:0 auto}#wordsc .wTrail svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#wordsc .wNode{position:absolute;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;border:2px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);color:#fff;font:700 17px system-ui;display:grid;place-items:center;cursor:pointer;padding:0}
+#wordsc .wNode small{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:1px;color:#ffe3a1;white-space:nowrap}
+#wordsc .wNode.done{background:rgba(120,220,190,.3);border-color:#9fe8d4}
+#wordsc .wNode.cur{background:rgba(255,214,140,.4);border-color:#ffd88f;animation:wBreath 2.6s ease-in-out infinite}
+#wordsc .wNode.lock{opacity:.35;cursor:default}
+@keyframes wBreath{50%{box-shadow:0 0 0 12px rgba(255,214,140,0);transform:scale(1.08)}0%{box-shadow:0 0 0 0 rgba(255,214,140,.55)}}
+#wordsc .wChap{position:absolute;left:0;right:0;text-align:center;font:600 12px Cinzel,Georgia,serif;letter-spacing:.2em;text-transform:uppercase;color:rgba(190,240,225,.55);margin-top:-52px}
+#wordsc .wStars{color:#ffe3a1;letter-spacing:2px;font-size:16px}
 #wordsc .wProg{display:flex;align-items:baseline;gap:10px;margin:12px 2px 6px;font-size:14px;opacity:.9;flex-wrap:wrap}
 #wordsc .wProg b{font-size:22px;color:#bdf3e2}#wordsc .wProg .mut{opacity:.65}
 #wordsc .wSlots{flex:1;min-height:0;overflow-y:auto;padding:6px 2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;mask-image:linear-gradient(#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(#000 calc(100% - 16px),transparent)}
@@ -46,8 +77,9 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc .wCur.shake{animation:wShake .35s}@keyframes wShake{20%{transform:translateX(-7px)}50%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
 #wordsc .wCur .ph{opacity:.5;font-size:14px;text-transform:none;font-weight:500;width:auto;height:auto;background:none;border:0;cursor:default;animation:none}
 #wordsc .wMsg{min-height:22px;text-align:center;font-size:14px;margin:0 0 8px;color:#cfeee4}
-#wordsc .wTiles{display:flex;justify-content:center;gap:10px;margin:2px 0 12px}
-.wTile{width:var(--tw,60px);height:var(--tw,60px);border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.32),rgba(255,255,255,.1));color:#fff;font:700 calc(var(--tw,60px)*.46) system-ui;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .15s,opacity .2s}
+#wordsc .wTiles{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;width:var(--ww,250px);height:var(--ww,250px);margin:0 auto 10px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.1),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12)}
+.wLine{position:absolute;left:0;top:0;pointer-events:none;z-index:0}
+.wTile{position:absolute;z-index:1;-webkit-touch-callout:none;width:var(--tw,60px);height:var(--tw,60px);border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.32),rgba(255,255,255,.1));color:#fff;font:700 calc(var(--tw,60px)*.46) system-ui;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .15s,opacity .2s}
 .wTile:active{transform:scale(.93)}.wTile.used{opacity:.22;pointer-events:none;transform:scale(.88)}
 #wordsc .wBtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #wordsc .wBtns .wBtn{flex:1 1 90px;max-width:150px}
@@ -65,24 +97,50 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     const s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s);
     root = document.createElement('div'); root.id = 'wordsc'; root.hidden = true;
     root.innerHTML = `<canvas id="wBg"></canvas><div class="wWrap">
-<div class="wTop"><button class="wBtn" id="wBack">‹ Games</button><b>Word Hunt</b><span class="wLv" id="wLv"></span><button class="wBtn" id="wBoard">Board</button></div>
+<div class="wTop"><button class="wBtn" id="wBack">‹ Games</button><b id="wLvT">Level 1</b><button class="wBtn" id="wMap">Map</button><button class="wBtn" id="wBoard">Board</button></div>
 <div class="wProg" id="wProg"></div>
 <div class="wSlots" id="wSlots"></div><div class="wBonus" id="wBonus"></div>
 <div class="wCur" id="wCur"></div><p class="wMsg" id="wMsg" aria-live="polite"></p>
 <div class="wTiles" id="wTiles"></div>
-<div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn" id="wNew">New puzzle</button></div>
-<p class="wFoot">Tap letters or type. Words of 3 or more letters count, and rarer real words earn bonus points.</p></div>`;
+<div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn go" id="wNext" hidden>Next level ›</button></div>
+<p class="wFoot">Swipe across the letters, or tap them. A real word of 3 or more letters registers by itself. Rarer words earn bonus points.</p></div>`;
     document.body.appendChild(root);
     $('#wBack').onclick = () => { stop(); onExit && onExit(); };
-    $('#wLv').innerHTML = [5, 6, 7].map(n => `<button class="wBtn" data-lv="${n}" aria-label="${n} letters">${n}</button>`).join('');
-    $('#wLv').onclick = e => { const b = e.target.closest('[data-lv]'); if (b) { st.level = +b.dataset.lv; save(); newPuzzle(false); } };
     $('#wShuf').onclick = reshuffle; $('#wClr').onclick = () => { pick = []; paintCur(); sfx('tap'); };
-    $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wNew').onclick = () => newPuzzle(true);
+    $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wNext').onclick = () => goLevel(lvIdx() + 1); $('#wMap').onclick = showMap;
     $('#wBoard').onclick = showBoard;
-    $('#wTiles').onclick = e => { const b = e.target.closest('[data-i]'); if (b) add(+b.dataset.i); };
+    $('#wTiles').onclick = e => { const b = e.target.closest('[data-i]'); if (b && e.detail === 0) add(+b.dataset.i); };   // keyboard activation; touch and mouse use the swipe handlers below
+    const tiles = $('#wTiles');
+    const hit = e => {   // the nearest tile to the finger, within a generous radius
+      let best = -1, bd = 1e9;
+      tiles.querySelectorAll('[data-i]').forEach(b => { const q = b.getBoundingClientRect(), d = Math.hypot(e.clientX - (q.left + q.width / 2), e.clientY - (q.top + q.height / 2)); if (d < bd && d < q.width * 0.55) { bd = d; best = +b.dataset.i; } });
+      return best;
+    };
+    tiles.addEventListener('pointerdown', e => {
+      const i = hit(e); if (i < 0 || pick.includes(i)) return;
+      dragging = true; moved = false; try { tiles.setPointerCapture(e.pointerId); } catch (x) { /* fine */ }
+      e.preventDefault(); add(i); drawLine(e);
+    });
+    tiles.addEventListener('pointermove', e => {
+      if (!dragging) return; const i = hit(e);
+      if (i >= 0) {
+        if (pick.length > 1 && i === pick[pick.length - 2]) { pick.pop(); moved = true; paintCur(); sfx('tap'); }
+        else if (!pick.includes(i)) { moved = true; add(i); }
+      }
+      drawLine(e);
+    });
+    const end = () => {
+      if (!dragging) return; dragging = false; drawLine(null);
+      if (!moved) { paintCur(); return; }   // a plain tap keeps its letter in place, as before
+      const w = curWord();
+      if (w.length >= 3 && !found.includes(w) && !bonus.includes(w) && (pz.targets.includes(w) || pz.bonus.has(w))) submit();
+      else if (w.length >= 3) { if (found.includes(w) || bonus.includes(w)) say('Already found that one.'); else wrong('Not in our word list.'); pick = []; paintCur(); }
+      else { pick = []; paintCur(); }
+    };
+    tiles.addEventListener('pointerup', end); tiles.addEventListener('pointercancel', end);
     $('#wCur').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { pick.splice(+b.dataset.p, 1); paintCur(); sfx('tap'); } };
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', () => { if (open_) sizeTiles(); });
+    window.addEventListener('resize', () => { if (open_) paintTiles(); });
     bg = $('#wBg');
   }
 
@@ -96,14 +154,8 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   }
 
   /* ---------- puzzles ---------- */
-  function newPuzzle(forceNext) {
-    const pool = WL.SEEDS[st.level], fresh = pool.filter(s => !st.done[s]);
-    let s = !forceNext && st.cur[st.level] && pool.includes(st.cur[st.level]) ? st.cur[st.level] : null;
-    if (!s) { const from = fresh.length ? fresh : pool.filter(x => x !== seed); s = from[(Math.random() * from.length) | 0]; }
-    setPuzzle(s);
-  }
   function setPuzzle(s) {
-    seed = s; pz = WL.puzzle(s); st.cur[st.level] = s;
+    seed = s; pz = WL.puzzle(s); st.lv = Math.max(0, LEVELS.indexOf(s)); hueShift = (Math.floor(st.lv / 20) * 24) % 360;
     const d = st.done[s]; found = d ? d.found.filter(w => pz.targets.includes(w)) : []; bonus = d ? d.found.filter(w => !pz.targets.includes(w) && pz.bonus.has(w)) : [];
     hinted = {}; pick = []; order = shuffle(pz.letters.map((_, i) => i));
     if (order.join() === pz.letters.map((_, i) => i).join() && order.length > 1) order.reverse();
@@ -115,7 +167,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   }
 
   /* ---------- play ---------- */
-  function add(i) { if (pick.includes(i)) return; pick.push(i); paintCur(); sfx('tap'); }
+  function add(i) { if (pick.includes(i)) return; pick.push(i); paintCur(); sfx('tap'); try { if (navigator.vibrate) navigator.vibrate(5); } catch (e) { /* not supported */ } }
   const curWord = () => pick.map(i => pz.letters[i]).join('');
   function say(t) { $('#wMsg').textContent = t; clearTimeout(busyMsg); if (t) busyMsg = setTimeout(() => { const m = $('#wMsg'); if (m) m.textContent = ''; }, 2600); }
   function wrong(t) { const c = $('#wCur'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); say(t); sfx('pop'); }
@@ -124,12 +176,14 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     if (w.length < 3) return wrong('Words need at least 3 letters.');
     if (found.includes(w) || bonus.includes(w)) { pick = []; paintCur(); return wrong('Already found that one.'); }
     if (pz.targets.includes(w)) {
+      const before = starsFor(found.length, pz.targets.length);
       found.push(w); pick = []; sfx('good');
       say(`${w.toUpperCase()}  +${WL.pts(w)}`); persist(w); paintAll(w);
-      if (found.length === pz.targets.length) finish();
+      const now = starsFor(found.length, pz.targets.length);
+      if (now > before) levelUp(before, now);
     } else if (pz.bonus.has(w)) {
       bonus.push(w); pick = []; sfx('coin'); say(`Bonus word! ${w.toUpperCase()}  +${WL.bpts(w)}`); persist(); paintAll();
-    } else wrong(w.length > 2 ? 'Not a word we know. Try another.' : 'Not a word we know.');
+    } else wrong(w.length > 2 ? 'Not in our word list. No harm done.' : 'Not a word we know.');
   }
   function hint() {
     const left = pz.targets.filter(w => !found.includes(w) && !hinted[w]);
@@ -137,7 +191,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     const w = left[(Math.random() * left.length) | 0]; hinted[w] = 1; sfx('magic'); say(`One starts with “${w[0].toUpperCase()}” and has ${w.length} letters.`); paintSlots();
   }
   function persist() {
-    st.done[seed] = { found: found.concat(bonus), complete: found.length === pz.targets.length }; save();
+    st.done[seed] = { found: found.concat(bonus), complete: found.length === pz.targets.length, stars: starsFor(found.length, pz.targets.length) }; save();
     clearTimeout(saveT); saveT = setTimeout(post, 800);
   }
   async function post() {
@@ -147,14 +201,34 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
       void r;
     } catch (e) { /* offline: it will go up with the next word */ }
   }
-  function finish() {
-    celebrate = true; sfx('win');
-    const sc = WL.score(seed, found.concat(bonus));
+  function goLevel(i) {
+    i = Math.max(0, Math.min(i, reach(), LEVELS.length - 1)); root.querySelectorAll('.wCard,.wMapV').forEach(c => c.remove()); setPuzzle(LEVELS[i]);
+  }
+  function levelUp(before, now) {
+    sfx('win'); const i = lvIdx(), T = pz.targets.length, sc = WL.score(seed, found.concat(bonus));
+    if (now < 3 && before > 0) { say(`${STAR(now)}  Nicely done. ${T - found.length} to go for three stars.`); return; }
     const c = document.createElement('div'); c.className = 'wCard';
-    c.innerHTML = `<div><h3>Every word found</h3><p>${pz.targets.length} words from <b style="text-transform:uppercase;letter-spacing:.2em">${esc(seed)}</b>${bonus.length ? ` and ${bonus.length} bonus` : ''}.</p><p style="font-size:30px;margin:10px 0;color:#bdf3e2"><b>${sc.points}</b> <span style="font-size:14px;opacity:.7">points, with a 100 point finish</span></p>${getMe && getMe() || demo() ? '' : '<p style="font-size:13px">Log in from the Survivor side to put your score on the board.</p>'}<div class="wBtns"><button class="wBtn go" id="wNext">Next puzzle</button><button class="wBtn" id="wStay">Keep looking</button></div></div>`;
+    const last = i >= LEVELS.length - 1;
+    c.innerHTML = `<div><h3>${now === 3 ? 'Every word found' : 'Level ' + (i + 1) + ' cleared'}</h3><p class="wStars" style="font-size:34px;margin:6px 0">${STAR(now)}</p><p>${found.length} of ${T} words from <b style="text-transform:uppercase;letter-spacing:.2em">${esc(seed)}</b>${bonus.length ? ` and ${bonus.length} bonus` : ''}.</p><p style="font-size:26px;margin:8px 0;color:#bdf3e2"><b>${sc.points}</b> <span style="font-size:14px;opacity:.7">points</span></p>${now < 3 ? '<p style="font-size:13px;opacity:.7">More words are still hiding if you want all three stars.</p>' : ''}${getMe && getMe() || demo() ? '' : '<p style="font-size:13px">Log in from the Survivor side to put your score on the board.</p>'}<div class="wBtns">${last ? '' : '<button class="wBtn go" id="wNx">Next level ›</button>'}<button class="wBtn" id="wStay">${now < 3 ? 'Keep hunting' : 'Stay here'}</button></div></div>`;
     root.querySelector('.wWrap').appendChild(c);
-    c.querySelector('#wNext').onclick = () => { c.remove(); newPuzzle(true); };
+    const nx = c.querySelector('#wNx'); if (nx) nx.onclick = () => goLevel(i + 1);
     c.querySelector('#wStay').onclick = () => c.remove();
+  }
+  function showMap() {
+    root.querySelectorAll('.wMapV').forEach(c => c.remove());
+    const cur = reach(), N = LEVELS.length, STEP = 86, W = Math.min(innerWidth, 760), H = N * STEP + 140;
+    const pt = i => ({ x: W * (0.5 + 0.27 * Math.sin(i * 0.9)), y: H - 90 - i * STEP });
+    let d = ''; for (let i = 0; i < N; i++) { const a = pt(i); if (i === 0) d += `M${a.x} ${a.y}`; else { const b = pt(i - 1); d += ` C${b.x} ${b.y - STEP / 2} ${a.x} ${a.y + STEP / 2} ${a.x} ${a.y}`; } }
+    const cleared = LEVELS.filter(x => starsOf(x) > 0).length;
+    const v = document.createElement('div'); v.className = 'wMapV';
+    v.innerHTML = `<header><b>Your trail</b><span style="opacity:.7;font-size:13px">${cleared} / ${N} cleared</span><button class="wBtn" id="wMx">Close</button></header><div class="wScroll"><div class="wTrail" style="height:${H}px"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 14"/></svg>${LEVELS.map((sd, i) => {
+      const a = pt(i), n = starsOf(sd), cls = i < cur ? 'done' : i === cur ? 'cur' : 'lock', ch = i % 20 === 0 ? `<div class="wChap" style="top:${a.y}px">${CHAPTERS[(i / 20) % CHAPTERS.length]}</div>` : '';
+      return ch + `<button class="wNode ${cls}" style="left:${a.x}px;top:${a.y}px" data-n="${i}" aria-label="Level ${i + 1}${n ? ', ' + n + ' stars' : ''}">${i + 1}${n ? `<small>${STAR(n)}</small>` : ''}</button>`;
+    }).join('')}</div></div>`;
+    root.querySelector('.wWrap').appendChild(v);
+    v.querySelector('#wMx').onclick = () => v.remove();
+    v.querySelector('.wTrail').onclick = e => { const b = e.target.closest('[data-n]'); if (b && +b.dataset.n <= cur) goLevel(+b.dataset.n); };
+    const sc = v.querySelector('.wScroll'); sc.scrollTop = Math.max(0, pt(Math.min(cur, N - 1)).y - sc.clientHeight / 2);
   }
   async function showBoard() {
     const c = document.createElement('div'); c.className = 'wCard';
@@ -172,10 +246,10 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   /* ---------- drawing ---------- */
   const total = () => WL.score(seed, found.concat(bonus)).points - (found.length === pz.targets.length ? 100 : 0);
   function paintAll(fresh) { paintLv(); paintProg(); paintSlots(fresh); paintBonus(); paintCur(); paintTiles(); }
-  function paintLv() { root.querySelectorAll('[data-lv]').forEach(b => b.classList.toggle('on', +b.dataset.lv === st.level)); }
+  function paintLv() { const i = lvIdx(); $('#wLvT').textContent = 'Level ' + (i + 1); $('#wNext').hidden = !(starsOf(seed) >= 1 && i < LEVELS.length - 1 && i + 1 <= reach()); }
   function paintProg() {
-    const solved = Object.values(st.done).filter(d => d.complete).length;
-    $('#wProg').innerHTML = `<b>${found.length} / ${pz.targets.length}</b><span>words found</span><span class="mut">${total()} pts</span><span class="mut" style="margin-left:auto">${solved} puzzle${solved === 1 ? '' : 's'} finished</span>`;
+    const T = pz.targets.length, n = starsFor(found.length, T), need = Math.ceil(T * 0.5);
+    $('#wProg').innerHTML = `<b>${found.length} / ${T}</b><span>words</span><span class="wStars" title="Stars at 50%, 75% and every word">${STAR(n)}</span><span class="mut" style="margin-left:auto">${n ? total() + ' pts' : 'find ' + Math.max(0, need - found.length) + ' more to clear'}</span>`;
   }
   function paintSlots(fresh) {
     const by = {}; pz.targets.forEach(w => (by[w.length] = by[w.length] || []).push(w));
@@ -189,14 +263,35 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function paintBonus() { $('#wBonus').innerHTML = bonus.length ? `<span style="opacity:.6">Bonus:</span>${bonus.map(w => `<em>${w}</em>`).join('')}` : ''; }
   function paintCur() {
     const w = curWord();
-    $('#wCur').innerHTML = w ? pick.map((ix, p) => `<i data-p="${p}">${pz.letters[ix]}</i>`).join('') : '<i class="ph">Tap letters to build a word</i>';
+    $('#wCur').innerHTML = w ? pick.map((ix, p) => `<i data-p="${p}">${pz.letters[ix]}</i>`).join('') : '<i class="ph">Swipe across the letters</i>';
     $('#wGo').disabled = w.length < 3; paintTiles(true);
+    clearTimeout(autoT);
+    if (dragging) return;   // never register a word mid-swipe
+    // a valid new word registers by itself; if it could still grow into a longer word, give a moment to keep typing
+    if (w.length >= 3 && !found.includes(w) && !bonus.includes(w) && (pz.targets.includes(w) || pz.bonus.has(w))) {
+      const grows = pz.targets.some(t => t.length > w.length && t.startsWith(w) && !found.includes(t));
+      autoT = setTimeout(() => { if (curWord() === w) submit(); }, grows ? 650 : 120);
+    }
   }
-  function sizeTiles() { const n = pz.letters.length, tw = Math.max(40, Math.min(64, Math.floor((Math.min(innerWidth, 760) - 28 - (n - 1) * 10) / n))); $('#wTiles').style.setProperty('--tw', tw + 'px'); }
+  function drawLine(e) {
+    const t = $('#wTiles'), svg = t.querySelector('.wLine'); if (!svg) return;
+    const r = t.getBoundingClientRect(), pts = pick.map(ix => { const b = t.querySelector(`[data-i="${ix}"]`).getBoundingClientRect(); return [b.left + b.width / 2 - r.left, b.top + b.height / 2 - r.top]; });
+    if (e && pts.length) pts.push([e.clientX - r.left, e.clientY - r.top]);
+    svg.setAttribute('width', r.width); svg.setAttribute('height', r.height);
+    svg.innerHTML = pts.length > 1 ? `<polyline points="${pts.map(q => q.join(',')).join(' ')}" fill="none" stroke="rgba(190,255,235,.7)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+  }
+  function sizeTiles() {
+    const n = pz.letters.length, ww = Math.max(190, Math.min(260, innerWidth - 90, Math.floor(innerHeight * 0.32))), tw = Math.round(ww * (n <= 5 ? 0.27 : n === 6 ? 0.25 : 0.23));
+    const t = $('#wTiles'); t.style.setProperty('--ww', ww + 'px'); t.style.setProperty('--tw', tw + 'px'); return { ww, tw };
+  }
   function paintTiles(soft) {
-    sizeTiles(); const t = $('#wTiles');
+    const { ww, tw } = sizeTiles(), t = $('#wTiles');
     if (soft) { t.querySelectorAll('[data-i]').forEach(b => b.classList.toggle('used', pick.includes(+b.dataset.i))); return; }
-    t.innerHTML = order.map(i => `<button class="wTile${pick.includes(i) ? ' used' : ''}" data-i="${i}" aria-label="letter ${pz.letters[i]}">${pz.letters[i]}</button>`).join('');
+    const n = order.length, R = ww / 2 - tw / 2 - 6;
+    t.innerHTML = '<svg class="wLine"></svg>' + order.map((i, k) => {
+      const a = -Math.PI / 2 + (k / n) * Math.PI * 2, x = ww / 2 + R * Math.cos(a) - tw / 2, y = ww / 2 + R * Math.sin(a) - tw / 2;
+      return `<button class="wTile${pick.includes(i) ? ' used' : ''}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" data-i="${i}" aria-label="letter ${pz.letters[i]}">${pz.letters[i]}</button>`;
+    }).join('');
   }
 
   /* ---------- a quiet, drifting background ---------- */
@@ -211,10 +306,10 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
       if (!bgRun) return; bgT = requestAnimationFrame(frame);
       if (ts - last < 40) return; last = ts;
       const t = calm() ? 0 : (ts - t0) / 1000, drift = t * 0.35;
-      g.globalCompositeOperation = 'source-over'; g.fillStyle = `hsl(${196 + Math.sin(t * 0.02) * 14},48%,9%)`; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = `hsl(${196 + hueShift + Math.sin(t * 0.02) * 14},48%,9%)`; g.fillRect(0, 0, W, H);
       g.globalCompositeOperation = 'lighter';
       blobs.forEach(b => {
-        const x = (0.5 + Math.sin(t * b.sp + b.ph) * 0.38) * W, y = (0.5 + Math.cos(t * b.sp * 0.8 + b.ph * 1.3) * 0.36) * H, r = Math.max(W, H) * b.r * 0.62, h = b.hue + Math.sin(t * 0.03 + b.ph) * 16;
+        const x = (0.5 + Math.sin(t * b.sp + b.ph) * 0.38) * W, y = (0.5 + Math.cos(t * b.sp * 0.8 + b.ph * 1.3) * 0.36) * H, r = Math.max(W, H) * b.r * 0.62, h = b.hue + hueShift + Math.sin(t * 0.03 + b.ph) * 16;
         const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `hsla(${h},55%,34%,.5)`); gr.addColorStop(1, `hsla(${h},55%,20%,0)`);
         g.fillStyle = gr; g.fillRect(0, 0, W, H);
       });
@@ -229,7 +324,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function bgStop() { bgRun = false; cancelAnimationFrame(bgT); }
   document.addEventListener('visibilitychange', () => { if (!open_) return; if (document.hidden) bgStop(); else bgStart(); });
 
-  function open() { if (!root) { build(); load(); } else load(); root.hidden = false; open_ = true; document.body.classList.add('wdOn'); newPuzzle(false); bgStart(); }
+  function open() { if (!root) { build(); load(); } else load(); root.hidden = false; open_ = true; document.body.classList.add('wdOn'); setPuzzle(LEVELS[Math.min(st.lv, reach())]); bgStart(); }
   function stop() { open_ = false; bgStop(); if (root) { root.hidden = true; root.querySelectorAll('.wCard').forEach(c => c.remove()); } document.body.classList.remove('wdOn'); }
   return { open, stop };
 }
