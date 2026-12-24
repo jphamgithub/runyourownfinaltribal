@@ -9,7 +9,7 @@ import { createPolish } from './polish.mjs';
 import { createChess } from './chess.mjs';
 import { createOps } from './ops.mjs';
 import { createKit } from './kit.mjs';
-import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
+import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, sendHostNote, replyHostNote, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,6 +54,8 @@ function realApi() {
     course: ms => call('POST', 'course' + qs(), { ms }),
     emote: e => call('POST', sp('emote'), { e }),
     confession: text => call('POST', sp('confession'), { text }),
+    note: text => call('POST', sp('notes'), { text }),
+    replyNote: (id, text) => call('POST', sp('notes/' + encodeURIComponent(id) + '/reply'), { text }),
     beat: p => call('GET', sp('presence') + '?' + new URLSearchParams(p)),
     simGet: () => call('GET', 'sim'),
     simSave: steps => call('POST', 'sim', { steps }),
@@ -116,6 +118,8 @@ function demoApi() {
     course: run(async ms => await recordCourse(store, me(), ms)),
     emote: run(async e => await sendEmote(store, me(), api.seasonId, e)),
     confession: run(async t => await saveConfession(store, me(), api.seasonId, t)),
+    note: run(async t => await sendHostNote(store, me(), api.seasonId, t)),
+    replyNote: run(async (id, t) => await replyHostNote(store, me(), api.seasonId, id, t)),
     beat: async p => {   // the preview is a one-person world, so a few castaways wander for company
       const r = await beat(store, me(), api.seasonId, p), t = Date.now() / 1000, st = await stateFor(store, me(), api.seasonId);
       const pool = [...st.season.finalists, ...st.season.jurors].filter(x => x.id !== (me() || {}).id).slice(0, 3);
@@ -1818,12 +1822,14 @@ function renderDock() {
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
   if (me && me.isHost && me.role && S.season && !S.season.endedAt && !S.revealed) b.push(['Change my seat', 'seat', 'ghost']);
   if (S.season && me) b.push(['Read the cases', 'cases', 'ghost']);
+  if (S.season) b.push(['How voting works', 'explain', 'ghost'], ['Who\'s voting', 'people', 'ghost']);
+  if (me && S.season && me.role && !me.isHost) b.push(['Message the host', 'talk', 'ghost']);
   if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
   if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['Open the urn', 'reveal', 'gold']);
   b.push(['Leaderboard', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
-  if (me && me.isHost && S.season) b.push(['Host controls', 'host', 'ghost']);
+  if (me && me.isHost && S.season) b.push(['Host controls' + (S.notesOpen ? ` (${S.notesOpen} new)` : ''), 'host', S.notesOpen ? 'gold' : 'ghost']);
   if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
   if (HUB_ON) b.push(['Main menu', 'menu', 'ghost']);
   if (me && S.season) b.push(['My votes', 'votes', 'ghost']);
@@ -1842,9 +1848,9 @@ function renderDock() {
 
 let dockMore = [];
 const MORE_CATS = [
-  ['The vote', ['cases', 'questions', 'allies', 'idol', 'seat', 'sit', 'overview', 'change', 'ready', 'towatch', 'tojury', 'pitch', 'reveal', 'highlights']],
+  ['The vote', ['explain', 'people', 'cases', 'questions', 'allies', 'idol', 'seat', 'sit', 'overview', 'change', 'ready', 'towatch', 'tojury', 'pitch', 'reveal', 'highlights']],
   ['Compete', ['board', 'challenge']],
-  ['Host', ['host']],
+  ['Host', ['host', 'talk']],
   ['My stuff', ['votes', 'history', 'login', 'register', 'watchcode', 'unwatch', 'join']],
   ['Navigate', ['menu']],
 ];
@@ -1885,7 +1891,10 @@ const ACTIONS = {
   votes: () => openSeasons(),
   allies: () => openAlliances(),
   history: () => openHistory(),
-  challenge: () => openChallenge()
+  challenge: () => openChallenge(),
+  explain: () => openHowVote(),
+  people: () => openPeople(),
+  talk: () => openHostTalk()
 };
 
 /* ---------- avatar look picker with a live 3D preview ---------- */
@@ -2445,6 +2454,71 @@ function openReveal() {
 }
 
 /* ---------- host controls: code, seating, end + email ---------- */
+/* ---------- how the vote works, who is voting, and talking to the host ---------- */
+function openHowVote() {
+  const se = S.season; if (!se) return toast('Join or watch a vote first.');
+  const n = S.seats, me = S.me, humans = S.jurors.filter(j => !j.bot), done = humans.filter(j => j.voted).length;
+  const now = se.endedAt ? 'This vote has ended. The result is final.' : S.revealed ? 'The votes are being read out now.' : S.votingOpen ? 'Voting is open right now: jurors can cast or change their vote.' : 'Voting is locked right now: nobody can cast or change a vote until the host reopens it.';
+  const you = !me ? 'You are watching as a guest, so you can follow along but not vote.' : me.isHost && !me.role ? 'You are the host. You run the vote but you do not vote, unless you also take a seat on the jury.'
+    : me.role === 'jury' ? (me.voted ? 'You are on the jury and your vote is in.' + (me.canChange ? ' You can still change it until the host locks voting.' : '') : 'You are on the jury, so you get one vote.')
+    : me.role === 'finalist' ? `You are one of the Final ${n}. You make your case and answer questions, but you do not vote.` : 'You are watching. You can read everything but you do not vote.';
+  openModal(`<h2>How voting works</h2><p class="sub">In plain English. ${esc(se.name)}</p>
+    <div class="how now"><b>Right now</b><p>${esc(now)}</p><p>${esc(you)}</p>${humans.length ? `<p>${done} of ${humans.length} jurors have voted so far.</p>` : ''}</div>
+    <h3>The vote that decides the winner</h3>
+    <ol class="how">
+      <li><b>Who sits where.</b> The host puts ${n} players in the Final ${n} hot seats. Everyone else who joined with the code sits on the jury.</li>
+      <li><b>Who votes.</b> Only jurors vote, and each gets <b>one vote for one finalist</b>. Finalists, people just watching, and the AI test players do not vote.</li>
+      <li><b>How you vote.</b> Go to the voting booth, pick a finalist in the <b>Official vote</b> dropdown, and tap Cast my vote. <b>That dropdown is the vote. Nothing else counts.</b></li>
+      <li><b>Changing your mind.</b> You can change your vote any time until the host locks voting. Everyone can see <i>who has voted</i>, but nobody sees <i>who they voted for</i>.</li>
+      <li><b>Reading the votes.</b> When the host reveals the votes, they are read out one at a time in a random order, so you cannot guess who voted for whom.</li>
+      <li><b>Who wins.</b> The finalist with the most votes wins. If two or more finalists tie for the most, the result is announced as a tie. The host can reset the votes and run it again if you want a decider.</li>
+    </ol>
+    <h3>A twist that can change the count</h3>
+    ${se.idolOn ? '<p class="how">A <b>hidden idol</b> is buried somewhere in the camp. Whoever digs it up can keep it or pass it to someone else. A juror who holds it gets <b>one extra vote</b>, cast after their first one from the same voting booth. The host can switch the idol off, and when it is off, idol votes do not count.</p>' : '<p class="how">The host has switched the hidden idol off for this vote, so every juror has exactly one vote.</p>'}
+    <h3>Just for fun (never changes who wins)</h3>
+    <ul class="how fun">
+      <li><b>The parchment.</b> What you write or draw on it is for show. Only the dropdown choice is counted.</li>
+      <li><b>The cases.</b> What each finalist writes to persuade the jury. It can sway minds, but it is not a vote.</li>
+      <li><b>Jury questions.</b> Jurors ask the finalists questions and the finalists answer.</li>
+      <li><b>Alliances and the confessional.</b> Private chats and talking to the camera.</li>
+      <li><b>The camp itself.</b> Emotes, torches, the moon, the weather, drawings in the sand, and the tribe banner.</li>
+      <li><b>The fire challenge and leaderboards.</b> Bragging rights only.</li>
+    </ul>
+    <div class="hlinks"><button class="btn sm" id="hvP">Who's voting</button>${me && me.role && !me.isHost ? '<button class="btn ghost sm" id="hvT">Message the host</button>' : ''}</div>`, 'wide');
+  $('#hvP', sheet).onclick = openPeople; const t = $('#hvT', sheet); if (t) t.onclick = openHostTalk;
+}
+function openPeople() {
+  const se = S.season; if (!se) return toast('Join or watch a vote first.');
+  const P = S.people || [], me = S.me, n = S.seats, humans = P.filter(p => p.role === 'jury' && !p.bot), done = humans.filter(p => p.voted).length;
+  const chip = (t, c = '') => `<i class="pchip ${c}">${t}</i>`;
+  const row = p => `<div class="prow"><span class="pname"><b>${esc(p.name)}</b>${p.username ? `<small>sign-in name: @${esc(p.username)}</small>` : ''}</span><span class="chips">${p.bot ? chip('AI player') : ''}${p.isHost ? chip('host') : ''}${me && p.id === me.id ? chip('you', 'me') : ''}${p.role === 'jury' && !p.bot ? (p.voted ? chip('voted', 'ok') : chip('not voted yet')) : ''}</span></div>`;
+  const grp = (title, role) => { const L = P.filter(p => p.role === role).sort((a, b) => a.name.localeCompare(b.name)); return `<p class="lbl">${title} (${L.length})</p><div class="people">${L.map(row).join('') || '<p class="note">Nobody here yet.</p>'}</div>`; };
+  const h = S.host;
+  openModal(`<h2>Who's voting</h2><p class="sub">${esc(se.name)}. ${humans.length ? `${done} of ${humans.length} jurors have voted.` : 'No jurors have joined yet.'}</p>
+    ${h ? `<p class="lbl">Host</p><div class="people"><div class="prow"><span class="pname"><b>${esc(h.name)}</b>${h.username ? `<small>sign-in name: @${esc(h.username)}</small>` : ''}</span><span class="chips">${chip('host')}</span></div></div>` : ''}
+    ${grp('Final ' + n + ' (these are voted on)', 'finalist')}${grp('The jury (these people vote)', 'jury')}${grp('Watching (no vote)', 'spectator')}
+    <p class="note">The bold name is the name on their avatar.${me ? ' The sign-in name is what they typed when they signed up.' : ' Log in to also see each player\'s sign-in name.'} You can see who has voted, never who they voted for.</p>
+    <div class="hlinks"><button class="btn ghost sm" id="plCp">Copy this list</button><button class="btn ghost sm" id="plHow">How voting works</button>${me && me.role && !me.isHost ? '<button class="btn ghost sm" id="plT">Message the host</button>' : ''}</div>`, 'wide');
+  $('#plCp', sheet).onclick = async () => { const txt = P.map(p => `${p.name}${p.username ? ' (@' + p.username + ')' : ''}: ${p.role === 'finalist' ? 'Final ' + n : p.role === 'jury' ? 'jury' : 'watching'}${p.isHost ? ', host' : ''}${p.bot ? ', AI' : ''}`).join('\n'); try { await navigator.clipboard.writeText(txt); toast('List copied.'); } catch (e) { toast('Copy failed.'); } };
+  $('#plHow', sheet).onclick = openHowVote; const t = $('#plT', sheet); if (t) t.onclick = openHostTalk;
+}
+function openHostTalk() {
+  const se = S.season, me = S.me; if (!se || !me) return toast('Join a vote first.');
+  if (me.isHost) {
+    const L = [...(S.notes || [])].sort((a, b) => (a.reply ? 1 : 0) - (b.reply ? 1 : 0) || b.at - a.at);
+    openModal(`<h2>Messages from your players</h2><p class="sub">Only you see these. Reply and they see your answer. To tell everybody something at once, use the tribe banner.</p>
+      ${L.length ? L.map(n => `<div class="note-card ${n.reply ? '' : 'new'}"><p class="nfrom"><b>${esc(n.name)}</b> <small>@${esc(n.username)} · ${esc(fmtDate(n.at))}</small></p><p>${esc(n.text)}</p>${n.reply ? `<p class="nrep"><b>Your reply:</b> ${esc(n.reply)}</p>` : ''}<form data-n="${esc(n.id)}"><textarea rows="2" maxlength="600" placeholder="${n.reply ? 'Edit your reply' : 'Write a reply'}"></textarea><button class="btn sm">${n.reply ? 'Update reply' : 'Send reply'}</button></form></div>`).join('') : '<p class="note">No messages yet. When a player writes to you, it shows up here and on the Host controls button.</p>'}`, 'wide');
+    sheet.querySelectorAll('form[data-n]').forEach(f => { f.onsubmit = async e => { e.preventDefault(); const t = f.querySelector('textarea').value; if (await act(api.replyNote(f.dataset.n, t), 'Reply sent.')) openHostTalk(); }; });
+    return;
+  }
+  const mine = [...(S.myNotes || [])].sort((a, b) => b.at - a.at), ended = !!se.endedAt;
+  openModal(`<h2>Message the host</h2><p class="sub">${S.host ? `Write to ${esc(S.host.name)}` : 'Write to the host'}. Only the host sees your message, and they answer here.</p>
+    ${ended ? '<p class="note">This season is over, so new messages are closed.</p>' : `<form id="hnf"><label>Your message<textarea name="t" rows="3" maxlength="500" placeholder="A question about the rules, a problem with your seat, a heads up…"></textarea></label><button class="btn">Send to the host</button></form>`}
+    ${mine.length ? '<h3>Your messages</h3>' + mine.map(n => `<div class="note-card"><p class="nfrom"><small>${esc(fmtDate(n.at))}</small></p><p>${esc(n.text)}</p>${n.reply ? `<p class="nrep"><b>Host:</b> ${esc(n.reply)}</p>` : '<p class="note">Waiting for the host to answer.</p>'}</div>`).join('') : ''}
+    <div class="hlinks"><button class="btn ghost sm" id="htP">Who's voting</button><button class="btn ghost sm" id="htH">How voting works</button></div>`, 'wide');
+  const f = $('#hnf', sheet); if (f) f.onsubmit = async e => { e.preventDefault(); if (await act(api.note(new FormData(f).get('t')), 'Sent to the host.')) openHostTalk(); };
+  $('#htP', sheet).onclick = openPeople; $('#htH', sheet).onclick = openHowVote;
+}
 function openHost() {
   if (!S.me || !S.me.isHost || !S.season) return;
   const s = S.season, ended = !!s.endedAt, mem = S.members || [];
@@ -2452,6 +2526,7 @@ function openHost() {
   const W = mem.filter(m => m.role === 'spectator');
   const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}</small></span><span class="acts">${moves}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
   openModal(`<h2>Host controls</h2><p class="sub">${esc(s.name)} · only you see this panel.</p>
+    <div class="hlinks"><button class="btn ghost sm" data-hl="explain">How voting works</button><button class="btn ghost sm" data-hl="people">Who's here</button><button class="btn sm ${S.notesOpen ? 'gold' : 'ghost'}" data-hl="talk">Messages${S.notesOpen ? ` (${S.notesOpen} new)` : ''}</button></div>
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
     <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
@@ -2477,6 +2552,7 @@ function openHost() {
     <div class="members">${J.map(m => row(m, lockSeats || F.length >= S.seats || m.voted ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="finalist">Move to ${FN()}</button>`)).join('') || '<p class="note">No jurors yet.</p>'}</div>
     ${W.length ? `<p class="lbl">Watching (${W.length})</p><div class="members">${W.map(m => row(m, lockSeats ? '' : `<button class="btn sm" data-seat="${esc(m.id)}" data-role="jury">Move to jury</button>`)).join('')}</div>` : ''}
     <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
+  sheet.querySelectorAll('[data-hl]').forEach(b => { b.onclick = () => ACTIONS[b.dataset.hl](); });
   const again = () => openHost();
   const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
   const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };

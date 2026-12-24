@@ -208,6 +208,29 @@ export async function saveConfession(store, me, seasonId, text) {
   if (text.length > 400) fail('Keep your confessional under 400 characters.');
   await store.upsertConfession({ seasonId: s.id, userId: me.id, text, at: Date.now() });
 }
+/* ---------- notes to the host ---------- */
+export async function sendHostNote(store, me, seasonId, text) {
+  need(me); const s = await getSeason(store, seasonId);
+  if (isHost(s, me)) fail('You are the host. Reply to a note, or use the banner to tell everyone something.');
+  if (!(await store.getMember(s.id, me.id))) fail('Join this vote with its code first.', 403);
+  if (s.endedAt) fail('This season is over.');
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length < 2) fail('Write your message first.');
+  if (text.length > 500) fail('Keep your message under 500 characters.');
+  const mine = (await store.listNotes(s.id)).filter(n => n.fromId === me.id);
+  if (mine.filter(n => !n.reply).length >= 3) fail('You already have 3 messages waiting for an answer. Give the host a moment.');
+  if (mine.length >= 30) fail('That is plenty of messages for this season. Ask the host in person.');
+  await store.insertNote({ seasonId: s.id, fromId: me.id, text, at: Date.now() });
+}
+export async function replyHostNote(store, me, seasonId, noteId, text) {
+  need(me); const s = await getSeason(store, seasonId);
+  if (!isHost(s, me)) fail('Only this season\'s host can reply.', 403);
+  const n = (await store.listNotes(s.id)).find(x => x.id === noteId); if (!n) fail('That message was not found.', 404);
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (text.length < 1) fail('Write your reply first.');
+  if (text.length > 600) fail('Keep your reply under 600 characters.');
+  await store.replyNote(n.id, text, Date.now());
+}
 export async function recordCourse(store, me, ms) {
   need(me); ms = Math.round(Number(ms));
   if (!Number.isFinite(ms) || ms < 15000 || ms > 900000) fail('That course time did not look right — run it again.');
@@ -562,8 +585,17 @@ export async function stateFor(store, me, seasonId, watchCode) {
     banner: s.banner || '', moon: moonView(s), weather: s.weather || 'clear',
     sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
     jurorsVoted: members.filter(m => m.role === 'jury' && !isBot(m) && voted.has(m.userId)).length,
+    idolOn: idolOn(s),
+    host: null, people: [], myNotes: [], notes: null, notesOpen: 0,
     results: null, final: null, code: null, members: null, emailedAt: null, emailNote: ''
   };
+  { // who is in this vote: display name, sign-in name, seat. Sign-in names are only shown to logged-in players; emails stay host-only.
+    const hu = await store.getUserById(s.hostId); season.host = hu ? { name: hu.displayName, username: me ? hu.username : null } : null;
+    season.people = members.map(m => ({ id: m.userId, name: m.name, username: me ? m.username : null, role: m.role, bot: isBot(m), voted: m.role === 'jury' && voted.has(m.userId), isHost: m.userId === s.hostId }));
+    const notes = me ? await store.listNotes(s.id) : [];
+    if (me && !host) season.myNotes = notes.filter(n => n.fromId === me.id).map(n => ({ id: n.id, text: n.text, at: n.at, reply: n.reply || '', replyAt: n.replyAt || null }));
+    if (host) { season.notes = notes.map(n => { const mm = members.find(x => x.userId === n.fromId); return { id: n.id, fromId: n.fromId, name: mm ? mm.name : 'Someone', username: mm ? mm.username : '', text: n.text, at: n.at, reply: n.reply || '', replyAt: n.replyAt || null }; }); season.notesOpen = season.notes.filter(n => !n.reply).length; }
+  }
   { const myC = me ? await store.getConfession(s.id, me.id) : null; season.myConfession = myC ? myC.text : ''; }
   if (host || s.endedAt) season.confessions = (await store.listConfessions(s.id)).map(c => ({ name: c.name, text: c.text, at: c.at }));
   if (s.endedAt) {
@@ -622,6 +654,9 @@ export class MemoryStore {
   listAllianceMsgs(aid, n) { return (this.d.amsgs || []).filter(m => m.allianceId === aid).slice(-n); }
   countAllianceMsgs(aid) { return (this.d.amsgs || []).filter(m => m.allianceId === aid).length; }
   setEmote(sid, uid, e, at) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); if (m) { m.emote = e; m.emoteAt = at; } }
+  insertNote(n) { (this.d.notes = this.d.notes || []).push({ id: this.nid('n'), reply: '', replyAt: null, ...n }); }
+  listNotes(sid) { return (this.d.notes || []).filter(n => n.seasonId === sid).sort((a, b) => a.at - b.at).map(n => ({ ...n })); }
+  replyNote(id, text, at) { const n = (this.d.notes || []).find(x => x.id === id); if (n) { n.reply = text; n.replyAt = at; } }
   getConfession(sid, uid) { return (this.d.confessions || []).find(c => c.seasonId === sid && c.userId === uid) || null; }
   upsertConfession(c) { const a = (this.d.confessions = this.d.confessions || []), i = a.findIndex(x => x.seasonId === c.seasonId && x.userId === c.userId); if (i >= 0) a[i] = c; else a.push(c); }
   listConfessions(sid) { return (this.d.confessions || []).filter(c => c.seasonId === sid).sort((a, b) => a.at - b.at).map(c => ({ ...c, name: (this.getUserById(c.userId) || {}).displayName || '?' })); }
