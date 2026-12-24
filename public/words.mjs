@@ -29,11 +29,11 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 #wordsc .wLv{display:flex;gap:4px}#wordsc .wLv .wBtn{min-width:40px;padding:0 10px}#wordsc .wLv .wBtn.on{background:rgba(150,230,210,.35);border-color:#9fe8d4}
 #wordsc .wProg{display:flex;align-items:baseline;gap:10px;margin:12px 2px 6px;font-size:14px;opacity:.9;flex-wrap:wrap}
 #wordsc .wProg b{font-size:22px;color:#bdf3e2}#wordsc .wProg .mut{opacity:.65}
-#wordsc .wSlots{flex:1;min-height:0;overflow-y:auto;padding:6px 2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;mask-image:linear-gradient(#000 90%,transparent);-webkit-mask-image:linear-gradient(#000 90%,transparent)}
+#wordsc .wSlots{flex:1;min-height:0;overflow-y:auto;padding:6px 2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;mask-image:linear-gradient(#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(#000 calc(100% - 16px),transparent)}
 #wordsc .wGrp{margin:0 0 12px}#wordsc .wGrp h4{margin:0 0 6px;font-weight:600;font-size:11px;font-family:inherit;letter-spacing:.14em;text-transform:uppercase;opacity:.55}
 #wordsc .wRow{display:flex;flex-wrap:wrap;gap:8px 12px}
-.wSlot{display:inline-flex;gap:3px;padding:4px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);transition:background .4s,border-color .4s}
-.wSlot i{width:var(--cw,26px);height:var(--cw,26px);border-radius:7px;background:rgba(255,255,255,.07);display:grid;place-items:center;font:700 calc(var(--cw,26px)*.58) system-ui;font-style:normal;text-transform:uppercase;color:#eafff8}
+.wSlot{display:inline-flex;gap:3px;padding:4px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);transition:background .4s,border-color .4s}
+.wSlot i{width:var(--cw,26px);height:var(--cw,26px);border-radius:7px;background:rgba(255,255,255,.12);display:grid;place-items:center;font:700 calc(var(--cw,26px)*.58) system-ui;font-style:normal;text-transform:uppercase;color:#eafff8}
 .wSlot.hit{background:rgba(120,220,190,.16);border-color:rgba(150,240,210,.5)}.wSlot.hit i{background:rgba(150,240,210,.28)}
 .wSlot.fresh{animation:wGlow 1.2s ease-out}
 @keyframes wGlow{0%{box-shadow:0 0 0 0 rgba(160,255,225,.8);transform:scale(1.07)}100%{box-shadow:0 0 0 14px rgba(160,255,225,0);transform:scale(1)}}
@@ -71,7 +71,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 <div class="wCur" id="wCur"></div><p class="wMsg" id="wMsg" aria-live="polite"></p>
 <div class="wTiles" id="wTiles"></div>
 <div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn" id="wNew">New puzzle</button></div>
-<p class="wFoot">Tap letters or type. Every word of 2 or more letters counts, and rarer real words earn bonus points.</p></div>`;
+<p class="wFoot">Tap letters or type. Words of 3 or more letters count, and rarer real words earn bonus points.</p></div>`;
     document.body.appendChild(root);
     $('#wBack').onclick = () => { stop(); onExit && onExit(); };
     $('#wLv').innerHTML = [5, 6, 7].map(n => `<button class="wBtn" data-lv="${n}" aria-label="${n} letters">${n}</button>`).join('');
@@ -121,7 +121,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function wrong(t) { const c = $('#wCur'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); say(t); sfx('pop'); }
   function submit() {
     const w = curWord(); if (!w) return;
-    if (w.length < 2) return wrong('Words need at least 2 letters.');
+    if (w.length < 3) return wrong('Words need at least 3 letters.');
     if (found.includes(w) || bonus.includes(w)) { pick = []; paintCur(); return wrong('Already found that one.'); }
     if (pz.targets.includes(w)) {
       found.push(w); pick = []; sfx('good');
@@ -190,7 +190,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function paintCur() {
     const w = curWord();
     $('#wCur').innerHTML = w ? pick.map((ix, p) => `<i data-p="${p}">${pz.letters[ix]}</i>`).join('') : '<i class="ph">Tap letters to build a word</i>';
-    $('#wGo').disabled = w.length < 2; paintTiles(true);
+    $('#wGo').disabled = w.length < 3; paintTiles(true);
   }
   function sizeTiles() { const n = pz.letters.length, tw = Math.max(40, Math.min(64, Math.floor((Math.min(innerWidth, 760) - 28 - (n - 1) * 10) / n))); $('#wTiles').style.setProperty('--tw', tw + 'px'); }
   function paintTiles(soft) {
