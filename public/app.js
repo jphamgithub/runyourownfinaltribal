@@ -16,6 +16,9 @@ import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeaso
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Turns plain-text links (Google Drive, Slides, YouTube, anything http or https) into safe, clickable ones.
+const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => { let tail = ''; const m = u.match(/[.,;:!?)\]]+$/); if (m) { tail = m[0]; u = u.slice(0, -tail.length); } const raw = u.replace(/&amp;/g, '&'); let lab = raw.replace(/^https?:\/\/(www\.)?/, ''); if (lab.length > 46) lab = lab.slice(0, 44) + '…'; const yt = /(youtube\.com|youtu\.be)\//.test(raw) ? '▶ ' : /(docs|drive|slides)\.google\.com/.test(raw) ? '📎 ' : '🔗 '; return `<a class="ulink" href="${u}" target="_blank" rel="noopener noreferrer nofollow">${yt}${lab.replace(/&/g, '&amp;')}</a>${tail}`; });
+const stripLinks = t => String(t ?? '').replace(/https?:\/\/\S+/g, '[link]');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1408,7 +1411,7 @@ function openHighlights() {
       <li>🧀 Bites taken out of the moon: <b>${st.moonBites || 0}</b>${se.moon && se.moon.astro ? ' — and an astronaut is still watching from the corner' : ''}</li>
       <li>✍ Messages left in the sand: <b>${st.sandCount || 0}</b></li>
       <li>🔥 Fastest fire-maker: <b>${esc((S.leaderboard[0] || {}).name || '—')}</b> · 🏃 Fastest on the course: <b>${esc((S.courseBoard[0] || {}).name || '—')}</b></li></ul>
-    ${qa.length ? `<h3>The jury asked…</h3>${qa.map(q => `<div class="conf"><b>${esc(q.jurorName)}${q.toName ? ' → ' + esc(q.toName) : ''}:</b> ${esc(q.text)}${q.answers.map(a => `<p><i>${esc(a.name)}:</i> ${esc(a.text)}</p>`).join('')}</div>`).join('')}` : ''}
+    ${qa.length ? `<h3>The jury asked…</h3>${qa.map(q => `<div class="conf"><b>${esc(q.jurorName)}${q.toName ? ' → ' + esc(q.toName) : ''}:</b> ${linkify(q.text)}${q.answers.map(a => `<p><i>${esc(a.name)}:</i> ${linkify(a.text)}</p>`).join('')}</div>`).join('')}` : ''}
     ${(se.confessions || []).length ? `<h3>Confessionals</h3>${se.confessions.map(c => `<div class="conf"><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`).join('')}` : ''}`, 'wide');
 }
 /* =========================================================
@@ -2233,6 +2236,7 @@ function openPitchEditor() {
   const mine = S.finalists.find(f => f.id === S.me.id); if (!mine) return;
   openModal(`<h2>Your case to the jury</h2>
     <p class="sub">Why should the jury vote for you? Your moves, your loyalty, your challenge wins. ${S.season.casesShown ? 'Jurors can read it any time.' : 'Only you and the host can see it until the host unlocks the cases. Edit it as many times as you like.'}</p>
+    <p class="note">Tip: paste links to a Google Drive file, Google Slides or PowerPoint, or a YouTube video and they become clickable for the jury. In Google, set sharing to "Anyone with the link can view" so people can open it.</p>
     <form id="pf"><textarea name="text" maxlength="2000" placeholder="Jury, here's why I deserve your vote…">${esc(mine.pitch)}</textarea>
     <p class="count"><span id="cnt">0</span> / 2,000</p><p class="err" role="alert"></p>
     <button class="btn" type="submit">Save my case</button></form>`);
@@ -2256,9 +2260,9 @@ function openReader(id) {
     const f = list[i], me = S.me, qa = answersBy(f.id);
     const canVote = me && me.role === 'jury' && S.votingOpen && !S.revealed && me.votesLeft > 0;
     openModal(`<p class="kicker">Hot seat ${i + 1} of ${S.seats}</p><h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
-      <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? esc(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
+      <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? linkify(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
       ${f.pitchAt ? `<p class="meta">Last updated ${esc(fmtDate(f.pitchAt))}</p>` : ''}
-      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the ' + FN() + ''}: ${esc(q.text)}</p><p class="a">${esc(a.text)}</p></div>`).join('')}` : ''}
+      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the ' + FN() + ''}: ${linkify(q.text)}</p><p class="a">${linkify(a.text)}</p></div>`).join('')}` : ''}
       <div class="navrow">
         <span style="display:flex;gap:8px">${list.length > 1 ? '<button class="btn ghost sm" id="prev">‹ Previous</button><button class="btn ghost sm" id="next">Next ›</button>' : ''}</span>
         ${canVote ? '<button class="btn sm" id="rv">Ready to vote</button>' : ''}
@@ -2279,7 +2283,7 @@ function openCases() {
   if (!S.season.casesShown && !(S.me && S.me.role === 'finalist')) { openModal(`<h2>The cases</h2>${sealedNote()}`); return; }
   const fs = S.finalists;
   openModal(`<h2>The cases</h2><p class="sub">What each of the ${FN()} is telling the jury.</p>
-    <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(f.pitch.slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the ' + FN() + ' yet.</p>'}</div>`);
+    <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(stripLinks(f.pitch).slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the ' + FN() + ' yet.</p>'}</div>`);
   sheet.querySelectorAll('[data-id]').forEach(b => { b.onclick = () => openReader(b.dataset.id); });
 }
 
@@ -2291,7 +2295,7 @@ function openQuestions() {
   const qs = S.questions, sealed = !S.season.casesShown;
   const ask = isJ && !locked ? `<form id="askf" class="askbox">
       <h3 style="margin-top:0">${mine ? 'Your question' : 'Ask the ' + FN() + ' a question'}</h3>
-      ${mineLocked ? `<p class="pitch">${esc(mine.text)}</p><p class="note">Someone has answered, so your question is locked.</p>` : `
+      ${mineLocked ? `<p class="pitch">${linkify(mine.text)}</p><p class="note">Someone has answered, so your question is locked.</p>` : `
       <label>To<select name="to"><option value="">All of the ${FN()}</option>${S.finalists.map(f => `<option value="${esc(f.id)}" ${mine && mine.toId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
       <label>Question<textarea name="text" maxlength="600" style="min-height:110px" placeholder="What do you want them to answer before you vote?">${mine ? esc(mine.text) : ''}</textarea></label>
       <p class="note">Each juror gets one question. You can edit it until someone answers.</p><p class="err" role="alert"></p>
@@ -2299,8 +2303,8 @@ function openQuestions() {
   const list = qs.length ? qs.map(q => {
     const forMe = isF && !locked && (!q.toId || q.toId === me.id), myA = isF ? q.answers.find(a => a.finalistId === me.id) : null;
     return `<div class="qcard">
-      <p class="q"><b>${esc(q.jurorName)}</b> asks ${q.toName ? esc(q.toName) : 'the ' + FN() + ''}:</p><p class="qt">${esc(q.text)}</p>
-      ${q.answers.filter(a => !(forMe && a.finalistId === me.id)).map(a => `<div class="qa"><p class="q"><b>${esc(a.name)}</b> answered</p><p class="a">${esc(a.text)}</p></div>`).join('')}
+      <p class="q"><b>${esc(q.jurorName)}</b> asks ${q.toName ? esc(q.toName) : 'the ' + FN() + ''}:</p><p class="qt">${linkify(q.text)}</p>
+      ${q.answers.filter(a => !(forMe && a.finalistId === me.id)).map(a => `<div class="qa"><p class="q"><b>${esc(a.name)}</b> answered</p><p class="a">${linkify(a.text)}</p></div>`).join('')}
       ${forMe ? `<form class="ansf" data-q="${esc(q.id)}"><label>Your answer<textarea name="text" maxlength="1500" style="min-height:90px">${myA ? esc(myA.text) : ''}</textarea></label><p class="err" role="alert"></p><button class="btn sm" type="submit">${myA ? 'Update my answer' : 'Post my answer'}</button></form>` : ''}
       ${!q.answers.length && !forMe ? '<p class="note">No answers yet.</p>' : ''}
     </div>`;
