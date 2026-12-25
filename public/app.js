@@ -1837,6 +1837,7 @@ function renderDock() {
   if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['Open the urn', 'reveal', 'gold']);
   b.push(['Leaderboard', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
+  if (me && me.isHost && S.season) b.push(['Copy texts for players', 'announce', 'gold']);
   if (me && me.isHost && S.season) b.push(['Host controls' + (S.notesOpen ? ` (${S.notesOpen} new)` : ''), 'host', S.notesOpen ? 'gold' : 'ghost']);
   if (me && S.season && S.me && S.season.my && (S.season.my.role === 'jury' || S.season.my.role === 'finalist')) b.push(['Alliances', 'allies', 'ghost']);
   if (HUB_ON) b.push(['Main menu', 'menu', 'ghost']);
@@ -1858,7 +1859,7 @@ let dockMore = [];
 const MORE_CATS = [
   ['The vote', ['explain', 'people', 'cases', 'questions', 'allies', 'idol', 'seat', 'sit', 'overview', 'change', 'ready', 'towatch', 'tojury', 'pitch', 'reveal', 'highlights']],
   ['Compete', ['board', 'challenge']],
-  ['Host', ['host', 'talk']],
+  ['Host', ['announce', 'host', 'talk']],
   ['My stuff', ['votes', 'history', 'login', 'register', 'watchcode', 'unwatch', 'join']],
   ['Navigate', ['menu']],
 ];
@@ -1894,6 +1895,7 @@ const ACTIONS = {
   questions: () => openQuestions(),
   reveal: () => openReveal(),
   host: () => openHost(),
+  announce: () => openAnnounce(),
   seasons: () => openSeasons(),
   menu: () => showHub(),
   votes: () => openSeasons(),
@@ -2601,6 +2603,13 @@ function wirePhases(root, s, again) {
   root.querySelectorAll('[data-share]').forEach(b => { b.onclick = async () => { try { await navigator.share({ text: M[b.dataset.share] }); } catch (e) { /* cancelled */ } }; });
   root.querySelectorAll('[data-st]').forEach(b => { b.onclick = async () => { const to = b.dataset.st; if (await act(api.host('stage', { to }), to === 'cases' ? 'The cases are unlocked. Copy the message to tell everyone.' : to === 'voting' ? 'Voting is open. Copy the message to tell everyone.' : 'Back to the writing stage.')) again(); }; });
   const hv = root.querySelector('#hv'); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting paused.' : 'Voting is open.')) again(); };
+}
+function openAnnounce() {
+  if (!S.me || !S.me.isHost || !S.season) return;
+  const s = S.season, M = phaseMsgs(s), st = s.endedAt || S.revealed ? 'results' : S.votingOpen ? 'voting' : s.stage;
+  const items = [['invite', '✉ 1. Invite everyone', 'Link, join code and the four phases. Send this first.', 'writing'], ['writing', 'Phase 1 · Writing', 'Finalists write cases, jurors send questions.', 'writing'], ['cases', 'Phase 2 · Cases open', 'Send after you unlock the cases.', 'cases'], ['voting', 'Phase 3 · Voting open', 'Send after you open voting.', 'voting'], ['nudge', 'Reminder to jurors who have not voted', 'Optional nudge while voting is open.', 'voting'], ['results', 'Phase 4 · Results', 'Send after you close the vote.', 'results']];
+  openModal(`<h2>Texts for your players</h2><p class="sub">Tap Copy, then paste into your group chat. Each one includes the website address.</p>${items.map(([k, t, d, ph]) => `<div class="ph ${ph === st && k !== 'invite' ? 'cur' : ''}"><div class="phh"><span><b>${t}</b>${ph === st && k !== 'invite' ? ' <em>now</em>' : ''}<br><small>${d}</small></span></div><pre class="msgpre">${esc(M[k])}</pre><div class="phs"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div></div>`).join('')}<p class="note">To move to the next phase, use Host controls.</p>`, 'wide');
+  wirePhases(sheet, s, openAnnounce);
 }
 function openHost() {
   if (!S.me || !S.me.isHost || !S.season) return;
