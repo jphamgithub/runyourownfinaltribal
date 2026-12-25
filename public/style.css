@@ -638,3 +638,20 @@ ol.how,ul.how{padding-left:20px;margin:8px 0}ol.how li,ul.how li{margin:9px 0;li
 
 a.ulink{color:#ffd37a;text-decoration:underline;text-underline-offset:3px;word-break:break-word;font-weight:600}a.ulink:hover{color:#fff}
 .pitch,.qt,.qa .a{white-space:pre-wrap}
+
+.rv2 .torches{display:flex;justify-content:center;gap:clamp(10px,4vw,26px);margin:4px 0 6px;min-height:74px}
+.torch{position:relative;width:54px;display:flex;flex-direction:column;align-items:center;font:700 11px system-ui,sans-serif}
+.torch .stk{width:8px;height:34px;border-radius:3px;background:linear-gradient(90deg,#4a2e17,#8a5a2e,#4a2e17);margin-top:-2px}
+.torch .fl{position:relative;width:26px;height:34px;filter:drop-shadow(0 0 10px var(--c))}
+.torch .fl i{position:absolute;left:50%;bottom:0;width:22px;height:32px;margin-left:-11px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:radial-gradient(circle at 50% 70%,#fff3b0,#ffb52e 45%,#e8470f 80%);transform-origin:50% 100%;animation:tFl .5s ease-in-out infinite alternate}
+.torch .fl i+i{width:12px;height:20px;margin-left:-6px;background:radial-gradient(circle at 50% 70%,#fff,#ffe27a);animation-duration:.37s}
+@keyframes tFl{0%{transform:scale(1,1) rotate(-3deg)}100%{transform:scale(.92,1.12) rotate(3deg)}}
+.torch span{margin-top:4px;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c)}
+.torch .sm{position:absolute;top:0;left:50%;width:0;height:0;pointer-events:none}
+.torch .sm b{position:absolute;left:-8px;top:10px;width:16px;height:16px;border-radius:50%;background:rgba(190,190,190,.55);filter:blur(4px);opacity:0}
+.torch.out .fl{animation:tOut .35s forwards}@keyframes tOut{to{transform:scale(.1);opacity:0}}
+.torch.out .fl i{animation:none}
+.torch.out .sm b{animation:tSmoke 2.2s ease-out forwards}.torch.out .sm b:nth-child(2){animation-delay:.25s;left:-2px}.torch.out .sm b:nth-child(3){animation-delay:.5s;left:-12px}
+@keyframes tSmoke{0%{opacity:.8;transform:translateY(0) scale(.6)}100%{opacity:0;transform:translateY(-70px) scale(2.4)}}
+.torch.out .stk{filter:brightness(.45)}.torch.out span{color:#777;text-decoration:line-through;opacity:.7}
+@media (prefers-reduced-motion:reduce){.torch .fl i{animation:none}}

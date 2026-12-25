@@ -2443,7 +2443,7 @@ function openReveal() {
   const colorOf = id => (S.finalists.find(f => f.id === id) || {}).color || '#999';
   const names = [...new Map([...S.finalists.map(f => [f.id, f.name]), ...R.map(r => [r.finalistId, r.finalistName])]).entries()];
   const sfx = n => { try { if (window.RYO) window.RYO.sfx(n); } catch (e) { /* ignore */ } };
-  openModal(`<div class="rv2"><h2>Tribal Council</h2><div class="host" id="rvH"></div><div class="stage" id="rvS"></div><div class="name" id="rvN"></div><div class="count" id="rvC"></div><div id="rvT"></div><div class="ctl" id="rvB"></div></div>`, 'wide');
+  openModal(`<div class="rv2"><h2>Tribal Council</h2><div class="host" id="rvH"></div><div class="stage" id="rvS"></div><div class="torches" id="rvF"></div><div class="name" id="rvN"></div><div class="count" id="rvC"></div><div id="rvT"></div><div class="ctl" id="rvB"></div></div>`, 'wide');
   const g = id => sheet.querySelector('#' + id), alive = () => !!g('rvH');
   let wake = null, skipAll = false, fast = false;
   const wait = ms => new Promise(res => { const t = setTimeout(res, fast || skipAll ? Math.min(ms, 250) : ms); wake = () => { clearTimeout(t); res(); }; });
@@ -2457,19 +2457,32 @@ function openReveal() {
     const P = Array.from({ length: 160 }, () => ({ x: Math.random() * cv.width, y: -Math.random() * cv.height * .6, vx: (Math.random() - .5) * 3, vy: 2 + Math.random() * 4, r: 4 + Math.random() * 6, c: ['#ffd966', '#ff4fa3', '#4ff3ff', '#f3a712', '#fff', '#c86bfa'][(Math.random() * 6) | 0], a: Math.random() * 6 }));
     let t = 0; const f = () => { if (!cv.isConnected || t++ > 360) return cv.remove(); x.clearRect(0, 0, cv.width, cv.height); P.forEach(p => { p.x += p.vx; p.y += p.vy; p.a += .15; x.fillStyle = p.c; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }); requestAnimationFrame(f); }; f();
   };
-  const showEnd = (c) => {
+  const torchesHtml = () => names.map(([id, n]) => `<div class="torch" data-id="${esc(id)}" style="--c:${esc(colorOf(id))}"><div class="fl"><i></i><i></i></div><div class="sm"><b></b><b></b><b></b></div><div class="stk"></div><span>${esc(n)}</span></div>`).join('');
+  const snuff = id => { const t = g('rvF') && g('rvF').querySelector(`.torch[data-id="${CSS.escape(String(id))}"]`); if (t) t.classList.add('out'); };
+  const showEnd = async (c) => {
     const top = Math.max(0, ...Object.values(c)), leaders = names.filter(([id]) => c[id] === top && top > 0).map(([, n]) => n);
-    g('rvS').innerHTML = leaders.length === 1 ? '<div class="crown">👑</div>' : '<div class="jar">🏺</div>';
-    g('rvN').innerHTML = leaders.length === 1 ? `<span class="winner">${esc(leaders[0])}</span>` : '';
-    say(leaders.length === 1 ? `The jury has spoken. ${leaders[0]}, you are the Sole Survivor!` : leaders.length > 1 ? `We have a tie between ${leaders.join(' and ')}. The host will break it.` : 'No votes were cast.');
-    g('rvC').textContent = leaders.length === 1 ? 'Sole Survivor' : ''; g('rvT').innerHTML = tallyHtml(c);
-    if (leaders.length === 1) { sfx('win'); confetti(); setTimeout(() => sfx('good'), 900); }
+    const win = leaders.length === 1;
+    g('rvS').innerHTML = '<div class="jar">🏺</div>'; g('rvN').innerHTML = ''; g('rvC').textContent = ''; g('rvT').innerHTML = tallyHtml(c); g('rvF').innerHTML = torchesHtml(); btns('');
+    const dw = ms => wait(skipAll ? Math.min(ms, 400) : ms);
+    say(top ? 'The jury has spoken.' : 'No votes were cast.'); sfx('boom'); await dw(1500); if (!alive()) return;
+    if (top) {
+      say(win ? 'It is time for me to snuff the torches of the rest of the finalists.' : 'The tribe has spoken, but not clearly.');
+      await dw(1600); if (!alive()) return;
+      const out = names.filter(([id]) => (c[id] || 0) < top).sort((x, y) => (c[x[0]] || 0) - (c[y[0]] || 0));
+      for (const [id, n] of out) { if (!alive()) return; say(`${n}, the tribe has spoken.`); sfx('whoosh'); snuff(id); setTimeout(() => sfx('hurt'), 250); await dw(2000); }
+      if (!alive()) return;
+    }
+    g('rvS').innerHTML = win ? '<div class="crown">👑</div>' : '<div class="jar">🏺</div>';
+    g('rvN').innerHTML = win ? `<span class="winner">${esc(leaders[0])}</span>` : '';
+    say(win ? `${leaders[0]}, you are the Sole Survivor!` : leaders.length > 1 ? `We have a tie between ${leaders.join(' and ')}. The host will break it.` : 'No votes were cast.');
+    g('rvC').textContent = win ? 'Sole Survivor' : '';
+    if (win) { sfx('win'); confetti(); setTimeout(() => sfx('good'), 900); }
     btns(`<button class="btn gold" id="fin">${ended ? 'See the results' : 'Close'}</button><button class="btn ghost" id="again">Watch again</button>`);
     g('fin').onclick = () => { if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); } closeModal(); render(); if (ended) { toast('The jury has spoken. Look at the banner.'); setTimeout(openHighlights, 900); } };
     g('again').onclick = () => { openReveal(); };
   };
   const intro = () => {
-    g('rvS').innerHTML = '<div class="jar">🏺</div>'; g('rvN').textContent = ''; g('rvT').innerHTML = '';
+    g('rvS').innerHTML = '<div class="jar">🏺</div>'; g('rvN').textContent = ''; g('rvT').innerHTML = ''; g('rvF').innerHTML = torchesHtml();
     g('rvC').textContent = R.length ? `${R.length} parchment${R.length === 1 ? '' : 's'} in the urn` : '';
     say(!R.length ? 'No votes were cast.' : already ? 'You have heard these votes before, but the urn never gets old.' : 'The votes have been cast. I will read them one at a time. Once the last is read, the decision is final.');
     if (!R.length) return btns('<button class="btn ghost" id="cl">Close</button>'), g('cl').onclick = () => closeModal();
