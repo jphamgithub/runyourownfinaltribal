@@ -26,7 +26,8 @@ export function makeCode() {
 export const casesShown = (s, host) => !!(host || s.casesOpen || s.votingOpen || s.revealed || s.endedAt);
 export const stageOf = s => s.endedAt ? 'results' : s.votingOpen ? 'voting' : s.revealed ? 'results' : s.casesOpen ? 'cases' : 'writing';
 export const seasonStatus = s => s.endedAt ? 'ended' : s.revealed ? 'revealed' : s.votingOpen ? 'voting' : 'closed';
-const isHost = (s, me) => !!me && (me.isAdmin || s.hostId === me.id);
+const isHost = (s, me) => !!me && (me.isAdmin || s.hostId === me.id || (s.coHosts || []).includes(me.id));
+const isOwner = (s, me) => !!me && (me.isAdmin || s.hostId === me.id);
 const getSeason = async (store, id) => (await store.getSeason(id)) || fail('That season no longer exists.', 404);
 const validMs = ms => { ms = Math.round(Number(ms)); if (!Number.isFinite(ms) || ms < 2000 || ms > CHALLENGE_LIMIT_MS) fail('Win the fire-making challenge to join the tribe.'); return ms; };
 
@@ -525,6 +526,14 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       return { email: true };
     case 'email': if (!s.endedAt) fail('End the vote first.'); return { email: true };
     case 'reset-votes': (await store.deleteVotes(s.id)); up({ revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true, casesOpen: true }); return {};
+    case 'cohost': {
+      if (!isOwner(s, me)) fail('Only the main host can add or remove co-hosts.', 403);
+      const m = await store.getMember(s.id, body.userId);
+      if (!m || isBot(m)) fail('Pick a real player who joined this vote.');
+      if (m.userId === s.hostId) fail('They already run this vote.');
+      const cur = (s.coHosts || []).filter(id => id !== m.userId);
+      await up({ coHosts: body.on ? [...cur, m.userId].slice(0, 5) : cur }); return {};
+    }
     case 'new-code': up({ code: makeCode() }); return {};
     case 'rename': {
       const name = String(body.name || '').trim().replace(/\s+/g, ' ');
@@ -563,7 +572,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
   for (const x of listed) {
     const m = await store.getMember(x.id, me.id);
     if (m) joined.add(x.id);
-    if (me.isAdmin || x.hostId === me.id || m) all.push(x);
+    if (isHost(x, me) || m) all.push(x);
   }
   if (!me && watchCode) {   // a guest watching with a join code: read-only, no account
     const g = (await store.listSeasons()).find(x => x.code === String(watchCode).trim().toUpperCase());
@@ -605,7 +614,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
   };
   { // who is in this vote: display name, sign-in name, seat. Sign-in names are only shown to logged-in players; emails stay host-only.
     const hu = await store.getUserById(s.hostId); season.host = hu ? { name: hu.displayName, username: me ? hu.username : null } : null;
-    season.people = members.map(m => ({ id: m.userId, name: m.name, username: me ? m.username : null, role: m.role, bot: isBot(m), voted: m.role === 'jury' && voted.has(m.userId), isHost: m.userId === s.hostId }));
+    season.people = members.map(m => ({ id: m.userId, name: m.name, username: me ? m.username : null, role: m.role, bot: isBot(m), voted: m.role === 'jury' && voted.has(m.userId), isHost: m.userId === s.hostId || (s.coHosts || []).includes(m.userId) }));
     const notes = me ? await store.listNotes(s.id) : [];
     if (me && !host) season.myNotes = notes.filter(n => n.fromId === me.id).map(n => ({ id: n.id, text: n.text, at: n.at, reply: n.reply || '', replyAt: n.replyAt || null }));
     if (host) { season.notes = notes.map(n => { const mm = members.find(x => x.userId === n.fromId); return { id: n.id, fromId: n.fromId, name: mm ? mm.name : 'Someone', username: mm ? mm.username : '', text: n.text, at: n.at, reply: n.reply || '', replyAt: n.replyAt || null }; }); season.notesOpen = season.notes.filter(n => !n.reply).length; }
@@ -639,7 +648,8 @@ export async function stateFor(store, me, seasonId, watchCode) {
     const nm = id => (members.find(m => m.userId === id) || {}).name || null;
     season.idol = { active: idolOn(s), holder: nm(s.idolHolder), foundBy: nm(s.idolFoundBy), foundAt: s.idolFoundAt || null, played: allVotes.some(v => v.idol) };
     season.pending = members.filter(m => m.role === 'jury' && !isBot(m) && !voted.has(m.userId)).map(m => m.name);
-    season.members = members.map(m => ({ id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
+    season.isOwner = isOwner(s, me);
+    season.members = members.map(m => ({ coHost: (s.coHosts || []).includes(m.userId), id: m.userId, username: m.username, name: m.name, email: m.email, role: m.role, voted: voted.has(m.userId) }));
     const inSeason = new Set(members.map(m => m.userId));
   }
   out.season = season;

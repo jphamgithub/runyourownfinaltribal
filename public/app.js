@@ -2616,13 +2616,13 @@ function openHost() {
   const s = S.season, ended = !!s.endedAt, mem = S.members || [];
   const F = mem.filter(m => m.role === 'finalist'), J = mem.filter(m => m.role === 'jury'), lockSeats = ended || S.revealed;
   const W = mem.filter(m => m.role === 'spectator');
-  const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}</small></span><span class="acts">${moves}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
+  const row = (m, moves) => `<div class="mrow"><span>${esc(m.name)} <small>@${esc(m.username)}${m.voted ? ' · voted' : ''}${m.coHost ? ' · co-host' : ''}</small></span><span class="acts">${moves}${s.isOwner && !/^ai_/.test(m.username) ? `<button class="btn ghost sm" data-cohost="${esc(m.id)}" data-on="${m.coHost ? 0 : 1}">${m.coHost ? 'Remove co-host' : 'Make co-host'}</button>` : ''}${lockSeats ? '' : `<button class="btn ghost sm" data-clear="${esc(m.id)}">Remove</button>`}</span></div>`;
   openModal(`<h2>Host controls</h2><p class="sub">${esc(s.name)} · only you see this panel.</p>
     <div class="hlinks"><button class="btn ghost sm" data-hl="explain">How voting works</button><button class="btn ghost sm" data-hl="people">Who's here</button><button class="btn sm ${S.notesOpen ? 'gold' : 'ghost'}" data-hl="talk">Messages${S.notesOpen ? ` (${S.notesOpen} new)` : ''}</button></div>
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
     <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
-    <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
+    <p class="note">Share the code with your league. Anyone who joins lands on the jury. To share the controls, tap <b>Make co-host</b> next to a player below.</p>
     ${!lockSeats && mem.some(m => /^ai_/.test(m.username)) ? '<div class="hrow botwarn"><span><b>AI test players are in this vote</b><br><small>Turn them off before the real vote so only your people are in the hot seats.</small></span><button class="btn sm gold" id="botOff">Turn off AI players</button></div>' : ''}
     <h3>The vote</h3>
     ${phaseHtml(s, ended)}
@@ -2659,6 +2659,7 @@ function openHost() {
   $('#cp', sheet).onclick = async () => { try { await navigator.clipboard.writeText(s.code); toast('Join code copied.'); } catch (e) { toast('Copy failed — the code is ' + s.code); } };
   armed($('#nc', sheet), 'Tap again — the old code stops working', async () => { if (await act(api.host('new-code'), 'New join code made.')) again(); });
   sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the ' + FN() + '.' : 'Moved to the jury.')) again(); }; });
+  sheet.querySelectorAll('[data-cohost]').forEach(b => { b.onclick = async () => { const on = b.dataset.on === '1'; if (await act(api.host('cohost', { userId: b.dataset.cohost, on }), on ? 'They are now a co-host. They get the same controls as you.' : 'Co-host removed.')) again(); }; });
   sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
   $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
