@@ -2614,6 +2614,7 @@ function openHost() {
     <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
     <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
+    ${!lockSeats && mem.some(m => /^ai_/.test(m.username)) ? '<div class="hrow botwarn"><span><b>AI test players are in this vote</b><br><small>Turn them off before the real vote so only your people are in the hot seats.</small></span><button class="btn sm gold" id="botOff">Turn off AI players</button></div>' : ''}
     <h3>The vote</h3>
     ${phaseHtml(s, ended)}
     <div class="hrow ${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? 'allin' : ''}"><span><b>${S.jurors.filter(j => !j.bot && j.voted).length} of ${S.jurors.filter(j => !j.bot).length}</b> jurors have voted${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? ' — <b>every vote is in!</b>' : ''}<br><small>${(s.pending || []).length ? 'Still waiting on: ' + esc(s.pending.join(', ')) : 'Nobody left to wait for.'}</small></span></div>
@@ -2637,6 +2638,7 @@ function openHost() {
     <p class="note">Only people who joined with this vote's code can be seated. Share the code <b>${esc(s.code || '')}</b> and they'll show up here.</p>`, 'wide');
   sheet.querySelectorAll('[data-hl]').forEach(b => { b.onclick = () => ACTIONS[b.dataset.hl](); });
   const again = () => openHost();
+  const bo = $('#botOff', sheet); if (bo) armed(bo, 'Tap again to remove them', async () => { if (await act(api.host('bots', { on: false }), 'The AI players are gone.')) again(); });
   const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
   const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };
   const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };

@@ -631,3 +631,5 @@ ol.how,ul.how{padding-left:20px;margin:8px 0}ol.how li,ul.how li{margin:9px 0;li
 .rv2 .winner{font:900 28px Georgia,serif;color:#ffd966;text-shadow:0 0 20px #f3a712;margin:6px 0}
 
 .brand em{font-style:normal;align-self:flex-start;margin-top:4px;font:800 11px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#1a1208;background:var(--ph,#c9a46a);padding:4px 9px;border-radius:999px}
+
+.hrow.botwarn{border:1px solid #f3a712;background:rgba(243,167,18,.12);border-radius:12px;padding:10px 12px;margin:8px 0}
