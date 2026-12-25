@@ -2574,6 +2574,7 @@ const SITE = () => (api.demo ? 'https://runyourownfinaltribal.onrender.com' : lo
 function phaseMsgs(s) {
   const n = S.seats, site = SITE(), left = (s.pending || []).length;
   return {
+    invite: `🔥 You're invited to ${s.name}, our Survivor-style final vote!\n\n1. Go to ${site} and make a free account (or log in).\n2. Join with the code ${s.code}.\n\nHow it works, in four phases:\n1) Writing: the finalists write their cases and the jury sends questions.\n2) Cases open: everyone reads the cases, questions and answers.\n3) Voting: jurors cast their vote on their own time.\n4) Results: we all watch the votes get read from the urn, just like the show.\n\nI'll text you at each step.`,
     writing: `🔥 ${s.name}: the Final ${n} are set!\n\nJurors: go to ${site}, log in and enter your question for the finalists.\nFinalists: go to ${site} and write your case for why you should win.\n\nEverything stays hidden until I unlock it, so take your time and make it good. I'll message you when the cases open.`,
     cases: `📜 The cases are open! Go to ${site}, log in, and read what each finalist wrote, plus the jury questions and their answers. Read them on your own time. I'll message you when voting opens.`,
     voting: `🗳️ Voting is open for ${s.name}! Go to ${site}, log in, walk to the booth, write on your parchment and pick who you think should win. You can change your vote until I close it.`,
@@ -2586,7 +2587,7 @@ function phaseHtml(s, ended) {
   const names = { writing: ['1', 'Writing', 'Finalists write cases and jurors send questions. Nobody can read them yet.'], cases: ['2', 'Cases unlocked', 'Everyone can read the cases, questions and answers. Voting is still closed.'], voting: ['3', 'Voting open', 'Jurors cast and change votes. Cases stay readable.'], results: ['4', 'Results', 'Close the vote. Everyone can then open the urn and watch the reading.'] };
   const p = s.prog || {};
   const msgBtns = k => `<div class="acts"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div>`;
-  return `<div class="phases">${order.map(k => {
+  return `<div class="phases"><div class="ph"><div class="phh"><span class="pn">✉</span><span><b>Invite everyone</b><br><small>Send this first: the link, the join code and the four phases.</small></span></div><div class="phs">${msgBtns('invite')}</div></div>${order.map(k => {
     const cur = k === st || (k === 'results' && ended), done = order.indexOf(k) < order.indexOf(st) || (ended && k !== 'results');
     const act = k === 'results' ? (ended ? '' : '<button class="btn sm" id="end">Close vote &amp; show results</button>') : (cur || ended || S.revealed ? '' : `<button class="btn sm ${order.indexOf(k) === order.indexOf(st) + 1 ? 'gold' : 'ghost'}" data-st="${k}">${k === 'writing' ? 'Go back here' : k === 'cases' ? 'Unlock the cases' : 'Open voting'}</button>`);
     const info = k === 'writing' ? `${p.cases || 0} of ${p.finalists || 0} cases written · ${p.questions || 0} question${p.questions === 1 ? '' : 's'} · ${p.answers || 0} answer${p.answers === 1 ? '' : 's'}` : k === 'voting' ? `${S.jurors.filter(j => !j.bot && j.voted).length} of ${S.jurors.filter(j => !j.bot).length} jurors have voted` : '';
