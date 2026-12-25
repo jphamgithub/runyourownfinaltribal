@@ -1777,6 +1777,9 @@ function render() { renderBar(); renderDock(); syncScene(); }
 
 function renderBar() {
   $('#seasonName').textContent = S.season ? S.season.name : S.me ? 'Join a vote to enter' : 'Tribal Council';
+  { const pe = $('#phaseName'), st = S.season ? (S.season.endedAt || S.revealed ? 'results' : S.votingOpen ? 'voting' : S.season.stage) : '';
+    const PH = { writing: ['1', 'Writing', '#c9a46a'], cases: ['2', 'Cases open', '#7fb3ff'], voting: ['3', 'Voting open', '#f3a712'], results: ['4', 'Results', '#6fd68a'] }[st];
+    pe.hidden = !PH; if (PH) { pe.textContent = `Phase ${PH[0]} of 4 · ${PH[1]}`; pe.style.setProperty('--ph', PH[2]); } }
   const sel = $('#seasonSel');
   sel.hidden = S.seasons.length < 2;
   $('#status').hidden = !S.season;
