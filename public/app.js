@@ -219,7 +219,7 @@ const pickables = [];
 
 const FIRE = V(0, 0, -2);
 const SEATS = [4.2, 1.4, -1.4, -4.2].map(x => V(x, 0.35, 5));   // standing surface of the hot-seat deck
-const BOOTH = V(-11, 0, -1.5);
+const BOOTH = V(-11, 0, -1.5); let boothHit = null;
 const ORBIT_TARGET = V(0, 1, -2);
 
 function canvasTex(w, h, draw, repeat) {
@@ -838,7 +838,8 @@ function placeLabels() {
 }
 {
   const anchor = new THREE.Object3D(); anchor.position.set(BOOTH.x, 4.9, BOOTH.z); scene.add(anchor);
-  setLabel('booth', anchor, 0, 'Voting booth', 'booth-tag');
+  setLabel('booth', anchor, 0, 'Voting booth', 'booth-tag', () => tapBooth());
+  const bh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.2, 3.4), new THREE.MeshBasicMaterial({ visible: false })); bh.position.set(BOOTH.x, 2.1, BOOTH.z); scene.add(bh); boothHit = bh;
 }
 
 /* ---- the host's spot: a stand-in host on a stool beside the fire ---- */
@@ -1180,7 +1181,7 @@ const COURSE_KEY = 'ryoft-course';
 function fmtCourse(ms) { const s = ms / 1000; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; }
 function courseBoardHtml(hl) {
   const lb = S.courseBoard || [];
-  return `<h3>Obstacle course — fastest</h3>${lb.length ? `<ol class="lb">${lb.map(r => `<li class="${hl && r.ms === hl ? 'me' : ''}"><span>${esc(r.name)}</span><b>${fmtCourse(r.ms)}</b></li>`).join('')}</ol>` : '<p class="note">Nobody has finished the course yet.</p>'}`;
+  return `<h3>🏃 Obstacle course: fastest</h3>${lb.length ? `<ol class="lb">${lb.map(r => `<li class="${S.me && r.name === S.me.name ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][lb.indexOf(r)] || ''} ${esc(r.name)}${S.me && r.name === S.me.name ? ' (you)' : ''}</span><b>${fmtCourse(r.ms)}</b></li>`).join('')}</ol>` : '<p class="note">Nobody has finished the course yet.</p>'}`;
 }
 function openCourse() {
   if (!S || !S.me) return toast('Log in to run the obstacle course.');
@@ -1285,10 +1286,17 @@ const urnG = new THREE.Group(); urnG.position.set(3.4, 0, 3.2); scene.add(urnG);
   const paper = mesh(new THREE.BoxGeometry(0.4, 0.02, 0.28), std(0xf0e0b4), 0.05, 1.46, 0.02); paper.rotation.set(0.12, 0.4, 0.15); urnG.add(paper); urnG.userData.paper = paper;
   const hit = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.9; urnG.add(hit); urnG.userData.hit = hit;
 }
+function tapBooth() {
+  if (!S || !S.season) return toast('Join a vote first.');
+  if (S.season.endedAt || S.revealed) return openReveal();
+  if (!S.season.casesShown) return openModal(`<h2>The voting booth</h2>${sealedNote()}`);
+  caseTour(S.me && S.me.role === 'jury' && S.votingOpen ? 'Read each case, then you will vote at the end.' : 'Voting is not open yet. Read the cases while you wait.');
+}
 function tapUrn() {
   if (!S || !S.season) return toast('Join a vote first.');
   if (S.season.endedAt || S.revealed) return openReveal();
   const real = S.jurors.filter(x => !x.bot), j = real.length, v = real.filter(x => x.voted).length;
+  if (S.season.casesShown && S.finalists.length) return caseTour(`The urn is sealed until the host reads the votes (${v} of ${j} jurors have voted). Read the cases while you wait.`);
   toast(`The urn is sealed. ${v} of ${j} jurors have dropped in a parchment — it opens when the host finalizes the vote.`);
 }
 
@@ -1625,6 +1633,7 @@ function pick(e) {
   if (ray.intersectObject(courseGate.userData.hit, false).length) return openCourse();
   if (ray.intersectObject(confHut.userData.hit, false).length) return openConfessional();
   if (ray.intersectObject(urnG.userData.hit, false).length) return tapUrn();
+  if (boothHit && ray.intersectObject(boothHit, false).length) return tapBooth();
   if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
   if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
@@ -1838,7 +1847,7 @@ function renderDock() {
   if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
   if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['Open the urn', 'reveal', 'gold']);
-  b.push(['Leaderboard', 'board', 'ghost']);
+  b.push(['Leaderboards', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Copy texts for players', 'announce', 'gold']);
   if (me && me.isHost && S.season) b.push(['Host controls' + (S.notesOpen ? ` (${S.notesOpen} new)` : ''), 'host', S.notesOpen ? 'gold' : 'ghost']);
@@ -1894,7 +1903,7 @@ const ACTIONS = {
   overview: () => goTo('orbit'),
   ready: () => startVote(),
   change: () => startVote(true),
-  cases: () => openCases(),
+  cases: () => (S.season && S.season.casesShown && S.finalists.length ? caseTour() : openCases()),
   questions: () => openQuestions(),
   reveal: () => openReveal(),
   host: () => openHost(),
@@ -2019,16 +2028,16 @@ const TIPS = [
   'Tip: a hidden idol is worth one extra vote. Finding it takes patience and a sharp eye.',
   'Tip: jurors can ask one question each. Make it a good one.'];
 function openHostMenu() {
-  openModal(`<h2>Jim Post</h2><p class="sub">Your host. Sit down. The fire\'s warm. What can I do for you?</p>
+  openModal(`<h2>Jim Post</h2><p class="sub">Camp host. Sit down. The fire\'s warm. What can I do for you?</p>
     <div class="morelist">
       <button class="btn" data-h="joke">Tell me a joke</button>
       <button class="btn ghost" data-h="tip">Give me a tip</button>
       <button class="btn ghost" data-h="line">Say something dramatic</button>
-      <button class="btn ghost" data-h="board">Fire-making leaderboard</button>
+      <button class="btn ghost" data-h="board">Leaderboards</button>
       <button class="btn ghost" data-h="challenge">Play the fire challenge</button>
       <button class="btn ghost" data-h="course">Run the obstacle course</button>
       <button class="btn ghost" data-h="conf">Confessional</button>
-      ${S.season && S.season.endedAt ? `<button class="btn gold" data-h="${seenResults() ? 'hl' : 'urn'}">${seenResults() ? 'Season highlights' : 'Open the urn'}</button>` : ''}
+      ${S.season && S.revealed && !S.season.endedAt ? '<button class="btn gold" data-h="urn">Read the votes</button>' : ''}${S.season && S.season.endedAt ? `<button class="btn gold" data-h="${seenResults() ? 'hl' : 'urn'}">${seenResults() ? 'Season highlights' : 'Open the urn'}</button>${seenResults() ? '<button class="btn ghost" data-h="urn">Watch the urn reading again</button>' : ''}` : ''}${S.me && S.season && S.me.isHost ? '<button class="btn ghost" data-h="hostc">Host controls</button><button class="btn ghost" data-h="announce">Copy texts for players</button>' : S.me && S.season && S.me.role ? '<button class="btn ghost" data-h="talk">Message the vote host</button>' : ''}
       ${S.me && S.season && !S.me.role ? '<button class="btn ghost" data-h="seat">Choose my seat</button>' : ''}
       ${S.season ? '<button class="btn ghost" data-h="cases">Read the cases</button>' : ''}
     </div><p id="hostOut" class="note" style="min-height:3.2em;margin-top:12px"></p>`);
@@ -2038,7 +2047,7 @@ function openHostMenu() {
     if (h === 'joke') out.textContent = pickOf(JOKES);
     else if (h === 'tip') out.textContent = pickOf(TIPS);
     else if (h === 'line') out.textContent = pickOf(HOST_LINES);
-    else { closeModal(); ({ board: openBoard, conf: openConfessional, hl: openHighlights, urn: openReveal, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: openCases })[h](); }
+    else { closeModal(); ({ board: openBoard, conf: openConfessional, hl: openHighlights, urn: openReveal, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: () => (S.finalists.length && S.season.casesShown ? caseTour() : openCases()), hostc: openHost, announce: openAnnounce, talk: openHostTalk })[h](); }
   }; });
 }
 
@@ -2075,10 +2084,11 @@ function openWatch() {
 }
 
 function openBoard() {
-  const lb = leaderboardHtml(0);
-  openModal(`<h2>Fire-making leaderboard</h2><p class="sub">The fastest times from the mini challenge. Lower is better.</p>${lb || '<p>Nobody has lit a fire yet. Be the first!</p>'}${courseBoardHtml(0)}
-    <div class="morelist" style="margin-top:14px">${S.me ? '<button class="btn" id="playc">Play the challenge</button>' : '<button class="btn" id="logc">Log in to play</button>'}</div>`);
+  const lb = leaderboardHtml(0), top = (S.leaderboard || [])[0];
+  openModal(`<h2>Leaderboards</h2><p class="sub">${top ? `Fire challenge leader: <b>${esc(top.name)}</b> in ${fmtMs(top.ms)}. ` : ''}Lower times are better. Everyone with an account can post a time.</p>${lb || '<h3>🔥 Fire challenge: fastest</h3><p class="note">Nobody has lit a fire yet. Be the first!</p>'}${courseBoardHtml(0)}
+    <div class="morelist" style="margin-top:14px">${S.me ? '<button class="btn" id="playc">Play the fire challenge</button><button class="btn ghost" id="playo">Run the obstacle course</button>' : '<button class="btn" id="logc">Log in to play</button>'}</div>`);
   const pc = $('#playc', sheet); if (pc) pc.onclick = () => { closeModal(); openChallenge(); };
+  const po = $('#playo', sheet); if (po) po.onclick = () => { closeModal(); openCourse(); };
   const lc = $('#logc', sheet); if (lc) lc.onclick = () => { closeModal(); openAuth('login'); };
 }
 
@@ -2101,15 +2111,15 @@ function openJoin() {
 function leaderboardHtml(highlightMs) {
   const lb = S.leaderboard || [];
   if (!lb.length) return '';
-  return `<h3>Fastest fire-makers</h3><ol class="lb">${lb.map(r => `<li class="${highlightMs && r.ms === highlightMs ? 'me' : ''}"><span>${esc(r.name)}</span><b>${fmtMs(r.ms)}</b></li>`).join('')}</ol>`;
+  return `<h3>🔥 Fire challenge: fastest</h3><ol class="lb">${lb.map((r, k) => `<li class="${S.me && r.name === S.me.name ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][k] || ''} ${esc(r.name)}${S.me && r.name === S.me.name ? ' (you)' : ''}</span><b>${fmtMs(r.ms)}</b></li>`).join('')}</ol>`;
 }
 function openChallenge(opts = {}) {
   const { gate = false, onWin = null, back = null } = opts;
   let raf = 0, closed = false;
   const keyH = e => { if (e.code === 'Space' && !closed) { e.preventDefault(); strike(); } };
-  openModal(`<h2>Fire-making challenge</h2>
+  openModal(`<h2>Fire challenge</h2>
     <p class="sub">Strike the flint to heat the tinder. Keep the heat inside the gold band and the flame grows — the wind moves the band, and striking too hard smothers it. Burn through the rope to win.</p>
-    <div class="game"><canvas id="cg" width="720" height="400" aria-label="Fire-making challenge"></canvas></div>
+    <div class="game"><canvas id="cg" width="720" height="400" aria-label="Fire challenge"></canvas></div>
     <div class="grow"><button class="btn big" id="strike">Strike the flint</button></div>
     <p class="note" style="text-align:center">Tap the button or the fire, or press Space.</p>
     <div id="cgEnd"></div>`, 'wide', () => { closed = true; cancelAnimationFrame(raf); removeEventListener('keydown', keyH); });
@@ -2253,26 +2263,41 @@ function openPitchEditor() {
 function answersBy(fid) {
   return S.questions.flatMap(q => q.answers.filter(a => a.finalistId === fid).map(a => ({ q, a })));
 }
-function openReader(id) {
+const readSet = new Set();
+function openReader(id, lead = '') {
   if (!S.season.casesShown && !(S.me && S.me.id === id)) { openModal(`<h2>The cases</h2>${sealedNote()}`); return; }
   const list = S.finalists; let i = list.findIndex(f => f.id === id); if (i < 0) return;
   const draw = () => {
-    const f = list[i], me = S.me, qa = answersBy(f.id);
+    const f = list[i], me = S.me, qa = answersBy(f.id); readSet.add(S.season.id + ':' + f.id);
+    const nRead = list.filter(x => readSet.has(S.season.id + ':' + x.id)).length, last = i === list.length - 1;
     const canVote = me && me.role === 'jury' && S.votingOpen && !S.revealed && me.votesLeft > 0;
-    openModal(`<p class="kicker">Hot seat ${i + 1} of ${S.seats}</p><h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
+    const votingSoon = me && me.role === 'jury' && !S.votingOpen && !S.revealed && !S.season.endedAt;
+    openModal(`${lead && i === list.findIndex(x => x.id === id) ? `<p class="note readlead">${esc(lead)}</p>` : ''}<p class="kicker">Case ${i + 1} of ${list.length} · ${nRead} read</p>
+      <div class="dots" aria-hidden="true">${list.map((x, k) => `<i class="${k === i ? 'cur' : readSet.has(S.season.id + ':' + x.id) ? 'done' : ''}" style="--c:${esc(x.color)}"></i>`).join('')}</div>
+      <h2 style="color:${esc(f.color)}">${esc(f.name)}</h2>
       <div class="pitch" style="--c:${esc(f.color)}">${f.pitch ? linkify(f.pitch) : '<em>No case written yet — check back soon.</em>'}</div>
       ${f.pitchAt ? `<p class="meta">Last updated ${esc(fmtDate(f.pitchAt))}</p>` : ''}
-      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the ' + FN() + ''}: ${linkify(q.text)}</p><p class="a">${linkify(a.text)}</p></div>`).join('')}` : ''}
+      ${qa.length ? `<h3>Answers to the jury</h3>${qa.map(({ q, a }) => `<div class="qa"><p class="q"><b>${esc(q.jurorName)}</b> asked${q.toId ? '' : ' the ' + FN() + ''}: ${linkify(q.text)}</p><p class="a">${linkify(a.text)}</p></div>`).join('')}` : '<p class="note">No questions answered yet.</p>'}
       <div class="navrow">
-        <span style="display:flex;gap:8px">${list.length > 1 ? '<button class="btn ghost sm" id="prev">‹ Previous</button><button class="btn ghost sm" id="next">Next ›</button>' : ''}</span>
-        ${canVote ? '<button class="btn sm" id="rv">Ready to vote</button>' : ''}
+        <span style="display:flex;gap:8px;flex-wrap:wrap">${list.length > 1 ? `<button class="btn ghost sm" id="prev" ${i === 0 ? 'disabled' : ''}>‹ Previous</button>` : ''}${list.length > 1 && !last ? '<button class="btn ghost sm" id="next">Next case ›</button>' : ''}<button class="btn ghost sm" id="qs">All questions</button></span>
+        ${last ? (canVote ? `<button class="btn gold" id="rv">${nRead < list.length ? 'Ready to vote' : 'I’m ready to vote'}</button>` : votingSoon ? '<span class="note">Voting opens soon.</span>' : '<button class="btn gold" id="dn">Done</button>') : canVote ? '<button class="btn sm" id="rv">Skip to vote</button>' : ''}
       </div>`);
-    const p = $('#prev', sheet), n = $('#next', sheet), rv = $('#rv', sheet);
-    if (p) p.onclick = () => { i = (i + list.length - 1) % list.length; draw(); };
-    if (n) n.onclick = () => { i = (i + 1) % list.length; draw(); };
+    const p = $('#prev', sheet), n = $('#next', sheet), rv = $('#rv', sheet), dn = $('#dn', sheet), qs = $('#qs', sheet);
+    if (p) p.onclick = () => { i = Math.max(0, i - 1); draw(); };
+    if (n) n.onclick = () => { i = Math.min(list.length - 1, i + 1); draw(); };
     if (rv) rv.onclick = () => { closeModal(); startVote(); };
+    if (dn) dn.onclick = () => closeModal();
+    if (qs) qs.onclick = () => { closeModal(); openQuestions(); };
   };
   draw();
+}
+// tapping a name, the urn or the voting booth while the cases are open walks you through them one at a time
+function caseTour(lead = '') {
+  if (!S || !S.season) return toast('Join a vote first.');
+  if (!S.season.casesShown) return openModal(`<h2>The cases</h2>${sealedNote()}`);
+  if (!S.finalists.length) return toast('The host has not seated the finalists yet.');
+  const unread = S.finalists.find(f => !readSet.has(S.season.id + ':' + f.id));
+  openReader((unread || S.finalists[0]).id, lead);
 }
 function sealedNote() {
   const se = S.season, p = se.prog || {}, me = S.me;
