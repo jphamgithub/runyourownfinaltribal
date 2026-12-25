@@ -21,6 +21,10 @@ export function makeCode() {
   globalThis.crypto.getRandomValues(b);
   return [...b].map(x => A[x % A.length]).join('');
 }
+/* The stages of a vote: writing (cases and questions are private), cases (everyone can read them), voting, then results.
+   Until the host unlocks the cases, a finalist sees only their own case and jurors see only their own question. */
+export const casesShown = (s, host) => !!(host || s.casesOpen || s.votingOpen || s.revealed || s.endedAt);
+export const stageOf = s => s.endedAt ? 'results' : s.votingOpen ? 'voting' : s.revealed ? 'results' : s.casesOpen ? 'cases' : 'writing';
 export const seasonStatus = s => s.endedAt ? 'ended' : s.revealed ? 'revealed' : s.votingOpen ? 'voting' : 'closed';
 const isHost = (s, me) => !!me && (me.isAdmin || s.hostId === me.id);
 const getSeason = async (store, id) => (await store.getSeason(id)) || fail('That season no longer exists.', 404);
@@ -311,7 +315,7 @@ export async function createSeason(store, me, name, seats, bots) {
   if (!me.isAdmin && (await store.listSeasons()).filter(x => x.hostId === me.id && !x.endedAt).length >= 5) fail('You already host 5 open votes — end one before starting another.');
   name = String(name || '').trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 60) fail('Give the season a name of 2–60 characters, like "O\'Connor Sponsored Survivor 2027".');
-  const made = (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: true, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '', idolActive: true, idolHolder: null, idolFoundBy: null, idolFoundAt: null, banner: '', finalSeats: Math.max(2, Math.min(FINAL_SEATS, +seats || FINAL_SEATS)) }));
+  const made = (await store.insertSeason({ name, code: makeCode(), hostId: me.id, votingOpen: false, casesOpen: false, revealed: false, revealOrder: [], createdAt: Date.now(), endedAt: null, emailedAt: null, emailNote: '', idolActive: true, idolHolder: null, idolFoundBy: null, idolFoundAt: null, banner: '', finalSeats: Math.max(2, Math.min(FINAL_SEATS, +seats || FINAL_SEATS)) }));
   if (bots) await addBots(store, made);
   return made;
 }
@@ -501,7 +505,16 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
   if (!isHost(s, me)) fail('Only this season\'s host can do that.', 403);
   const up = p => store.updateSeason(s.id, p);
   switch (action) {
-    case 'voting': if (s.endedAt) fail('This season is over — reset the votes to reopen it.'); up({ votingOpen: !!body.open }); return {};
+    case 'voting': if (s.endedAt) fail('This season is over — reset the votes to reopen it.'); await up(body.open ? { votingOpen: true, casesOpen: true } : { votingOpen: false }); return {};
+    case 'stage': {
+      if (s.endedAt || s.revealed) fail('The votes have been read, so the stages are locked.');
+      const to = String(body.to || '');
+      if (to === 'writing') await up({ casesOpen: false, votingOpen: false });
+      else if (to === 'cases') await up({ casesOpen: true, votingOpen: false });
+      else if (to === 'voting') await up({ casesOpen: true, votingOpen: true });
+      else fail('Unknown stage.');
+      return {};
+    }
     case 'reveal':
       if (body.on) up({ revealed: true, votingOpen: false, revealOrder: shuffle((await store.listVotes(s.id)).map(v => v.id)) });
       else { if (s.endedAt) fail('This season is over — the results stay public.'); up({ revealed: false }); }
@@ -511,7 +524,7 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       up({ votingOpen: false, revealed: true, endedAt: Date.now(), revealOrder: s.revealed && s.revealOrder.length ? s.revealOrder : shuffle((await store.listVotes(s.id)).map(v => v.id)) });
       return { email: true };
     case 'email': if (!s.endedAt) fail('End the vote first.'); return { email: true };
-    case 'reset-votes': (await store.deleteVotes(s.id)); up({ revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true }); return {};
+    case 'reset-votes': (await store.deleteVotes(s.id)); up({ revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true, casesOpen: true }); return {};
     case 'new-code': up({ code: makeCode() }); return {};
     case 'rename': {
       const name = String(body.name || '').trim().replace(/\s+/g, ' ');
@@ -576,7 +589,8 @@ export async function stateFor(store, me, seasonId, watchCode) {
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
-    finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, pitch: m.pitch || '', pitchAt: m.pitchAt, flame: flameOf(m), emote: emoteOf(m) })),
+    stage: stageOf(s), casesOpen: !!s.casesOpen, casesShown: casesShown(s, host),
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, hasPitch: !!(m.pitch && m.pitch.trim()), pitch: (casesShown(s, host) || (me && m.userId === me.id)) ? (m.pitch || '') : '', pitchAt: (casesShown(s, host) || (me && m.userId === me.id)) ? m.pitchAt : null, flame: flameOf(m), emote: emoteOf(m) })),
     jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
@@ -607,9 +621,14 @@ export async function stateFor(store, me, seasonId, watchCode) {
     season.final = { rows: rows.map(r => ({ name: r.name, n: r.n })), winners: leaders.map(r => r.name), top };
   }
   const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
-  season.questions = (await store.listQuestions(s.id)).map(q => ({
-    id: q.id, jurorId: q.jurorId, jurorName: names.get(q.jurorId) || 'A juror', toId: q.toId, toName: q.toId ? names.get(q.toId) || null : null, text: q.text, at: q.at,
-    answers: answers.filter(a => a.questionId === q.id).map(a => ({ finalistId: a.finalistId, name: names.get(a.finalistId) || 'A finalist', text: a.text, at: a.at }))
+  const allQs = await store.listQuestions(s.id), shown = casesShown(s, host), myRole = mine ? mine.role : '';
+  // sealed stage: a juror sees only their own question, a finalist sees the questions meant for them (and their own answers), the host sees all
+  const visQ = q => shown || (me && q.jurorId === me.id) || (myRole === 'finalist' && (!q.toId || q.toId === me.id));
+  const visA = a => shown || (me && a.finalistId === me.id);
+  season.prog = { finalists: members.filter(m => m.role === 'finalist').length, cases: members.filter(m => m.role === 'finalist' && m.pitch && m.pitch.trim()).length, questions: allQs.length, answers: answers.length };
+  season.questions = allQs.filter(visQ).map(q => ({
+    id: q.id, jurorId: q.jurorId, jurorName: shown || (me && q.jurorId === me.id) ? (names.get(q.jurorId) || 'A juror') : 'A juror', toId: q.toId, toName: q.toId ? names.get(q.toId) || null : null, text: q.text, at: q.at,
+    answers: answers.filter(a => a.questionId === q.id && visA(a)).map(a => ({ finalistId: a.finalistId, name: names.get(a.finalistId) || 'A finalist', text: a.text, at: a.at }))
   }));
   if (s.revealed) {
     const byId = new Map(votes.map(v => [v.id, v]));

@@ -1753,7 +1753,7 @@ function armed(btn, label, fn) {
   };
 }
 let adoptedOnce = false;
-const EMPTY_SEASON = { seats: 4, finalists: [], jurors: [], votingOpen: false, revealed: false, votesCast: 0, results: null, members: null, questions: [], isHost: false, my: null };
+const EMPTY_SEASON = { seats: 4, finalists: [], jurors: [], votingOpen: false, casesShown: true, stage: 'writing', prog: null, revealed: false, votesCast: 0, results: null, members: null, questions: [], isHost: false, my: null };
 function adopt(res) {
   if (stepsOpen) setTimeout(renderSteps, 0);
   const s = res.season;
@@ -1785,6 +1785,8 @@ function renderBar() {
   $('#status').innerHTML = !S.season ? ''
     : S.season.endedAt ? '<i></i>Vote ended · results are in'
       : S.revealed ? '<i></i>The votes have been read'
+        : !S.votingOpen && S.season.stage === 'writing' ? '<i style="background:#c9a46a;box-shadow:none"></i>Writing stage · cases hidden'
+        : !S.votingOpen && S.season.stage === 'cases' ? '<i style="background:#7fb3ff;box-shadow:none"></i>Cases open · voting soon'
         : `<i style="${S.votingOpen ? '' : 'background:#777;box-shadow:none'}"></i>${S.votingOpen ? 'Voting open' : 'Vote locked'} · ${voted} of ${RJ.length} jurors voted${allIn && S.season.isHost ? ' · all in!' : ''}`;
   const who = $('#who');
   if (S.me) {
@@ -1820,7 +1822,7 @@ function renderDock() {
     if (!me.voted && !S.season.endedAt && !S.revealed) b.push(['Just watch', 'towatch', 'ghost']);
     const mine = S.questions.find(q => q.jurorId === me.id);
     b.push([mine ? 'Jury questions' : 'Ask the ' + FN() + '', 'questions', 'ghost']);
-    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? 'Voting is closed.' : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
+    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? (S.season.stage === 'writing' ? 'Writing stage. Finalists are writing and jurors can send a question (More menu). The host unlocks the cases soon.' : S.season.stage === 'cases' ? 'The cases are open. Read them now. Voting opens soon.' : 'Voting is closed.') : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
   if (me && me.isHost && me.role && S.season && !S.season.endedAt && !S.revealed) b.push(['Change my seat', 'seat', 'ghost']);
@@ -2225,7 +2227,7 @@ function openChallenge(opts = {}) {
 function openPitchEditor() {
   const mine = S.finalists.find(f => f.id === S.me.id); if (!mine) return;
   openModal(`<h2>Your case to the jury</h2>
-    <p class="sub">Why should the jury vote for you? Your moves, your loyalty, your challenge wins — this shows on the plaque above your hot seat, and jurors can read it any time.</p>
+    <p class="sub">Why should the jury vote for you? Your moves, your loyalty, your challenge wins. ${S.season.casesShown ? 'Jurors can read it any time.' : 'Only you and the host can see it until the host unlocks the cases. Edit it as many times as you like.'}</p>
     <form id="pf"><textarea name="text" maxlength="2000" placeholder="Jury, here's why I deserve your vote…">${esc(mine.pitch)}</textarea>
     <p class="count"><span id="cnt">0</span> / 2,000</p><p class="err" role="alert"></p>
     <button class="btn" type="submit">Save my case</button></form>`);
@@ -2233,7 +2235,7 @@ function openPitchEditor() {
   const upd = () => { cnt.textContent = ta.value.length.toLocaleString(); }; ta.oninput = upd; upd();
   $('#pf', sheet).onsubmit = async e => {
     e.preventDefault();
-    try { adopt(await api.savePitch(ta.value)); closeModal(); render(); toast('Your case is posted on your plaque.'); }
+    try { adopt(await api.savePitch(ta.value)); closeModal(); render(); toast(S.season.casesShown ? 'Your case is posted on your plaque.' : 'Saved. It stays hidden until the host unlocks the cases.'); }
     catch (err) { sheet.querySelector('.err').textContent = err.message; }
   };
 }
@@ -2243,6 +2245,7 @@ function answersBy(fid) {
   return S.questions.flatMap(q => q.answers.filter(a => a.finalistId === fid).map(a => ({ q, a })));
 }
 function openReader(id) {
+  if (!S.season.casesShown && !(S.me && S.me.id === id)) { openModal(`<h2>The cases</h2>${sealedNote()}`); return; }
   const list = S.finalists; let i = list.findIndex(f => f.id === id); if (i < 0) return;
   const draw = () => {
     const f = list[i], me = S.me, qa = answersBy(f.id);
@@ -2262,7 +2265,13 @@ function openReader(id) {
   };
   draw();
 }
+function sealedNote() {
+  const se = S.season, p = se.prog || {}, me = S.me;
+  const todo = me && me.role === 'finalist' ? 'Write your case and answer the questions meant for you.' : me && me.role === 'jury' ? 'Send your question for the finalists while you wait.' : 'The host will unlock them soon.';
+  return `<div class="sealed"><div class="urnhero">📜</div><p><b>The cases are sealed.</b> The host unlocks them for everyone at once, so every finalist has time to write.</p><p class="note">${p.cases || 0} of ${p.finalists || 0} finalists have written a case · ${p.questions || 0} jury question${p.questions === 1 ? '' : 's'} so far</p><p>${esc(todo)}</p></div>`;
+}
 function openCases() {
+  if (!S.season.casesShown && !(S.me && S.me.role === 'finalist')) { openModal(`<h2>The cases</h2>${sealedNote()}`); return; }
   const fs = S.finalists;
   openModal(`<h2>The cases</h2><p class="sub">What each of the ${FN()} is telling the jury.</p>
     <div class="cases">${fs.length ? fs.map((f, i) => `<div class="case" style="--c:${esc(f.color)}"><span class="seatno">${i + 1}</span><div><b>${esc(f.name)}</b><p>${f.pitch ? esc(f.pitch.slice(0, 220)) : 'No case written yet.'}</p></div><button class="btn ghost sm" data-id="${esc(f.id)}">Read</button></div>`).join('') : '<p class="sub">The host hasn\'t seated anyone in the ' + FN() + ' yet.</p>'}</div>`);
@@ -2274,7 +2283,7 @@ function openQuestions() {
   const me = S.me, isJ = me && me.role === 'jury', isF = me && me.role === 'finalist', locked = S.revealed || !!(S.season && S.season.endedAt);
   const mine = isJ ? S.questions.find(q => q.jurorId === me.id) : null;
   const mineLocked = mine && mine.answers.length > 0;
-  const qs = S.questions;
+  const qs = S.questions, sealed = !S.season.casesShown;
   const ask = isJ && !locked ? `<form id="askf" class="askbox">
       <h3 style="margin-top:0">${mine ? 'Your question' : 'Ask the ' + FN() + ' a question'}</h3>
       ${mineLocked ? `<p class="pitch">${esc(mine.text)}</p><p class="note">Someone has answered, so your question is locked.</p>` : `
@@ -2291,7 +2300,8 @@ function openQuestions() {
       ${!q.answers.length && !forMe ? '<p class="note">No answers yet.</p>' : ''}
     </div>`;
   }).join('') : '<p class="sub">No jury questions yet.</p>';
-  openModal(`<h2>Jury questions</h2><p class="sub">Jurors question the ${FN()} before the vote. Everyone can read the answers.</p>${ask}<div class="qlist">${list}</div>`, 'wide');
+  const subq = sealed ? (isJ ? 'Send your question now. Nobody else sees it until the host unlocks the cases, then everyone can read the questions and answers.' : isF ? 'These are the questions meant for you. Answer them now. Everyone reads them once the host unlocks the cases.' : 'Questions and answers are sealed until the host unlocks the cases.') : `Jurors question the ${FN()} before the vote. Everyone can read the answers.`;
+  openModal(`<h2>Jury questions</h2><p class="sub">${subq}</p>${ask}<div class="qlist">${sealed && !isJ && !isF ? sealedNote() : list}</div>`, 'wide');
   const af = $('#askf', sheet);
   if (af && af.text) af.onsubmit = async e => {
     e.preventDefault();
@@ -2420,40 +2430,73 @@ async function fallbackParchment(name) {
   return c.toDataURL('image/jpeg', 0.85);
 }
 function openReveal() {
-  const R = S.results || [];
-  let i = -1, maxSeen = -1;
-  const already = seenResults();
+  const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
   const colorOf = id => (S.finalists.find(f => f.id === id) || {}).color || '#999';
   const names = [...new Map([...S.finalists.map(f => [f.id, f.name]), ...R.map(r => [r.finalistId, r.finalistName])]).entries()];
-  const draw = async () => {
-    maxSeen = Math.max(maxSeen, i);
-    const all = already || maxSeen >= R.length - 1 && R.length > 0;
-    const shown = all ? R : R.slice(0, maxSeen + 1), counts = {};
-    shown.forEach(r => { counts[r.finalistId] = (counts[r.finalistId] || 0) + 1; });
-    const max = Math.max(1, ...Object.values(counts));
-    const tally = (i >= 0 || already) && (all || maxSeen >= 0) ? `<div class="tally">${names.map(([id, n]) => `<div class="trow" style="--c:${esc(colorOf(id))}"><span>${esc(n)}</span><span class="meter"><i style="width:${(counts[id] || 0) / max * 100}%"></i></span><b>${counts[id] || 0}</b></div>`).join('')}</div>` : '';
-    let body;
-    if (!R.length) body = '<p class="sub">No votes were cast.</p>';
-    else if (i < 0) body = `<div class="urnhero">🏺</div><p class="sub">${R.length} parchment${R.length === 1 ? '' : 's'} in the urn. Flip through every one — the final result appears once you have read them all.</p><button class="btn big" id="nx">Pull out the first parchment</button>${already ? '<p class="note">You have already read them — flip through again any time.</p>' : ''}`;
-    else {
-      const r = R[i], img = r.drawing || await fallbackParchment(r.finalistName), last = i === R.length - 1;
-      let end = '';
-      if (all && last) {
-        const top = Math.max(...Object.values(counts)), leaders = names.filter(([id]) => counts[id] === top).map(([, n]) => n);
-        end = leaders.length === 1 ? `<p class="winner">${esc(leaders[0])} is the Sole Survivor</p>` : `<p class="winner">A tie: ${leaders.map(esc).join(' &amp; ')}</p><p class="sub">The host breaks the tie.</p>`;
-      }
-      body = `<div class="flip"><img alt="Parchment vote for ${esc(r.finalistName)}" src="${img}"></div><p class="cap">${esc(r.finalistName)}</p><p class="meta">Parchment ${i + 1} of ${R.length}${!all ? ` · ${R.length - maxSeen - 1} still sealed` : ''}</p>${end}
-        <div class="navrow"><button class="btn ghost" id="pv" ${i === 0 ? 'disabled' : ''}>◀ Previous</button>${last ? (all ? '<button class="btn gold" id="fin">See the results</button>' : '<span></span>') : '<button class="btn" id="nx">Next ▶</button>'}</div>`;
-    }
-    openModal(`<div class="reveal"><h2>The urn</h2>${body}${tally}</div>`, 'wide');
-    const nx = $('#nx', sheet); if (nx) nx.onclick = () => { i++; draw(); };
-    const pv = $('#pv', sheet); if (pv) pv.onclick = () => { i--; draw(); };
-    const fin = $('#fin', sheet); if (fin) fin.onclick = () => {
-      if (S.season.endedAt) { try { pref.set(seenKey(), '1'); } catch (e) {} updateBanner(); }
-      closeModal(); render(); if (S.season.endedAt) { toast('The jury has spoken — look at the banner.'); setTimeout(openHighlights, 900); }
-    };
+  const sfx = n => { try { if (window.RYO) window.RYO.sfx(n); } catch (e) { /* ignore */ } };
+  openModal(`<div class="rv2"><h2>Tribal Council</h2><div class="host" id="rvH"></div><div class="stage" id="rvS"></div><div class="name" id="rvN"></div><div class="count" id="rvC"></div><div id="rvT"></div><div class="ctl" id="rvB"></div></div>`, 'wide');
+  const g = id => sheet.querySelector('#' + id), alive = () => !!g('rvH');
+  let wake = null, skipAll = false, fast = false;
+  const wait = ms => new Promise(res => { const t = setTimeout(res, fast || skipAll ? Math.min(ms, 250) : ms); wake = () => { clearTimeout(t); res(); }; });
+  const say = t => { const h = g('rvH'); if (h) h.textContent = t; };
+  const btns = html => { const b = g('rvB'); if (!b) return; b.innerHTML = html; };
+  const tallyHtml = c => { const mx = Math.max(1, ...Object.values(c)); return `<div class="tally">${names.map(([id, n]) => `<div class="trow" style="--c:${esc(colorOf(id))}"><span>${esc(n)}</span><span class="meter"><i style="width:${(c[id] || 0) / mx * 100}%"></i></span><b>${c[id] || 0}</b></div>`).join('')}</div>`; };
+  const countsTo = k => { const c = {}; R.slice(0, k + 1).forEach(r => { c[r.finalistId] = (c[r.finalistId] || 0) + 1; }); return c; };
+  const confetti = () => {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = sheet.querySelector('.rv2'); if (!root) return; const cv = document.createElement('canvas'); cv.className = 'conf'; cv.width = innerWidth; cv.height = innerHeight; root.appendChild(cv); const x = cv.getContext('2d');
+    const P = Array.from({ length: 160 }, () => ({ x: Math.random() * cv.width, y: -Math.random() * cv.height * .6, vx: (Math.random() - .5) * 3, vy: 2 + Math.random() * 4, r: 4 + Math.random() * 6, c: ['#ffd966', '#ff4fa3', '#4ff3ff', '#f3a712', '#fff', '#c86bfa'][(Math.random() * 6) | 0], a: Math.random() * 6 }));
+    let t = 0; const f = () => { if (!cv.isConnected || t++ > 360) return cv.remove(); x.clearRect(0, 0, cv.width, cv.height); P.forEach(p => { p.x += p.vx; p.y += p.vy; p.a += .15; x.fillStyle = p.c; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }); requestAnimationFrame(f); }; f();
   };
-  draw();
+  const showEnd = (c) => {
+    const top = Math.max(0, ...Object.values(c)), leaders = names.filter(([id]) => c[id] === top && top > 0).map(([, n]) => n);
+    g('rvS').innerHTML = leaders.length === 1 ? '<div class="crown">👑</div>' : '<div class="jar">🏺</div>';
+    g('rvN').innerHTML = leaders.length === 1 ? `<span class="winner">${esc(leaders[0])}</span>` : '';
+    say(leaders.length === 1 ? `The jury has spoken. ${leaders[0]}, you are the Sole Survivor!` : leaders.length > 1 ? `We have a tie between ${leaders.join(' and ')}. The host will break it.` : 'No votes were cast.');
+    g('rvC').textContent = leaders.length === 1 ? 'Sole Survivor' : ''; g('rvT').innerHTML = tallyHtml(c);
+    if (leaders.length === 1) { sfx('win'); confetti(); setTimeout(() => sfx('good'), 900); }
+    btns(`<button class="btn gold" id="fin">${ended ? 'See the results' : 'Close'}</button><button class="btn ghost" id="again">Watch again</button>`);
+    g('fin').onclick = () => { if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); } closeModal(); render(); if (ended) { toast('The jury has spoken. Look at the banner.'); setTimeout(openHighlights, 900); } };
+    g('again').onclick = () => { openReveal(); };
+  };
+  const intro = () => {
+    g('rvS').innerHTML = '<div class="jar">🏺</div>'; g('rvN').textContent = ''; g('rvT').innerHTML = '';
+    g('rvC').textContent = R.length ? `${R.length} parchment${R.length === 1 ? '' : 's'} in the urn` : '';
+    say(!R.length ? 'No votes were cast.' : already ? 'You have heard these votes before, but the urn never gets old.' : 'The votes have been cast. I will read them one at a time. Once the last is read, the decision is final.');
+    if (!R.length) return btns('<button class="btn ghost" id="cl">Close</button>'), g('cl').onclick = () => closeModal();
+    btns(`<button class="btn big gold" id="go">I'll read the votes</button>${already ? '<button class="btn ghost" id="sk">Skip to the result</button>' : ''}`);
+    g('go').onclick = run; const sk = g('sk'); if (sk) sk.onclick = () => showEnd(countsTo(R.length - 1));
+  };
+  async function run() {
+    btns('<button class="btn ghost" id="nx">Next ▶</button><button class="btn ghost" id="fs">Speed up ⏩</button><button class="btn ghost" id="sa">Skip to result</button>');
+    g('nx').onclick = () => wake && wake(); g('fs').onclick = () => { fast = !fast; g('fs').classList.toggle('gold', fast); if (wake) wake(); }; g('sa').onclick = () => { skipAll = true; if (wake) wake(); };
+    const clinched = new Set(); let lastLeader = null;
+    for (let k = 0; k < R.length; k++) {
+      if (!alive()) return; if (skipAll) break;
+      const r = R[k], last = k === R.length - 1, c = countsTo(k), mine = c[r.finalistId], remaining = R.length - 1 - k;
+      const img = r.drawing || await fallbackParchment(r.finalistName); if (!alive()) return;
+      // 1. reach into the urn
+      g('rvN').textContent = ''; g('rvC').textContent = `Vote ${k + 1} of ${R.length}`;
+      g('rvS').innerHTML = '<div class="jar shake">🏺</div>'; say(k === 0 ? 'First vote.' : last ? 'The final vote.' : ['Next vote.', 'Okay…', 'Here we go.', 'Another one.'][k % 4]); sfx('whoosh'); await wait(1100); if (!alive() || skipAll) { if (skipAll) break; return; }
+      // 2. the folded parchment rises
+      g('rvS').innerHTML = `<div class="par"><div class="b">📜</div><div class="f"><img alt="" src="${img}"></div></div>`; sfx('blip');
+      say(last ? 'The final vote. This decides it all…' : k === 0 ? 'I’ll read it aloud.' : 'Let’s see…'); await wait(last ? 2800 : 1200); if (!alive() || skipAll) { if (skipAll) break; return; }
+      if (last) { sfx('boom'); await wait(900); if (!alive()) return; }
+      // 3. flip and read the name
+      const par = g('rvS').querySelector('.par'); if (par) par.classList.add('flip'); sfx('magic'); await wait(900); if (!alive() || skipAll) { if (skipAll) break; return; }
+      if (par) { par.classList.remove('flip'); par.classList.add('flipped'); }
+      const nm = g('rvN'); nm.style.color = colorOf(r.finalistId); nm.textContent = r.finalistName; sfx('hit');
+      const vals = Object.values(c), top = Math.max(...vals), leaders = names.filter(([id]) => c[id] === top).map(([, n]) => n), second = Math.max(0, ...names.filter(([id]) => id !== r.finalistId).map(([id]) => c[id] || 0));
+      let line = mine === 1 ? `One vote ${r.finalistName}.` : `That’s ${mine} votes for ${r.finalistName}.`;
+      if (leaders.length > 1 && k > 0) line += ' We are tied.'; else if (leaders[0] === r.finalistName && lastLeader && lastLeader !== r.finalistName) line += ` ${r.finalistName} takes the lead.`;
+      if (leaders.length === 1) lastLeader = leaders[0];
+      if (!last && mine > second + remaining && !clinched.has(r.finalistId)) { clinched.add(r.finalistId); line += ' That is a majority, but I will read the rest.'; }
+      say(line); g('rvT').innerHTML = tallyHtml(c);
+      await wait(last ? 2400 : 2300); if (!alive()) return;
+    }
+    if (!alive()) return; showEnd(countsTo(R.length - 1));
+  }
+  intro();
 }
 
 /* ---------- host controls: code, seating, end + email ---------- */
@@ -2461,7 +2504,7 @@ function openReveal() {
 function openHowVote() {
   const se = S.season; if (!se) return toast('Join or watch a vote first.');
   const n = S.seats, me = S.me, humans = S.jurors.filter(j => !j.bot), done = humans.filter(j => j.voted).length;
-  const now = se.endedAt ? 'This vote has ended. The result is final.' : S.revealed ? 'The votes are being read out now.' : S.votingOpen ? 'Voting is open right now: jurors can cast or change their vote.' : 'Voting is locked right now: nobody can cast or change a vote until the host reopens it.';
+  const now = se.endedAt ? 'This vote has ended. The result is final.' : S.revealed ? 'The votes are being read out now.' : se.stage === 'writing' && !S.votingOpen ? 'Writing stage. Finalists are writing their cases and jurors are sending questions. Nobody can read them until the host unlocks them.' : se.stage === 'cases' && !S.votingOpen ? 'The cases are unlocked. Read them and the questions and answers now. Voting opens soon.' : S.votingOpen ? 'Voting is open right now: jurors can cast or change their vote.' : 'Voting is locked right now: nobody can cast or change a vote until the host reopens it.';
   const you = !me ? 'You are watching as a guest, so you can follow along but not vote.' : me.isHost && !me.role ? 'You are the host. You run the vote but you do not vote, unless you also take a seat on the jury.'
     : me.role === 'jury' ? (me.voted ? 'You are on the jury and your vote is in.' + (me.canChange ? ' You can still change it until the host locks voting.' : '') : 'You are on the jury, so you get one vote.')
     : me.role === 'finalist' ? `You are one of the Final ${n}. You make your case and answer questions, but you do not vote.` : 'You are watching. You can read everything but you do not vote.';
@@ -2522,6 +2565,39 @@ function openHostTalk() {
   const f = $('#hnf', sheet); if (f) f.onsubmit = async e => { e.preventDefault(); if (await act(api.note(new FormData(f).get('t')), 'Sent to the host.')) openHostTalk(); };
   $('#htP', sheet).onclick = openPeople; $('#htH', sheet).onclick = openHowVote;
 }
+
+/* ---------- the stages of a vote, with ready-to-send text messages ---------- */
+const SITE = () => (api.demo ? 'https://runyourownfinaltribal.onrender.com' : location.origin);
+function phaseMsgs(s) {
+  const n = S.seats, site = SITE(), left = (s.pending || []).length;
+  return {
+    writing: `🔥 ${s.name}: the Final ${n} are set!\n\nJurors: go to ${site}, log in and enter your question for the finalists.\nFinalists: go to ${site} and write your case for why you should win.\n\nEverything stays hidden until I unlock it, so take your time and make it good. I'll message you when the cases open.`,
+    cases: `📜 The cases are open! Go to ${site}, log in, and read what each finalist wrote, plus the jury questions and their answers. Read them on your own time. I'll message you when voting opens.`,
+    voting: `🗳️ Voting is open for ${s.name}! Go to ${site}, log in, walk to the booth, write on your parchment and pick who you think should win. You can change your vote until I close it.`,
+    nudge: `⏰ Friendly reminder: ${left ? left + (left === 1 ? ' juror has' : ' jurors have') + ' not voted yet' : 'voting is still open'} for ${s.name}. Go to ${site}, log in and cast your vote before I close it.`,
+    results: `🏆 Voting is closed and the results are in! Go to ${site}, log in, then tap the urn at Tribal Council and watch the votes get read one by one, just like the show. Who is the Sole Survivor? 🔥`
+  };
+}
+function phaseHtml(s, ended) {
+  const st = s.stage, M = phaseMsgs(s), order = ['writing', 'cases', 'voting', 'results'];
+  const names = { writing: ['1', 'Writing', 'Finalists write cases and jurors send questions. Nobody can read them yet.'], cases: ['2', 'Cases unlocked', 'Everyone can read the cases, questions and answers. Voting is still closed.'], voting: ['3', 'Voting open', 'Jurors cast and change votes. Cases stay readable.'], results: ['4', 'Results', 'Close the vote. Everyone can then open the urn and watch the reading.'] };
+  const p = s.prog || {};
+  const msgBtns = k => `<div class="acts"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div>`;
+  return `<div class="phases">${order.map(k => {
+    const cur = k === st || (k === 'results' && ended), done = order.indexOf(k) < order.indexOf(st) || (ended && k !== 'results');
+    const act = k === 'results' ? (ended ? '' : '<button class="btn sm" id="end">Close vote &amp; show results</button>') : (cur || ended || S.revealed ? '' : `<button class="btn sm ${order.indexOf(k) === order.indexOf(st) + 1 ? 'gold' : 'ghost'}" data-st="${k}">${k === 'writing' ? 'Go back here' : k === 'cases' ? 'Unlock the cases' : 'Open voting'}</button>`);
+    const info = k === 'writing' ? `${p.cases || 0} of ${p.finalists || 0} cases written · ${p.questions || 0} question${p.questions === 1 ? '' : 's'} · ${p.answers || 0} answer${p.answers === 1 ? '' : 's'}` : k === 'voting' ? `${S.jurors.filter(j => !j.bot && j.voted).length} of ${S.jurors.filter(j => !j.bot).length} jurors have voted` : '';
+    return `<div class="ph ${cur ? 'cur' : ''} ${done ? 'done' : ''}"><div class="phh"><span class="pn">${done ? '✓' : names[k][0]}</span><span><b>${names[k][1]}</b>${cur ? ' <em>now</em>' : ''}<br><small>${names[k][2]}${info ? '<br>' + esc(info) : ''}</small></span></div><div class="phs">${act}${msgBtns(k)}</div>${k === 'voting' ? `<div class="phs sub"><span class="note">Not everyone voted yet?</span>${msgBtns('nudge')}</div>` : ''}</div>`;
+  }).join('')}${ended ? '' : `<div class="hrow"><span>${S.votingOpen ? 'Voting is open' : 'Voting is closed'}<br><small>Quick lock: pause voting without leaving the stage.</small></span><button class="btn sm ghost" id="hv">${S.votingOpen ? 'Pause voting' : 'Resume voting'}</button></div>`}</div>`;
+}
+function wirePhases(root, s, again) {
+  const M = phaseMsgs(s);
+  const copy = async k => { try { await navigator.clipboard.writeText(M[k]); toast('Message copied. Paste it into your group chat.'); } catch (e) { const ta = document.createElement('textarea'); ta.value = M[k]; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Message copied.'); } catch (x) { toast('Copy failed. Long-press the text instead.'); } ta.remove(); } };
+  root.querySelectorAll('[data-copy]').forEach(b => { b.onclick = () => copy(b.dataset.copy); });
+  root.querySelectorAll('[data-share]').forEach(b => { b.onclick = async () => { try { await navigator.share({ text: M[b.dataset.share] }); } catch (e) { /* cancelled */ } }; });
+  root.querySelectorAll('[data-st]').forEach(b => { b.onclick = async () => { const to = b.dataset.st; if (await act(api.host('stage', { to }), to === 'cases' ? 'The cases are unlocked. Copy the message to tell everyone.' : to === 'voting' ? 'Voting is open. Copy the message to tell everyone.' : 'Back to the writing stage.')) again(); }; });
+  const hv = root.querySelector('#hv'); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting paused.' : 'Voting is open.')) again(); };
+}
 function openHost() {
   if (!S.me || !S.me.isHost || !S.season) return;
   const s = S.season, ended = !!s.endedAt, mem = S.members || [];
@@ -2535,11 +2611,11 @@ function openHost() {
     <div class="codebox"><span>Join code</span><b>${esc(s.code)}</b><button class="btn ghost sm" id="cp">Copy</button><button class="btn ghost sm" id="nc">New code</button></div>
     <p class="note">Share the code with your league. Anyone who joins lands on the jury.</p>
     <h3>The vote</h3>
-    ${ended ? '' : `<div class="hrow"><span>${S.votingOpen ? 'Voting is <b>open</b><br><small>Jurors can cast and change their votes.</small>' : '🔒 <b>Locked down</b><br><small>No one can cast or change a vote.</small>'}</span><button class="btn sm ${S.votingOpen ? 'gold' : 'ghost'}" id="hv">${S.votingOpen ? 'Lock the vote' : 'Unlock voting'}</button></div>`}
+    ${phaseHtml(s, ended)}
     <div class="hrow ${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? 'allin' : ''}"><span><b>${S.jurors.filter(j => !j.bot && j.voted).length} of ${S.jurors.filter(j => !j.bot).length}</b> jurors have voted${S.jurors.filter(j => !j.bot).length && S.jurors.filter(j => !j.bot).every(j => j.voted) ? ' — <b>every vote is in!</b>' : ''}<br><small>${(s.pending || []).length ? 'Still waiting on: ' + esc(s.pending.join(', ')) : 'Nobody left to wait for.'}</small></span></div>
     <div class="hrow"><span>${S.revealed ? 'Votes revealed' : 'Votes sealed in the urn'}</span>${ended ? '' : `<button class="btn sm ${S.revealed ? 'ghost' : 'gold'}" id="hr">${S.revealed ? 'Hide the results' : 'Reveal without ending'}</button>`}</div>
-    <div class="hrow end"><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>Finalize the vote</b><br><small>Locks everything, reveals the votes, hangs the winner on the banner at Tribal Council and emails the results.</small>'}</span>
-      ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end">Finalize &amp; announce results</button>'}</div>
+    <div class="hrow end" ${ended ? '' : 'style="display:none"'}><span>${ended ? `<b>Vote ended</b> ${esc(fmtDate(s.endedAt))}<br><small>${esc(s.emailNote || '')}</small>` : '<b>Finalize the vote</b><br><small>Locks everything, reveals the votes, hangs the winner on the banner at Tribal Council and emails the results.</small>'}</span>
+      ${ended ? `<span class="acts">${api.demo && api.lastEmail ? '<button class="btn ghost sm" id="seeMail">See the email</button>' : ''}<button class="btn ghost sm" id="rs">Resend results email</button></span>` : '<button class="btn" id="end0">Finalize</button>'}</div>
     ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI<br><small>Stand-in castaways for rehearsing alone. They start in the hot seats, you can move them to the jury, and they never vote. They answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
@@ -2571,7 +2647,7 @@ function openHost() {
   sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
   $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
-  const hv = $('#hv', sheet); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting closed.' : 'Voting is open.')) again(); };
+  wirePhases(sheet, s, again);
   const hr = $('#hr', sheet); if (hr) hr.onclick = async () => { const on = !S.revealed; if (await act(api.host('reveal', { on }), on ? 'The votes are ready to read.' : 'Results hidden.')) { if (on) openReveal(); else again(); } };
   const en = $('#end', sheet); if (en) armed(en, (s.pending || []).length ? `${s.pending.length} haven't voted — tap again to finalize anyway` : 'Tap again — this finalizes the vote for good', async () => { en.textContent = 'Ending and emailing…'; if (await act(api.host('end'), 'The vote is over.')) { toast(S.season.emailNote || 'The vote is over.'); again(); } });
   const rs = $('#rs', sheet); if (rs) armed(rs, 'Tap again to email everyone', async () => { if (await act(api.host('email'))) { toast(S.season.emailNote); again(); } });

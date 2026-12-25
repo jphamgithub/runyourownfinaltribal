@@ -610,3 +610,22 @@ ol.how,ul.how{padding-left:20px;margin:8px 0}ol.how li,ul.how li{margin:9px 0;li
 .note-card textarea{width:100%;margin:6px 0}
 
 .hubcard[data-go=range]{--c:#ff4fa3}
+
+.phases{display:grid;gap:8px;margin:6px 0 12px}.ph{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:10px 12px;background:rgba(255,255,255,.04)}.ph.cur{border-color:#f3a712;background:rgba(243,167,18,.1)}.ph.done{opacity:.7}
+.ph .phh{display:flex;gap:10px;align-items:flex-start}.ph .pn{flex:none;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.14);display:grid;place-items:center;font-weight:800}.ph.cur .pn{background:#f3a712;color:#2a1700}.ph em{font-style:normal;font-size:11px;background:#f3a712;color:#2a1700;border-radius:8px;padding:1px 6px;margin-left:4px}
+.ph .phs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-top:8px}.ph .phs.sub{border-top:1px dashed rgba(255,255,255,.14);padding-top:8px}.ph .phs .acts{display:flex;gap:6px}
+.sealed{text-align:center;padding:10px 6px}.sealed .urnhero{font-size:54px}
+.rv2{position:relative;text-align:center;min-height:380px}.rv2 h2{margin-bottom:2px}.rv2 .host{font:italic 600 18px Georgia,serif;color:#ffe3a8;min-height:52px;margin:6px 8px}
+.rv2 .stage{position:relative;height:250px;perspective:900px;display:grid;place-items:center}
+.rv2 .jar{font-size:84px;filter:drop-shadow(0 10px 18px #000)}.rv2 .jar.shake{animation:rvShake .9s ease-in-out}
+@keyframes rvShake{0%,100%{transform:rotate(0)}15%{transform:rotate(-9deg)}30%{transform:rotate(8deg)}45%{transform:rotate(-7deg)}60%{transform:rotate(6deg)}80%{transform:rotate(-3deg)}}
+.rv2 .par{position:absolute;width:min(86%,380px);aspect-ratio:900/560;border-radius:8px;box-shadow:0 14px 34px #000;transform-style:preserve-3d;animation:rvRise 1s cubic-bezier(.2,.8,.2,1) both}
+.rv2 .par .f,.rv2 .par .b{position:absolute;inset:0;border-radius:8px;backface-visibility:hidden;overflow:hidden}.rv2 .par .b{background:linear-gradient(135deg,#d9bd86,#b98f4d);display:grid;place-items:center;font-size:40px;border:2px solid #7a5a2a}.rv2 .par .f{transform:rotateY(180deg)}.rv2 .par .f img{width:100%;height:100%;object-fit:cover;display:block}
+.rv2 .par.flip{animation:rvFlip .9s ease-in-out both}.rv2 .par.flipped{animation:none;transform:translateY(-8px) rotateY(180deg)}
+@keyframes rvRise{0%{transform:translateY(150px) scale(.4) rotateY(0);opacity:0}100%{transform:translateY(-8px) scale(1) rotateY(0);opacity:1}}
+@keyframes rvFlip{from{transform:translateY(-8px) rotateY(0)}to{transform:translateY(-8px) rotateY(180deg)}}
+.rv2 .name{font:900 30px Georgia,serif;letter-spacing:.04em;min-height:42px;animation:rvName .6s both}@keyframes rvName{0%{transform:scale(2);opacity:0}100%{transform:scale(1);opacity:1}}
+.rv2 .ctl{display:flex;justify-content:center;gap:8px;margin-top:8px;flex-wrap:wrap}.rv2 .count{font-size:13px;opacity:.75}
+.rv2 .crown{font-size:90px;animation:rvCrown 1.4s ease-out both}@keyframes rvCrown{0%{transform:translateY(-120px) scale(.3) rotate(-30deg);opacity:0}70%{transform:translateY(8px) scale(1.15) rotate(6deg);opacity:1}100%{transform:none}}
+.rv2 canvas.conf{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:99}
+.rv2 .winner{font:900 28px Georgia,serif;color:#ffd966;text-shadow:0 0 20px #f3a712;margin:6px 0}
