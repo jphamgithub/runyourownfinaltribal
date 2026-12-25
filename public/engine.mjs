@@ -621,7 +621,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     season.final = { rows: rows.map(r => ({ name: r.name, n: r.n })), winners: leaders.map(r => r.name), top };
   }
   const names = new Map(members.map(m => [m.userId, m.name])), answers = (await store.listAnswers(s.id));
-  const allQs = await store.listQuestions(s.id), shown = casesShown(s, host), myRole = mine ? mine.role : '';
+  const juryIds = new Set(members.filter(m => m.role === 'jury').map(m => m.userId)), allQs = (await store.listQuestions(s.id)).filter(q => juryIds.has(q.jurorId)), shown = casesShown(s, host), myRole = mine ? mine.role : '';
   // sealed stage: a juror sees only their own question, a finalist sees the questions meant for them (and their own answers), the host sees all
   const visQ = q => shown || (me && q.jurorId === me.id) || (myRole === 'finalist' && (!q.toId || q.toId === me.id));
   const visA = a => shown || (me && a.finalistId === me.id);
