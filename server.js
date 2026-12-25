@@ -59,6 +59,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sand (id TEXT PRIMARY KEY, season_id TEXT NOT NULL, user_id TEXT NOT NULL, x REAL NOT NULL, z REAL NOT NULL, rot REAL NOT NULL, strokes TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS livechat (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, name TEXT NOT NULL, guest INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wordplays (user_id TEXT NOT NULL, seed TEXT NOT NULL, points INTEGER NOT NULL, words INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (user_id, seed));
+    CREATE TABLE IF NOT EXISTS rangescores (user_id TEXT NOT NULL, mode TEXT NOT NULL, day TEXT NOT NULL, score INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, mode, day));
     CREATE TABLE IF NOT EXISTS wordstate (user_id TEXT PRIMARY KEY, reveals INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
@@ -298,7 +299,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/flame', handle(async (req, res, me) => { await E.igniteMe(store, me); }));
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
   // ---- live chat, one room per game: anyone can read, anyone can post (guests pick a nickname); admins can remove messages ----
-  const ROOMS = new Set(['hub', 'tribal', 'steps', 'sim', 'shave', 'clip', 'romeo', 'zone', 'bag', 'polish', 'chess', 'words', 'ops']);
+  const ROOMS = new Set(['hub', 'tribal', 'steps', 'sim', 'shave', 'clip', 'romeo', 'zone', 'bag', 'polish', 'chess', 'words', 'ops', 'range']);
   const roomOf = v => (ROOMS.has(String(v || '')) ? String(v) : 'hub');
   const lcRate = new Map();
   const lcRow = r => ({ id: r.id, name: r.name, guest: !!r.guest, text: r.text, at: r.at, mine: false });
@@ -344,6 +345,29 @@ const nodemailer = require('nodemailer');
     if (me) { const r = await one('SELECT SUM(points) AS pts, COUNT(*) AS n, SUM(words) AS words FROM wordplays WHERE user_id = ?', me.id); if (r && r.n) { const above = await one('SELECT COUNT(*) AS c FROM (SELECT SUM(points) AS pts FROM wordplays GROUP BY user_id) WHERE pts > ?', r.pts); mine = { pts: r.pts, puzzles: r.n, words: r.words, rank: above.c + 1 }; } }
     return { board: top.map(r => ({ name: r.name, pts: r.pts, puzzles: r.n, words: r.words })), mine };
   };
+  const rangeGap = new Map();
+  app.get('/api/range', async (req, res) => {
+    try {
+      const me = await currentUser(req), md = req.query.mode === 'daily' ? 'daily' : 'classic', day = md === 'daily' ? String(req.query.day || '').slice(0, 10) : 'all';
+      const top = await all('SELECT u.id AS id, u.display_name AS name, r.score AS score FROM rangescores r JOIN users u ON u.id = r.user_id WHERE r.mode = ? AND r.day = ? ORDER BY r.score DESC, r.at ASC LIMIT 25', md, day);
+      let mine = null; if (me) { const r = await one('SELECT score FROM rangescores WHERE user_id = ? AND mode = ? AND day = ?', me.id, md, day); if (r) { const a = await one('SELECT COUNT(*) AS c FROM rangescores WHERE mode = ? AND day = ? AND score > ?', md, day, r.score); mine = { score: r.score, rank: a.c + 1 }; } }
+      res.set('Cache-Control', 'no-store'); res.json({ board: top.map(r => ({ name: r.name, score: r.score, me: !!(me && me.id === r.id) })), mine });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/range/score', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to put your score on the board.' });
+      if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+      const b = req.body || {}, md = b.mode === 'daily' ? 'daily' : 'classic', score = Math.floor(Number(b.score)); let day = 'all';
+      if (!Number.isFinite(score) || score < 0 || score > 3600) return res.status(400).json({ error: 'That score is not possible.' });
+      if (md === 'daily') { day = String(b.day || ''); const t = Date.parse(day + 'T12:00:00Z'); if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(t) || Math.abs(Date.now() - t) > 2 * 86400000) return res.status(400).json({ error: 'Bad day.' }); }
+      const nowMs = Date.now(); if (nowMs - (rangeGap.get(me.id) || 0) < 20000) return res.status(429).json({ error: 'Slow down a little.' }); rangeGap.set(me.id, nowMs);
+      const cur = await one('SELECT score FROM rangescores WHERE user_id = ? AND mode = ? AND day = ?', me.id, md, day);
+      if (!cur) await run('INSERT INTO rangescores (user_id, mode, day, score, at) VALUES (?, ?, ?, ?, ?)', me.id, md, day, score, nowMs);
+      else if (score > cur.score) await run('UPDATE rangescores SET score = ?, at = ? WHERE user_id = ? AND mode = ? AND day = ?', score, nowMs, me.id, md, day);
+      res.json({ ok: true });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
   app.get('/api/words', async (req, res) => {
     try { res.set('Cache-Control', 'no-store'); res.json(await wordBoard(await currentUser(req))); } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });

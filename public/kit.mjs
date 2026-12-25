@@ -30,6 +30,8 @@ export function createKit() {
     // Slow, low and campfire-like: drone, soft drum heartbeat, sparse minor-pentatonic flute.
     // Slow, warm and weightless: long overlapping pads, soft bell plucks that drift left and right, and quiet brush-like textures for an ASMR feel.
     calm: { bpm: 44, root: 50, chords: [[0, 7, 14, 16], [-3, 4, 9, 14], [-5, 2, 7, 12], [-7, 0, 5, 9]], mel: [0, 2, 4, 7, 9, 12, 14, 16], ambient: true },
+    // A bouncy oom-pah fairground tune of our own: bass on the beat, chord stabs on the off-beat, a little tune on top.
+    fair: { bpm: 128, root: 55, fair: true, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], tune: [[12, null, 16, null, 19, 16, null, 12], [17, null, 21, null, 17, null, 14, null], [19, null, 23, 19, null, 14, 17, null], [16, 14, 12, null, 7, null, 12, null]] },
     tribal: { bpm: 62, root: 45, chords: [[0, 7, 12], [-2, 5, 10], [-4, 3, 8], [-2, 5, 10]], mel: [0, 3, 5, 7, 10, 12, 15], drum: true },
   };
   function mnote(f, d, type, g, t) {
@@ -71,6 +73,13 @@ export function createKit() {
   }
   function mstep(st, i, t) {   // one eighth note
     if (st.ambient) return astep(st, i, t);
+    if (st.fair) {
+      const eighth = 30 / st.bpm, bar = Math.floor(i / 8) % 4, ch = st.chords[bar], k = i % 8;
+      if (k === 0 || k === 4) mnote(MIDI(st.root + ch[0] - 12 + (k ? 7 : 0)), eighth * 1.6, 'triangle', 0.16, t);
+      if (k === 2 || k === 6) ch.forEach(c => mnote(MIDI(st.root + c), eighth * 0.9, 'square', 0.022, t));
+      const n = st.tune[bar][k]; if (n != null) mnote(MIDI(st.root + n + 12), eighth * 1.7, 'triangle', 0.07, t);
+      return;
+    }
     const eighth = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16;
     if (k === 0) { ch.forEach((c, j) => mnote(MIDI(st.root + c + (j ? 12 : 0)), eighth * 15, j ? 'sine' : 'triangle', j ? 0.05 : 0.09, t)); mnote(MIDI(st.root + ch[0] - 12), eighth * 8, 'sine', 0.12, t); }
     if (st.drum) { if (k === 0 || k === 6 || k === 10) mdrum(t, k === 0 ? 0.5 : 0.28, 58); if (k === 8) mdrum(t, 0.2, 80); if (k % 4 === 2 && Math.random() < 0.5) mdrum(t, 0.06, 130); }
