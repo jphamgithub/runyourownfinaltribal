@@ -474,12 +474,66 @@ export function createFinale(env) {
     g.fillText(text, w / 2, h / 2 + 3); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshBasicMaterial({ map: t, fog: false });
   }
   function cityBlocks(sc, rnd, z0, z1, gap, innerX, lit = true) {
-    const texs = [0, 1, 2].map(k => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = ['#1c2540', '#2b2230', '#1a2c3a'][k]; g.fillRect(0, 0, 64, 128);
-      for (let y = 6; y < 124; y += 12) for (let x = 6; x < 60; x += 11) { g.fillStyle = rnd() < 0.55 && lit ? ['#ffd98a', '#ffe9b0', '#a6d6ff'][Math.floor(rnd() * 3)] : '#10131f'; g.fillRect(x, y, 6, 7); }
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
+    const R = (a2, b2) => a2 + rnd() * (b2 - a2), pick = arr => arr[Math.floor(rnd() * arr.length)];
+    const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+    // upper floors: 4 windows by 8 floors per tile, with lintels, sills, curtains and the odd lit room
+    const STYLES = [['#8a4a3a', '#d8cbb4', '#2a1612'], ['#b49a78', '#efe6d2', '#241c14'], ['#6e747e', '#c9cdd4', '#161a22'], ['#5a3a30', '#cdbba0', '#1c110d'], ['#a8826a', '#e8dcc6', '#2a1c14']];
+    const upper = STYLES.map(([wall, trim, dark]) => {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d'); g.fillStyle = wall; g.fillRect(0, 0, 128, 256);
+      for (let i = 0; i < 260; i++) { g.globalAlpha = 0.07; g.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; g.fillRect(rnd() * 128, rnd() * 256, 4 + rnd() * 8, 2); } g.globalAlpha = 1;
+      for (let r = 0; r < 8; r++) for (let cI = 0; cI < 4; cI++) {
+        const x = cI * 32 + 6, y = r * 32 + 6, on = lit && rnd() < 0.5;
+        g.fillStyle = trim; g.fillRect(x - 2, y - 3, 24, 4); g.fillRect(x - 3, y + 21, 26, 4);
+        const gr = g.createLinearGradient(0, y, 0, y + 22); if (on) { gr.addColorStop(0, '#ffe6a8'); gr.addColorStop(1, '#f0a850'); } else { gr.addColorStop(0, '#34506e'); gr.addColorStop(1, '#0e1a2a'); } g.fillStyle = gr; g.fillRect(x, y, 20, 21);
+        if (on && rnd() < 0.5) { g.fillStyle = rnd() < 0.5 ? '#c85a5a' : '#5a8ac8'; g.globalAlpha = 0.75; g.fillRect(x, y, 6, 21); g.fillRect(x + 14, y, 6, 21); g.globalAlpha = 1; }
+        if (on && rnd() < 0.3) { g.fillStyle = dark; g.beginPath(); g.arc(x + 10, y + 12, 3.2, 0, 7); g.fill(); g.fillRect(x + 7, y + 14, 6, 7); }
+        g.fillStyle = dark; g.fillRect(x + 9, y, 2, 21); g.fillRect(x, y + 9, 20, 2);
+      }
+      return tex(c);
+    });
+    // ground floor: shops with a sign band, a lit display window, a door and a clear name
+    const SHOPS = [['DELI & GROCERY', '#1f6b3a', '#fff3c8'], ['JOE\'S PIZZA', '#b8242b', '#fff6e0'], ['BAGELS', '#274a7a', '#ffe9a0'], ['PHARMACY', '#0d7a4e', '#ffffff'], ['COFFEE', '#4a2c1c', '#ffe2b0'], ['BAR & GRILL', '#2a1a2e', '#ffcf70'], ['LAUNDROMAT', '#2a5a8a', '#ffffff'], ['BODEGA', '#8a5a1a', '#fff0c0'], ['NAIL SPA', '#a8326a', '#ffeaf3'], ['SUSHI', '#1a1a22', '#ff8080'], ['BOOKS', '#5a3320', '#ffeeb8'], ['SHOE REPAIR', '#3a3a44', '#ffd27a'], ['NOODLES', '#9a2a1a', '#fff0b0'], ['HARDWARE', '#2a4a2a', '#ffe08a']];
+    const shopTex = SHOPS.map(([name, bg, fg], k) => {
+      const c = document.createElement('canvas'); c.width = 384; c.height = 112; const g = c.getContext('2d');
+      g.fillStyle = '#26232a'; g.fillRect(0, 0, 384, 112); g.fillStyle = bg; g.fillRect(0, 0, 384, 34); g.fillStyle = fg; g.font = '800 24px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 24; while (g.measureText(name).width > 330 && fs > 12) { fs -= 2; g.font = `800 ${fs}px Georgia, serif`; } g.fillText(name, 192, 18);
+      g.fillStyle = '#1a1820'; g.fillRect(0, 34, 384, 6);
+      const gl = g.createLinearGradient(0, 44, 0, 112); gl.addColorStop(0, '#ffe2a0'); gl.addColorStop(1, '#c87a30'); g.fillStyle = gl; g.fillRect(14, 46, 232, 58);
+      g.fillStyle = 'rgba(40,20,10,0.55)'; for (let i = 0; i < 5; i++) { g.fillRect(26 + i * 44, 56 + (i % 2) * 6, 30, 38 - (i % 2) * 6); } g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(14, 46, 232, 8);
+      g.fillStyle = '#1a1820'; g.fillRect(122, 46, 4, 58);
+      g.fillStyle = '#0f0d14'; g.fillRect(268, 46, 84, 66); const dg = g.createLinearGradient(0, 50, 0, 112); dg.addColorStop(0, '#ffd890'); dg.addColorStop(1, '#a8682a'); g.fillStyle = dg; g.fillRect(274, 52, 72, 60); g.fillStyle = '#1a1820'; g.fillRect(308, 52, 4, 60); g.fillStyle = '#e8e0d0'; g.fillRect(300, 84, 3, 10);
+      g.fillStyle = '#ff4a3a'; g.fillRect(190, 49, 44, 12); g.fillStyle = '#fff'; g.font = '700 9px sans-serif'; g.fillText('OPEN', 212, 56);
+      return tex(c);
+    });
+    const awnCols = [['#b8242b', '#f4ead2'], ['#1f6b3a', '#f4ead2'], ['#274a7a', '#f4ead2'], ['#8a5a1a', '#f4ead2'], ['#2a2a2e', '#d4a84a']];
+    const awnTex = awnCols.map(([c1, c2]) => { const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d'); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? c2 : c1; g.fillRect(i * 8, 0, 8, 16); } return tex(c); });
+    const dark = std(0x1a1a20), stone = std(0xd9cdb6);
     for (const side of [-1, 1]) for (let z = z0; z > z1; z -= gap) {
-      const w = 10 + rnd() * 5, h = 22 + rnd() * 46, d = gap - 1.5, t = texs[Math.floor(rnd() * 3)].clone(); t.needsUpdate = true; t.repeat.set(Math.round(w / 5), Math.round(h / 10));
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: t })); b.position.set(side * (innerX + w / 2), h / 2, z); sc.add(b);
+      const w = R(10, 15), h = 24 + Math.floor(rnd() * 8) * 3.4, d = gap - 0.8, ph = 5.2;
+      const ut = upper[Math.floor(rnd() * upper.length)].clone(); ut.needsUpdate = true; ut.repeat.set(Math.max(1, Math.round(d / 12)), Math.max(1, Math.round((h - ph) / 27)));
+      const wall = new THREE.MeshBasicMaterial({ map: ut });
+      const bx = side * (innerX + w / 2);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h - ph, d), wall); b.position.set(bx, ph + (h - ph) / 2, z); sc.add(b);
+      const base = mesh(new THREE.BoxGeometry(w, ph, d), std(0x3a3640), bx, ph / 2, z, false); sc.add(base);
+      const sx = side * innerX;
+      const si = Math.floor(rnd() * SHOPS.length), st = shopTex[si].clone(); st.needsUpdate = true;
+      const shop = new THREE.Mesh(new THREE.PlaneGeometry(d * 0.94, ph - 0.2), new THREE.MeshBasicMaterial({ map: st })); shop.position.set(sx - side * 0.06, (ph - 0.2) / 2 + 0.1, z); shop.rotation.y = side * -Math.PI / 2; sc.add(shop);
+      const at = awnTex[Math.floor(rnd() * awnTex.length)].clone(); at.needsUpdate = true; at.repeat.set(Math.round(d / 2.2), 1);
+      if (rnd() < 0.7) { const aw = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, d * 0.62), new THREE.MeshBasicMaterial({ map: at })); aw.position.set(sx - side * 1.0, 3.55, z - d * 0.18); aw.rotation.z = side * 0.3; sc.add(aw); }
+      // cornice, stoop and a fire escape
+      const cn = mesh(new THREE.BoxGeometry(w + 0.5, 0.7, d + 0.5), stone, bx, h + 0.1, z, false); sc.add(cn); sc.add(mesh(new THREE.BoxGeometry(w + 0.2, 0.25, d + 0.2), stone, bx, ph + 0.05, z, false));
+      sc.add(mesh(new THREE.BoxGeometry(1.4, 0.35, 2.2), std(0x8a8588), sx - side * 0.7, 0.18, z + d * 0.38, false));
+      if (rnd() < 0.55) for (let k = 1; k <= 4; k++) { const fy = ph + k * 6.8; sc.add(mesh(new THREE.BoxGeometry(1.0, 0.08, d * 0.42), dark, sx - side * 0.55, fy, z + d * 0.1, false)); sc.add(mesh(new THREE.BoxGeometry(0.05, 0.9, d * 0.42), dark, sx - side * 1.0, fy + 0.45, z + d * 0.1, false)); const lad = mesh(new THREE.BoxGeometry(0.06, 6.8, 0.06), dark, sx - side * 0.7, fy - 3.4, z + d * 0.1 + d * 0.2, false); lad.rotation.z = side * 0.12; sc.add(lad); }
+      if (rnd() < 0.4) { const tk = mesh(new THREE.CylinderGeometry(1.4, 1.4, 2.6, 10), std(0x5a4030), bx + R(-2, 2), h + 2, z + R(-3, 3), false); sc.add(tk); sc.add(mesh(new THREE.ConeGeometry(1.6, 1.1, 10), std(0x3a2a20), tk.position.x, h + 3.8, tk.position.z, false)); }
+      if (rnd() < 0.5) sc.add(mesh(new THREE.BoxGeometry(0.2, 0.3, 0.9), dark, sx - side * 0.9, 1.9, z - d * 0.36, false));
+    }
+    // street furniture: lamps, hydrants, trash bags, a sidewalk edge
+    if (innerX <= 12) for (const side of [-1, 1]) for (let z = z0 - 4; z > z1; z -= 14) {
+      const lx = side * (innerX - 4.6), lp = new THREE.Group(); lp.add(mesh(new THREE.CylinderGeometry(0.08, 0.1, 5.4, 6), dark, 0, 2.7, 0, false)); const arm = mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), dark, -side * 0.5, 5.3, 0, false); lp.add(arm);
+      lp.add(mesh(new THREE.SphereGeometry(0.26, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe0a0 }), -side * 1.05, 5.2, 0, false));
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd08a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(4, 4, 1); gl.position.set(-side * 1.05, 5.2, 0); lp.add(gl);
+      lp.position.set(lx, 0, z); sc.add(lp);
+      if (rnd() < 0.5) sc.add(mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.7, 8), std(0xc8281e), side * (innerX - 1.4), 0.5, z - 5, false));
+      if (rnd() < 0.5) { for (let k = 0; k < 3; k++) sc.add(mesh(new THREE.SphereGeometry(0.4, 7, 6), std(0x15151a), side * (innerX - 0.9) + R(-0.3, 0.3), 0.4, z + 5 + k * 0.5, false)); }
     }
   }
   const lightsFor = (sc, sky, hemi = 0xffd2a0, dir = 0xffc890) => { sc.background = new THREE.Color(sky); sc.add(new THREE.HemisphereLight(hemi, 0x2a3350, 1.7)); const d = new THREE.DirectionalLight(dir, 2.2); d.position.set(-30, 40, 30); sc.add(d); };
