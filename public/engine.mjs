@@ -597,7 +597,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     season: null
   };
   if (!s) return out;
-  out.leaderboard = await store.leaderboard(10, roundKey(s)); out.courseBoard = await store.courseBoard(10, roundKey(s));
+  out.leaderboard = await store.leaderboard(10, roundKey(s), s.id); out.courseBoard = await store.courseBoard(10, roundKey(s), s.id);
   const members = (await store.listMembers(s.id)), allVotes = (await store.listVotes(s.id)), votes = countable(s, allVotes);
   const voted = new Set(votes.map(v => v.jurorId)), host = isHost(s, me), mine = me && members.find(m => m.userId === me.id);
   const season = {
@@ -726,12 +726,13 @@ export class MemoryStore {
     this.d.questions = this.d.questions.filter(q => !gone.has(q.id));
     this.d.answers = this.d.answers.filter(a => !gone.has(a.questionId) && !(a.seasonId === sid && a.finalistId === uid));
   }
+  _inSeason(sid, uid) { if (!sid) return false; const se = this.d.seasons.find(x => x.id === sid); return !!(se && se.hostId === uid) || this.d.members.some(x => x.seasonId === sid && x.userId === uid); }
   insertCourse(uid, ms, sid) { (this.d.course = this.d.course || []).push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
-  courseBoard(n, sid) { const best = new Map(); for (const r of (this.d.course || [])) if (((r.sid || '') === (sid || '-') || !r.sid) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
+  courseBoard(n, sid, base) { const best = new Map(); for (const r of (this.d.course || [])) if (((r.sid || '') === (sid || '-') || !r.sid) && this._inSeason(base || sid, r.userId) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
   insertRun(uid, ms, sid) { this.d.runs.push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
-  leaderboard(n, sid) {
+  leaderboard(n, sid, base) {
     const best = new Map();
-    for (const r of this.d.runs) if (((r.sid || '') === (sid || '-') || !r.sid) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms);
+    for (const r of this.d.runs) if (((r.sid || '') === (sid || '-') || !r.sid) && this._inSeason(base || sid, r.userId) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms);
     return [...best].sort((a, b) => a[1] - b[1]).slice(0, n).map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms }));
   }
 }

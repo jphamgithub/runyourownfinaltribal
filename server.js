@@ -166,9 +166,9 @@ const nodemailer = require('nodemailer');
     upsertConfession: c => run('INSERT INTO confessions (season_id, user_id, text, at) VALUES (?,?,?,?) ON CONFLICT(season_id, user_id) DO UPDATE SET text = excluded.text, at = excluded.at', c.seasonId, c.userId, c.text, c.at),
     listConfessions: async sid => (await all('SELECT c.*, u.display_name FROM confessions c JOIN users u ON u.id = c.user_id WHERE c.season_id = ? ORDER BY c.at', sid)).map(r => ({ seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at, name: r.display_name })),
     insertCourse: (uid, ms, sid) => run('INSERT INTO course (user_id, ms, at, season_id) VALUES (?,?,?,?)', uid, ms, Date.now(), sid || ''),
-    courseBoard: async (n, sid) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM course r JOIN users u ON u.id = r.user_id WHERE r.season_id IN (?, ?) GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', '', n)),
+    courseBoard: async (n, sid, base) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM course r JOIN users u ON u.id = r.user_id WHERE r.season_id IN (?, ?) AND (r.user_id IN (SELECT user_id FROM members WHERE season_id = ?) OR r.user_id IN (SELECT host_id FROM seasons WHERE id = ?)) GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', '', base || sid || '-', base || sid || '-', n)),
     insertRun: (uid, ms, sid) => run('INSERT INTO runs (user_id, ms, at, season_id) VALUES (?,?,?,?)', uid, ms, Date.now(), sid || ''),
-    leaderboard: async (n, sid) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id WHERE r.season_id IN (?, ?) GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', '', n))
+    leaderboard: async (n, sid, base) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id WHERE r.season_id IN (?, ?) AND (r.user_id IN (SELECT user_id FROM members WHERE season_id = ?) OR r.user_id IN (SELECT host_id FROM seasons WHERE id = ?)) GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', '', base || sid || '-', base || sid || '-', n))
       .map(r => ({ name: r.name, ms: r.ms }))
   };
 
