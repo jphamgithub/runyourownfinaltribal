@@ -73,6 +73,12 @@ export function createKit() {
   let mood = 2;   // 0 tense and sparse, 1 driving, 2 big, 3 all out
   function estep(st, i, t) {   // the finale, one eighth note at a time
     const e = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16, r = st.root, M = mood;
+    if (M >= 4) {   // the walk home: soft pads, a slow bass and a music-box line
+      if (k === 0) ch.forEach(c => mnote(MIDI(r + c + 12), e * 15, 'triangle', 0.05, t));
+      if (k % 8 === 0) mnote(MIDI(r + ch[0] - 12), e * 7, 'sine', 0.13, t);
+      if (k % 2 === 0) mnote(MIDI(r + ch[0] + 24 + st.arp[(k >> 1) % 8]), e * 2.2, 'sine', 0.05, t);
+      return;
+    }
     if (M === 0) {   // tension: a heartbeat, a low pulse and a dark ringing note
       if (k % 4 === 0) mdrum(t, 0.7, 48); if (k === 0) mnote(MIDI(r + ch[0] - 24), e * 14, 'sawtooth', 0.07, t);
       if (k % 8 === 6) mnote(MIDI(r + ch[1] + 12), e * 2.5, 'triangle', 0.05, t); if (k % 4 === 2) mnoise(t, 0.03, 0.05, 6500);
@@ -229,7 +235,7 @@ export function createKit() {
   }
   function detach() { musStyle = null; musStop(); offHandlers.forEach(f => f()); offHandlers = []; if (btn) btn.remove(); if (pop) pop.remove(); btn = pop = host = null; }
   let prevStyle = null;
-  const musicMood = n => { mood = Math.max(0, Math.min(3, n | 0)); if (ac && mus && musStyle === 'epic') { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setTargetAtTime(0.55 + mood * 0.12, ac.currentTime, 0.6); } catch (e) { /* ignore */ } } };
+  const musicMood = n => { mood = Math.max(0, Math.min(4, n | 0)); if (ac && mus && musStyle === 'epic') { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setTargetAtTime(mood >= 4 ? 0.62 : 0.55 + mood * 0.12, ac.currentTime, 0.9); } catch (e) { /* ignore */ } } };
   const musicHit = k => { try { hitFx(k); } catch (e) { /* ignore */ } };
   const musicTo = name => { if (!STYLES[name]) return; if (!prevStyle) prevStyle = musStyle || ''; mood = 1; musStop(); musStyle = name; musSync(); };
   const musicBack = () => { if (prevStyle == null) return; musStop(); musStyle = prevStyle || null; prevStyle = null; musSync(); };

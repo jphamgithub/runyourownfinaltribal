@@ -686,3 +686,10 @@ body.finOn #sheet,body.finOn header.bar,body.finOn #todBtn,body.finOn #roamBtn,b
 #fin .fballot .bn{font:italic 800 clamp(30px,9vw,46px)/1.1 Georgia,serif;margin:6px 0 4px;word-break:break-word}
 #fin .fballot .bs{font:600 13px system-ui;color:#5a3a1e;border-top:1px dashed #9a7237;padding-top:7px}
 #fin .fx2{right:auto;left:10px}#fin .fx2.on{background:#ffd36a;color:#2a1a08;border-color:#ffd36a}
+#fin .fcredit{position:absolute;left:7%;right:7%;bottom:18%;text-align:left;opacity:0;transform:translateY(14px);transition:opacity .9s ease,transform 1.2s ease;pointer-events:none;color:#fff8e6;text-shadow:0 2px 14px #0009,0 0 3px #0007}
+#fin .fcredit.on{opacity:1;transform:none}
+#fin .fcredit .cs{font:600 14px system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase;opacity:.9;margin-bottom:6px}
+#fin .fcredit .cb{font:italic 700 clamp(30px,9vw,54px)/1.12 Georgia,'Times New Roman',serif;word-break:break-word}
+#dream{position:fixed;inset:0;pointer-events:none;z-index:2;display:none;mix-blend-mode:screen;background:radial-gradient(ellipse at 50% 62%,rgba(255,214,150,.22),rgba(190,130,255,.12) 55%,rgba(255,140,200,.16) 100%);animation:dreamPulse 8s ease-in-out infinite}
+body.dream #dream{display:block}
+@keyframes dreamPulse{0%,100%{opacity:.75}50%{opacity:1}}

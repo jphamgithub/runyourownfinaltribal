@@ -1706,6 +1706,19 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
+// once the vote is over and the finale has been seen, the island glows like a dream
+const dreamEl = document.createElement('div'); dreamEl.id = 'dream'; document.body.appendChild(dreamEl);
+const flies = (() => { const n = 130, g = new THREE.BufferGeometry(), pos = new Float32Array(n * 3), base = []; for (let i = 0; i < n; i++) { const r = 4 + Math.random() * 46, an = Math.random() * 6.283; base.push([Math.cos(an) * r, 0.6 + Math.random() * 9, Math.sin(an) * r, Math.random() * 6.28, 0.3 + Math.random() * 0.7]); }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); const m = new THREE.PointsMaterial({ map: glowTex, size: 1.5, color: 0xffe2a0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.visible = false; scene.add(pts); return { pts, base, pos }; })();
+let dreamOn = false;
+function dreamTick(t) {
+  const want = !!(S && S.season && S.season.endedAt && seenResults()) && !cineOn;
+  if (want !== dreamOn) { dreamOn = want; document.body.classList.toggle('dream', want); canvas.style.filter = want ? 'saturate(1.4) contrast(1.06) brightness(1.08)' : ''; flies.pts.visible = want; }
+  if (!dreamOn) return;
+  const { base, pos } = flies; for (let i = 0; i < base.length; i++) { const b = base[i]; pos[i * 3] = b[0] + Math.sin(t * 0.4 * b[4] + b[3]) * 2.2; pos[i * 3 + 1] = b[1] + Math.sin(t * 0.6 * b[4] + b[3] * 2) * 1.2; pos[i * 3 + 2] = b[2] + Math.cos(t * 0.35 * b[4] + b[3]) * 2.2; }
+  flies.pts.geometry.attributes.position.needsUpdate = true; flies.pts.material.opacity = 0.65 + Math.sin(t * 1.7) * 0.25;
+}
 function animate(t, dt) {
   if (idolObj.visible) {
     idolWiggle = Math.max(0, idolWiggle - dt);
@@ -1755,7 +1768,7 @@ function animate(t, dt) {
       const gl = Math.sin(t * 0.37 + u.phase * 3) * 0.006; for (const i of u.irises) i.position.x += (gl - (i.userData.gx || 0)) , i.userData.gx = gl;
     } u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.025; u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.35; };
   hotAvatars.forEach(sway); juryAvatars.forEach(sway);
-  finale.update(dt, t);
+  finale.update(dt, t); dreamTick(t);
 }
 
 let rendered = false;
