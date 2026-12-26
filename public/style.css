@@ -685,3 +685,4 @@ body.finOn #sheet,body.finOn header.bar,body.finOn #todBtn,body.finOn #roamBtn,b
 #fin .fballot img{display:block;width:100%;max-height:30vh;object-fit:contain;margin:8px 0;border-radius:6px;background:#efe0b3}
 #fin .fballot .bn{font:italic 800 clamp(30px,9vw,46px)/1.1 Georgia,serif;margin:6px 0 4px;word-break:break-word}
 #fin .fballot .bs{font:600 13px system-ui;color:#5a3a1e;border-top:1px dashed #9a7237;padding-top:7px}
+#fin .fx2{right:auto;left:10px}#fin .fx2.on{background:#ffd36a;color:#2a1a08;border-color:#ffd36a}

@@ -12,7 +12,7 @@ import * as THREE from 'three';
       New York, Lady Liberty, the torch held high, applause and a last wave
    ===================================================================================== */
 export function createFinale(env) {
-  const { scene: MAIN, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, getMoon, setScene, sfx, esc, restoreCamp } = env;
+  const { scene: MAIN, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, getMoon, setScene, sfx, esc, restoreCamp } = env; const mood = n => { try { env.mood && env.mood(n); } catch (e) { /* ignore */ } }, hit = k => { try { env.hit && env.hit(k); } catch (e) { /* ignore */ } };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const lerp = (a, b, u) => a + (b - a) * u;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -48,7 +48,8 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>';
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button>' : '');
+    { const fx = root.querySelector('#fX'); if (fx) fx.onclick = () => { speed = speed === 1 ? 2 : 1; fx.textContent = speed === 1 ? '2× speed' : '2× on'; fx.classList.toggle('on', speed !== 1); }; };
     document.body.appendChild(root); document.body.classList.add('finOn');
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
@@ -369,7 +370,7 @@ export function createFinale(env) {
     /* ===== 1. the scrolls ===== */
     if (at('read') && from === 'read') {
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
-      sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
+      mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       await jim('Welcome back. The jury has voted. I will now read the votes.', 3.0);
       { const co = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), std(0x5a3a1e)); add(co); co.position.set(J.x, 10, J.z - 0.02); sfx('whoosh');
         shot(() => ({ p: V(J.x + 3.4, 2.6, J.z - 4.2), l: V(J.x, 2.0, J.z), fov: 50 }), { rate: 2.5 });
@@ -382,7 +383,7 @@ export function createFinale(env) {
       const sc0 = urnG.position.clone().add(V(0, 1.6, 0));
       for (let k = 0; k < R.length; k++) {
         const r = R[k], last = k === R.length - 1;
-        if (last) { await jim('One vote left. This is the final parchment.', 2.4); sfx('boom'); }
+        if (last) { mood(0); await jim('One vote left. This is the final parchment.', 2.4); sfx('boom'); hit('riser'); }
         const sc = makeScroll(r.finalistName, r.drawing); add(sc); sc.position.copy(sc0); sfx('whoosh');
         jimA.w.rx = -0.9; jimA.w.lx = -0.9;
         const hand = V(J.x, 1.45, J.z - 0.55);
@@ -402,7 +403,7 @@ export function createFinale(env) {
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('That is all of the votes. Let me tally them up.', 2.4);
       if (!win) { await jim(top ? `We have a tie between ${leaders.map(l => l.name).join(' and ')}. The host will break it.` : 'No votes were cast tonight.', 3.2); return 'end'; }
-      await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
+      hit('impact'); mood(2); await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
     }
 
     /* ===== 2. the send-offs ===== */
@@ -461,6 +462,7 @@ export function createFinale(env) {
 
     /* ===== 3. the winner and the moon ===== */
     if (at('moon') && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
+      mood(2);
       const s = seat(win.id), fd = D.finalists.find(f => f.id === win.id), col = win.color;
       let w, tc;
       if (from === 'moon') {
@@ -506,7 +508,7 @@ export function createFinale(env) {
       w.pose({ rx: -3.0, rz: -0.12 });
       const camHome = V(0, 3.2, 4.5);
       shot(() => ({ p: camHome, l: m.sprite ? m.sprite.position.clone().multiplyScalar(0.55).add(V(0, 8, 0)) : V(-60, 60, -150), fov: 62 }), { rate: 3, cut: false });
-      say('Jim Post', 'Did that torch just hit the MOON?!'); await sleep(1.4);
+      hit('impact'); mood(1); say('Jim Post', 'Did that torch just hit the MOON?!'); await sleep(1.4);
       // the fall
       const fallT = 3.4, moonScale = p => 0.08 * p.distanceTo(cine.pos);
       const mg = m.glow, mg0 = mg && mg.position ? mg.position.clone() : null;
@@ -516,7 +518,7 @@ export function createFinale(env) {
         if (Math.random() < 0.5) spawn(p, { tex: smokeTex, color: 0xffb060, add: true, life: 1.1, a: moonScale(p) * 0.7, b: moonScale(p) * 1.6, op: 0.7 });
       }, u => u);
       // splash
-      sfx('boom'); flash('#bfe3ff', 0.7, 0.55);
+      sfx('boom'); hit('impact'); mood(0); flash('#bfe3ff', 0.7, 0.55);
       const spl = SPLASH.clone();
       for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, v = 8 + Math.random() * 20; spawn(spl.clone().add(V(0, 8, 0)), { color: 0xcfeaff, add: true, life: 1.6 + Math.random() * 1.5, a: 4, b: 1, v: V(Math.cos(a) * v * 0.6, 14 + Math.random() * 26, Math.sin(a) * v * 0.6), g: -22, op: 0.8 }); }
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48), new THREE.MeshBasicMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, fog: false, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(spl).add(V(0, 0.2, 0)); add(ring);
@@ -524,6 +526,7 @@ export function createFinale(env) {
       await tween(1.8, u => { const p = SPLASH.clone().add(V(0, lerp(9, 1.5, u), 0)); m.sprite.position.copy(p); m.sprite.scale.setScalar(moonScale(p)); if (mg && mg.position) mg.position.copy(p); }, easeOut);
       say('Jim Post', '…the moon is in the ocean.'); await sleep(1.8);
       // the astronaut rises out of the sea and tows it home
+      hit('riser');
       const rocket = new THREE.Group(), wht = std(0xf4f4f4, { roughness: 0.4 }), red = std(0xd9342b);
       rocket.add(mesh(new THREE.CylinderGeometry(1.1, 1.3, 6.2, 14), wht, 0, 3.1, 0, false)); rocket.add(mesh(new THREE.ConeGeometry(1.1, 2.6, 14), red, 0, 7.5, 0, false));
       for (let i = 0; i < 3; i++) { const f = mesh(new THREE.BoxGeometry(0.2, 2.2, 1.6), red, 0, 1.2, 0, false); const hold = new THREE.Group(); hold.rotation.y = i * 2.094; f.position.set(1.5, 1.1, 0); hold.add(f); rocket.add(hold); }
@@ -554,7 +557,7 @@ export function createFinale(env) {
       await tween(2.2, u => { rocket.position.addScaledVector(travel, 1.5 + u * 5); rocket.scale.setScalar(2.6 * (1 - u * 0.9)); }, u => u);
       dropObj(rocket); dropObj(rope);
       shot(() => ({ p: V(L.x - 1.6, 1.2, L.z - 3.2), l: V(L.x - 0.5, 2.2, L.z), fov: 55 }), { rate: 1.6 });
-      w.cheer = 1; sfx('win'); await sleep(1.4); w.cheer = 0; w.pose({ rx: -3.0, rz: -0.12 }); hush();
+      mood(3); hit('impact'); w.cheer = 1; sfx('win'); await sleep(1.4); w.cheer = 0; w.pose({ rx: -3.0, rz: -0.12 }); hush();
       await jim(`${win.name}. You are the Sole Survivor!`, 3.2);
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('What a Final Tribal that was!', 3.0);
@@ -562,6 +565,7 @@ export function createFinale(env) {
     }
 
     /* ===== 4. the boat ===== */
+    mood(2);
     const castIds = [...D.cast.map(c => c.id)], jurors = D.jurors;
     let boat, jet, jimSeat, wTorchActor = null;
     if (at('boat')) {
@@ -602,7 +606,7 @@ export function createFinale(env) {
       shot(chase, { rate: 2.6 }); await sleep(3.4);
       const vic = PL.victim, vAv = vic && boatAv[vic.id];
       if (vAv) {
-        say('Jim Post', 'Big wave ahead!'); sfx('boom');
+        mood(0); say('Jim Post', 'Big wave ahead!'); sfx('boom');
         await tween(0.5, u => { lurch = Math.sin(u * Math.PI) * 0.4; }, u => u); lurch = 0;
         const w0 = vAv.getWorldPosition(V(0, 0, 0)), side = V(dirV.z, 0, -dirV.x);
         curScene.attach(vAv); temp.push([curScene, vAv]);
@@ -618,7 +622,7 @@ export function createFinale(env) {
           vAv.position.y = -0.25 + Math.sin(T * 5) * 0.12; vAv.rotation.z = Math.sin(T * 9) * 0.18;
         }, u => u);
         say('Jim Post', '…Shark.'); await sleep(0.9);
-        sfx('boom'); say('Shark', 'CHOMP!');
+        sfx('boom'); hit('impact'); say('Shark', 'CHOMP!');
         await tween(0.5, u => { shk.position.y = -0.35 + Math.sin(u * Math.PI) * 2.2; shk.rotation.x = -Math.sin(u * Math.PI) * 0.7; }, u => u);
         const sandal = mesh(new THREE.BoxGeometry(0.3, 0.06, 0.12), std(0x8a5a2e), 0, 0, 0, false); add(sandal);
         sparks(vp.clone().add(V(0, 1, 0)), 20, 0xcfeaff, 6);
@@ -630,7 +634,7 @@ export function createFinale(env) {
         await tween(1.2, u => { ring.position.set(vp.x, lerp(12, 0.0, u * u), vp.z); }, u => u);
         await sleep(1.4); dropObj(shk);
         await tween(0.8, u => { ring.position.y = u * 14; vAv.position.y = -0.25 + u * 14; }, u => u); vAv.visible = false; dropObj(ring);
-        say('Jim Post', `${vic.name} will be fine. Probably. Everyone else, hold on!`); sfx('good'); await sleep(2.6); hush();
+        mood(2); say('Jim Post', `${vic.name} will be fine. Probably. Everyone else, hold on!`); sfx('good'); await sleep(2.6); hush();
         shot(chase, { cut: true, rate: 2.6 });
       }
       for (let k = 0; k < 40; k++) { chaseK = k / 40; await sleep(0.1); }
@@ -641,6 +645,7 @@ export function createFinale(env) {
     /* ===== 5. the globe ===== */
     let gs, globe;
     if (at('globe')) {
+      mood(3); hit('riser');
       gs = new THREE.Scene(); gs.background = new THREE.Color(0x02030a);
       const stars = new THREE.BufferGeometry(), pts = []; for (let i = 0; i < 700; i++) { const v = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(60 + Math.random() * 20); pts.push(v.x, v.y, v.z); }
       stars.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); gs.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, sizeAttenuation: true })));
@@ -701,7 +706,7 @@ export function createFinale(env) {
       for (const a of cast.concat([wn])) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }
       shot(() => ({ p: V(0, 6.4, 33), l: V(0, 9, 16), fov: 58 }), { cut: true });
       await fadeTo('#000', 0, 0.9);
-      await jim('Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
+      hit('impact'); mood(3); await jim('Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
       shot(() => ({ p: V(0, 5.0, 25), l: V(0, 8.5, 16.5), fov: 52 }), { rate: 1.3 });
       cast.forEach(a => { a.pose(null); }); sfx('win');
       wn.pose({ rx: -3.0, rz: -0.12 });
@@ -736,7 +741,7 @@ export function createFinale(env) {
       if (lostA.length) {
         facts_.arrested = lost.map(c => c.name);
         shot(() => ({ p: V(-4, 9, 40), l: V(-6, 5.5, 20), fov: 58 }), { rate: 1.2 });
-        await jim('And now, a quick word about those snuffed torches.', 2.6);
+        mood(1); await jim('And now, a quick word about those snuffed torches.', 2.6);
         const pb = makePoliceBoat(); ns.add(pb); pb.position.set(-110, -0.1, 25); pb.rotation.y = Math.PI / 2; sfx('bad');
         frame(() => { const f = Math.sin(T * 16) > 0; pb.userData.red.material.opacity = f ? 1 : 0.1; pb.userData.blue.material.opacity = f ? 0.1 : 1; return !pb.parent; });
         const sirenId = setInterval(() => { if (live && !aborted) sfx('bad'); }, 900);
@@ -753,7 +758,7 @@ export function createFinale(env) {
         const slots = lostA.map((L2, i) => V(dock.x, 0, 14 + i * 1.5));
         await Promise.all([...lostA.map((L2, i) => L2.walk(slots[i].x, slots[i].z, 2.8)), ...cops.slice(0, lostA.length).map((c, i) => c.walk(slots[i].x + 1.3, slots[i].z, 3.0))]);
         shot(() => ({ p: V(-4, 9, 36), l: V(-24, 3.5, 16), fov: 60 }), { rate: 1.8 });
-        hush(); say('NYPD', 'ONE. TWO. THREE!'); sfx('whoosh'); await sleep(1.6);
+        hush(); mood(2); say('NYPD', 'ONE. TWO. THREE!'); sfx('whoosh'); await sleep(1.6);
         const from = lostA.map(L2 => L2.av.position.clone()), to = lostA.map((L2, i) => V(-27 - (i % 3) * 2.6, 0.1, 10 + i * 2.2));
         lostA.forEach(L2 => L2.pose({ lx: -3.1, rx: -3.1, lz: 0.6, rz: -0.6 }));
         const T0 = T;
@@ -775,18 +780,68 @@ export function createFinale(env) {
       // only in New York
       { const rat = makeRat(); add(rat); rat.position.set(-18, 4.8, 28); rat.rotation.y = 0;
         shot(() => ({ p: V(0, 7.5, 40), l: V(0, 5.5, 24), fov: 56 }), { rate: 1.4 });
-        say('Narrator', 'Only in New York: a rat with a slice of pizza.'); sfx('pop');
+        mood(1); say('Narrator', 'Only in New York: a rat with a slice of pizza.'); sfx('pop');
         await tween(4.2, u => { rat.position.set(lerp(-18, 18, u), 4.8 + Math.abs(Math.sin(u * 60)) * 0.12, 27.5 - u * 3); rat.rotation.y = 0; }, u => u); dropObj(rat); hush(); }
       // the pull back, the skyline, the title
       for (const a of cast) { a.clap = 0; a.cheer = 0; a.wave = 1; a.swingR = false; a.pose({ rx: 0, rz: 0 }); a.wave = 1; }
       if (vA) vA.wave = 0;
-      sfx('win'); say('Jim Post', 'Thank you for playing Final Tribal.');
+      mood(3); hit('riser'); sfx('win'); say('Jim Post', 'Thank you for playing Final Tribal.');
       shot(() => ({ p: V(0, 26, 96), l: V(0, 34, 0), fov: 58 }), { rate: 0.8, raw: true });
       await sleep(4.2); hush();
       shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
       await sleep(2.0);
-      await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 5.2).catch(() => {});
-      await fadeTo('#000', 1, 1.6);
+      hit('impact'); await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 3.6).catch(() => {});
+      // the Statue of Liberty becomes the winner
+      if (win) {
+        const S = 22, PED = 27.4, fd2 = D.finalists.find(f => f.id === win.id), eio = u => u * u * (3 - 2 * u);
+        mood(2); say('Jim Post', 'Wait… the statue. Something is happening to the statue.'); sfx('magic');
+        shot(() => ({ p: V(0, 44, 128), l: V(0, 50, 0), fov: 58 }), { rate: 1.6, raw: true }); await sleep(1.8);
+        const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff0b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); aura.position.set(0, 48, 3); add(aura, ns);
+        const pillar = add(mesh(new THREE.CylinderGeometry(3, 11, 300, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 0, 150, 0, false), ns);
+        hit('riser'); mood(3);
+        await tween(2.8, u => { aura.scale.setScalar(8 + u * u * 190); aura.material.opacity = Math.min(1, u * 1.7); pillar.material.opacity = u * 0.55; if (Math.random() < 0.7) sparks(V((Math.random() - 0.5) * 16, 28 + Math.random() * 40, (Math.random() - 0.5) * 8), 4, 0xfff0b0, 7); }, u => u);
+        flash('#ffffff', 1.4, 1); hit('impact'); sfx('boom');
+        lib.children.forEach(c => { if (c.position.y > 27.5) c.visible = false; });
+        const gold = std(0xe9b838, { metalness: 0.85, roughness: 0.3 }); gold.emissive = new THREE.Color(0x4a3000);
+        const ws = makeActor('liberty-' + win.id, win.color, fd2 && fd2.look, 0, 0, 0, Math.PI, ns);
+        ws.av.traverse(o => { if (o.isMesh) o.material = gold; });
+        ws.hold(win.color); ws.pose({ rx: -3.05, rz: -0.12 }); ws.av.scale.setScalar(S); ws.gy = PED + 0.93 * (S - 1);
+        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 380; const g2 = cv.getContext('2d');
+        g2.fillStyle = '#948f82'; g2.fillRect(0, 0, 512, 380); for (let i = 0; i < 900; i++) { g2.fillStyle = `rgba(${60 + Math.random() * 80},${55 + Math.random() * 80},${50 + Math.random() * 70},.18)`; g2.fillRect(Math.random() * 512, Math.random() * 380, 3, 3); }
+        g2.textAlign = 'center'; g2.textBaseline = 'middle';
+        const carve = (txt, y, size) => { let fs = size; g2.font = `700 ${fs}px Georgia, serif`; while (g2.measureText(txt).width > 450 && fs > 24) { fs -= 3; g2.font = `700 ${fs}px Georgia, serif`; } g2.fillStyle = 'rgba(255,255,255,.55)'; g2.fillText(txt, 257, y + 3); g2.fillStyle = '#2b2722'; g2.fillText(txt, 256, y); };
+        carve('SOLE SURVIVOR', 70, 44); carve(win.name.toUpperCase(), 190, 78); carve((D.name || '').toUpperCase(), 310, 34);
+        const ptex = new THREE.CanvasTexture(cv); ptex.colorSpace = THREE.SRGBColorSpace;
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 8.5), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.95 })); plate.position.set(0, 19.8, 7.6); add(plate, ns);
+        const spot = new THREE.PointLight(0xffe2a0, 900, 160); spot.position.set(0, 55, 30); add(spot, ns);
+        await tween(1.6, u => { aura.material.opacity = 1 - u; pillar.material.opacity = 0.55 * (1 - u); aura.scale.setScalar(200 + u * 120); }, u => u);
+        sfx('win'); say('Jim Post', `${win.name}. Sole Survivor. Forever.`);
+        shot(() => ({ p: V(Math.sin(T * 0.25) * 40, 36, 124 + Math.cos(T * 0.25) * 8), l: V(0, 52, 0), fov: 62 }), { rate: 1.2, raw: true }); await sleep(4.2);
+        say('Jim Post', '…is it moving?!'); sfx('pop');
+        await ws.turn(Math.PI / 2, 1.3); await sleep(0.5);
+        let wading = true, tt = 0, nextStep = 0;
+        frame(dt => {
+          if (!wading) return true; tt += dt;
+          const k = Math.min(1, Math.max(0, (ws.x - 12) / 16)), sink = ws.x > 38 ? Math.min(10, (ws.x - 38) * 0.45) : 0;
+          ws.gy = lerp(PED, 0, eio(k)) + 0.93 * (S - 1) - sink;
+          if (tt > nextStep && ws.mv > 0.5) { nextStep = tt + 0.85; sfx('boom'); if (ws.x > 30) sparks(V(ws.x + 2, 1, 0), 26, 0xcfeaff, 12); }
+          return false;
+        });
+        shot(() => ({ p: V(ws.x * 0.42, 42, 150), l: V(ws.x * 0.7 + 4, 38, 0), fov: 60 }), { rate: 1.2, raw: true });
+        hit('riser'); mood(3);
+        say('Jim Post', 'Lady Liberty never did that. Walk it off, champ!');
+        await ws.walk(72, 0, 6.2);
+        say('Jim Post', 'Is he… going into the ocean?'); ws.walk(140, 0, 5.4).catch(() => {});
+        const wv = new THREE.Group(), wmat = new THREE.MeshBasicMaterial({ color: 0x2a7fc8, transparent: true, opacity: 0.9, side: THREE.DoubleSide, fog: false });
+        const wbody = new THREE.Mesh(new THREE.BoxGeometry(26, 1, 620), wmat), crest = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 620), new THREE.MeshBasicMaterial({ color: 0xf2fbff, side: THREE.DoubleSide, fog: false }));
+        wv.add(wbody, crest); add(wv, ns); wv.position.set(260, 0, 0);
+        shot(() => ({ p: V(28, 48, 150), l: V(70, 40, 0), fov: 62 }), { rate: 1.4, raw: true });
+        await sleep(2.2); sfx('boom'); hit('impact'); say('Jim Post', 'TIDAL WAVE!');
+        let faded = false;
+        await tween(6.0, u => { const e = eio(u), h = lerp(2, 170, Math.min(1, u * 1.5)); wv.position.x = lerp(260, -150, e); wbody.scale.y = h; wbody.position.y = h / 2; crest.position.set(-12, h + 1, 0); if (!faded && u > 0.55) { faded = true; fadeTo('#1b6fb4', 1, 1.0); } if (Math.random() < 0.5) sparks(V(wv.position.x - 14, h * 0.8, (Math.random() - 0.5) * 120), 3, 0xe8f7ff, 10); }, u => u);
+        wading = false; hush(); sfx('boom');
+        await fadeTo('#000', 1, 1.2);
+      } else await fadeTo('#000', 1, 1.6);
     }
     return 'done';
   }

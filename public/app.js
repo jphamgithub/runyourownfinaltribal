@@ -1449,6 +1449,8 @@ const sfxF = n => { try { if (window.RYO) window.RYO.sfx(n); } catch (e) { /* ig
 let preCine = null;
 const finale = createFinale({
   scene, camera, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, esc,
+  isHost: () => !!(S && S.me && S.me.isHost),
+  mood: n => { try { window.RYO && window.RYO.musicMood(n); } catch (e) { /* no sound */ } }, hit: k => { try { window.RYO && window.RYO.musicHit(k); } catch (e) { /* no sound */ } },
   getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; }, sfx: sfxF,
   beginCine: () => {
     preCine = { mode: ctl.mode, view };

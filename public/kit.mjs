@@ -70,17 +70,35 @@ export function createKit() {
     const n = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n);
     const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; fl.type = type; fl.frequency.value = f; v.gain.value = g; s.connect(fl); fl.connect(v); v.connect(mus); s.start(t);
   }
+  let mood = 2;   // 0 tense and sparse, 1 driving, 2 big, 3 all out
   function estep(st, i, t) {   // the finale, one eighth note at a time
-    const e = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16, r = st.root;
-    if (k % 2 === 0) mdrum(t, 0.85, 52);                                  // kick
-    if (k % 8 === 4) { mnoise(t, 0.16, 0.5, 1800); mnote(MIDI(r + 12), 0.1, 'triangle', 0.1, t); }   // snare / clap
-    mnoise(t, 0.04, k % 2 ? 0.11 : 0.06, 7000);                          // hats, open on the offbeat
-    mnote(MIDI(r + ch[0] - 24 + (k % 4 === 3 ? 12 : 0)), e * 0.9, 'sawtooth', 0.15, t);   // driving bass
-    mnote(MIDI(r + ch[0] + 12 + st.arp[k % 8]), e * 0.8, 'square', 0.034, t);             // arpeggio
-    if (k === 0 || k === 3 || k === 6 || k === 8 || k === 11 || k === 14) ch.forEach(c => mnote(MIDI(r + c), e * 1.6, 'sawtooth', 0.04, t));   // brass stabs
-    if (k === 0 && bar === 0) { mnoise(t, 1.4, 0.3, 5000); mdrum(t, 1, 40); }   // a crash every four bars
-    if (bar === 3 && k >= 12) mnoise(t, 0.05, 0.12, 3000);                       // fill into the turn
-    if (k % 4 === 0) mnote(MIDI(r + ch[2] + 24 + (bar % 2 ? 0 : 5)), e * 3.4, 'triangle', 0.05, t);   // a ringing lead line
+    const e = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16, r = st.root, M = mood;
+    if (M === 0) {   // tension: a heartbeat, a low pulse and a dark ringing note
+      if (k % 4 === 0) mdrum(t, 0.7, 48); if (k === 0) mnote(MIDI(r + ch[0] - 24), e * 14, 'sawtooth', 0.07, t);
+      if (k % 8 === 6) mnote(MIDI(r + ch[1] + 12), e * 2.5, 'triangle', 0.05, t); if (k % 4 === 2) mnoise(t, 0.03, 0.05, 6500);
+      return;
+    }
+    if (k % 2 === 0 || (M >= 3 && k % 4 === 3)) mdrum(t, 0.85, 52);                              // kick, with a stutter at the top level
+    if (k % 8 === 4 || (M >= 2 && k % 8 === 7)) { mnoise(t, 0.16, 0.5, 1800); mnote(MIDI(r + 12), 0.1, 'triangle', 0.1, t); }   // snare / clap
+    mnoise(t, 0.04, k % 2 ? 0.11 : 0.06, 7000);                                                  // hats
+    mnote(MIDI(r + ch[0] - 24 + (k % 4 === 3 ? 12 : 0)), e * 0.9, 'sawtooth', M >= 3 ? 0.2 : 0.15, t);   // driving bass
+    if (M >= 3) mnote(MIDI(r + ch[0] - 12), e * 0.9, 'sawtooth', 0.07, t);
+    mnote(MIDI(r + ch[0] + 12 + st.arp[k % 8] + (M >= 3 && bar % 2 ? 12 : 0)), e * 0.8, 'square', M >= 2 ? 0.04 : 0.025, t);   // arpeggio
+    if (M >= 2 && k % 2 === 1) mnote(MIDI(r + ch[0] + 24 + st.arp[(k + 3) % 8]), e * 0.5, 'square', 0.02, t);
+    if (k === 0 || k === 3 || k === 6 || k === 8 || k === 11 || k === 14) ch.forEach(c => mnote(MIDI(r + c), e * 1.6, 'sawtooth', M >= 2 ? 0.05 : 0.03, t));   // brass stabs
+    if (k === 0 && (bar === 0 || M >= 3)) { mnoise(t, 1.4, 0.3, 5000); mdrum(t, 1, 40); }          // crashes
+    if (bar === 3 && k >= 12) mnoise(t, 0.05, 0.12, 3000);                                       // fill into the turn
+    if (M >= 2 && k % 4 === 0) mnote(MIDI(r + ch[2] + 24 + (bar % 2 ? 0 : 5)), e * 3.4, 'triangle', 0.05, t);   // a ringing lead line
+    if (M >= 3 && k % 2 === 0) mnote(MIDI(r + ch[1] + 36), e * 1.2, 'triangle', 0.045, t);        // a high shimmer
+  }
+  function hitFx(kind) {   // one-off cues over the music: a rising riser, or a huge impact
+    if (!ac || !mus) return; const t = ac.currentTime + 0.02;
+    if (kind === 'riser') {
+      const n = Math.floor(ac.sampleRate * 2.6), b = ac.createBuffer(1, n, ac.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = Math.random() * 2 - 1;
+      const sn = ac.createBufferSource(), fl = ac.createBiquadFilter(), v = ac.createGain(); sn.buffer = b; fl.type = 'bandpass'; fl.Q.value = 2; fl.frequency.setValueAtTime(300, t); fl.frequency.exponentialRampToValueAtTime(9000, t + 2.5);
+      v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.6, t + 2.4); v.gain.linearRampToValueAtTime(0.0001, t + 2.6); sn.connect(fl); fl.connect(v); v.connect(mus); sn.start(t);
+      const o = ac.createOscillator(), ov = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(880, t + 2.5); ov.gain.setValueAtTime(0.0001, t); ov.gain.exponentialRampToValueAtTime(0.16, t + 2.4); ov.gain.linearRampToValueAtTime(0.0001, t + 2.6); o.connect(ov); ov.connect(mus); o.start(t); o.stop(t + 2.7);
+    } else { mdrum(t, 1.4, 38); mdrum(t + 0.02, 1, 60); mnoise(t, 1.8, 0.5, 3500); mnote(MIDI(40), 1.4, 'sawtooth', 0.25, t); }
   }
   function astep(st, i, t) {
     const eighth = 30 / st.bpm, bar = Math.floor(i / 32) % st.chords.length, ch = st.chords[bar], k = i % 32;
@@ -211,7 +229,9 @@ export function createKit() {
   }
   function detach() { musStyle = null; musStop(); offHandlers.forEach(f => f()); offHandlers = []; if (btn) btn.remove(); if (pop) pop.remove(); btn = pop = host = null; }
   let prevStyle = null;
-  const musicTo = name => { if (!STYLES[name]) return; if (!prevStyle) prevStyle = musStyle || ''; musStop(); musStyle = name; musSync(); };
+  const musicMood = n => { mood = Math.max(0, Math.min(3, n | 0)); if (ac && mus && musStyle === 'epic') { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setTargetAtTime(0.55 + mood * 0.12, ac.currentTime, 0.6); } catch (e) { /* ignore */ } } };
+  const musicHit = k => { try { hitFx(k); } catch (e) { /* ignore */ } };
+  const musicTo = name => { if (!STYLES[name]) return; if (!prevStyle) prevStyle = musStyle || ''; mood = 1; musStop(); musStyle = name; musSync(); };
   const musicBack = () => { if (prevStyle == null) return; musStop(); musStyle = prevStyle || null; prevStyle = null; musSync(); };
-  return { attach, detach, sfx, musicTo, musicBack, get calm() { return !!S.calm; }, get settings() { return S; } };
+  return { attach, detach, sfx, musicTo, musicBack, musicMood, musicHit, get calm() { return !!S.calm; }, get settings() { return S; } };
 }
