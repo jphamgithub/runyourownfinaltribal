@@ -708,12 +708,12 @@ const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.
 const irisMat = new THREE.MeshBasicMaterial({ color: 0x20140c });
 
 // kind 'host' = the stand-in host who keeps an empty hot seat warm
-function makeAvatar(id, color, look, kind = 'player') {
+function makeAvatar(id, color, look, kind = 'player', swim = false) {
   const stand = kind === 'walker', host = kind === 'host', L = host ? { build: 'm', skin: 1, hair: 0, hairColor: 5 } : cleanLook(look);
   const b = L.build, M = b === 'm', h = hashOf(id);
   const skin = std(SKIN[L.skin], { roughness: 0.55 });
   const top = std(host ? 0x86a9d2 : new THREE.Color(color), { roughness: 0.8 });
-  const bottoms = std(host ? 0xb39a6e : [0x34465a, 0xc2a878, 0x4a3b2a, 0x5e6446][h % 4], { roughness: 0.9 });
+  const bottoms = std(host ? 0xb39a6e : swim ? new THREE.Color(color).offsetHSL(0.02, 0.1, 0.05) : [0x34465a, 0xc2a878, 0x4a3b2a, 0x5e6446][h % 4], { roughness: swim ? 0.4 : 0.9 });
   const hair = std(HAIRC[L.hairColor], { roughness: 0.85 });
   const buff = std(new THREE.Color(color).offsetHSL(0, 0.05, 0.1));
   const irises = [], lids = [];
@@ -721,18 +721,20 @@ function makeAvatar(id, color, look, kind = 'player') {
   const put = (parent, geo, mat, x, y, z, cast = false) => { const m = mesh(geo, mat, x, y, z, cast); parent.add(m); return m; };
 
   const legsG = [], armsG = []; let torso;
+  const bikiniTop = () => { const bk = std(new THREE.Color(color).offsetHSL(0.02, 0.1, 0.05), { roughness: 0.4 }), cy = M ? 0.5 : 0.48, cs = M ? 1.22 : 1.12; for (const s of [-1, 1]) { const c = put(upper, AG.delt, bk, s * 0.075 * cs, cy, 0.105); c.scale.set(0.075, 0.062, 0.06); } const tb = put(upper, new THREE.TorusGeometry(0.205, 0.011, 6, 20), bk, 0, cy, 0); tb.rotation.x = Math.PI / 2; tb.scale.set(cs, 0.72, 1); };
   const sx = M ? 0.33 : 0.245, arm = host ? top : skin;
   if (!stand) {
   // legs (origin = seat surface, facing +z)
   put(g, AG.hips, bottoms, 0, 0.07, 0.02);
   for (const s of [-1, 1]) {
-    const th = put(g, AG.thigh[b], M || host ? bottoms : skin, s * 0.1, 0.07, 0.2, true); th.rotation.x = Math.PI / 2;
-    if (!M && !host) { const sh = put(g, AG.shorts, bottoms, s * 0.1, 0.07, 0.07); sh.rotation.x = Math.PI / 2; }
+    const th = put(g, AG.thigh[b], (M || host) && !swim ? bottoms : skin, s * 0.1, 0.07, 0.2, true); th.rotation.x = Math.PI / 2;
+    if (swim || (!M && !host)) { const sh = put(g, AG.shorts, bottoms, s * 0.1, 0.07, 0.07); sh.rotation.x = Math.PI / 2; }
     put(g, AG.shin, host ? bottoms : skin, s * 0.1, -0.17, 0.41);
     put(g, AG.foot, std(host ? 0x4a3020 : 0x2a1c12), s * 0.1, -0.44, 0.47);
   }
   // torso
-  torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  torso = put(upper, AG.torso[b], swim ? skin : top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  if (swim) bikiniTop();
   if (host) put(upper, AG.collar, top, 0, 0.76, 0.012).rotation.x = Math.PI / 2;
   // arms resting on the knees
   for (const s of [-1, 1]) {
@@ -748,12 +750,13 @@ function makeAvatar(id, color, look, kind = 'player') {
   put(g, AG.hips, bottoms, 0, 0.07, 0.0);
   for (const s of [-1, 1]) {
     const lg = new THREE.Group(); lg.position.set(s * 0.1, 0.05, 0); g.add(lg); legsG.push(lg);
-    put(lg, AG.thigh[b], M ? bottoms : skin, 0, -0.23, 0, true);
-    if (!M) put(lg, AG.shorts, bottoms, 0, -0.07, 0);
+    put(lg, AG.thigh[b], M && !swim ? bottoms : skin, 0, -0.23, 0, true);
+    if (!M || swim) put(lg, AG.shorts, bottoms, 0, -0.07, 0).scale.set(1, 0.6, 1);
     put(lg, AG.shin, skin, 0, -0.67, 0.0);
     put(lg, AG.foot, std(0x2a1c12), 0, -0.9, 0.06);
   }
-  torso = put(upper, AG.torso[b], top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  torso = put(upper, AG.torso[b], swim ? skin : top, 0, 0.05, 0, true); torso.scale.set(M ? 1.22 : 1.12, 1, 0.7);
+  if (swim) bikiniTop();
   for (const s of [-1, 1]) {
     put(upper, AG.delt, skin, s * sx, 0.66, 0).scale.setScalar(M ? 0.078 : 0.058);
     const ag = new THREE.Group(); ag.position.set(s * (sx + 0.01), 0.66, 0); upper.add(ag); armsG.push(ag);
