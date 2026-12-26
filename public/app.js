@@ -1430,6 +1430,7 @@ const hotAvatars = [], juryAvatars = new Map();
 let hotSig = null, jurySig = null;
 
 function syncScene() {
+  try { const c = window.RYO_CHAT; if (c && /^tribal/.test(c.room())) chatRoom(tribalRoom(), 'Tribal'); } catch (e) { /* chat not ready */ }
   syncTorches(); syncEmotes(); setTimeout(paintOnline, 0);
   syncMoon(); syncSand();
   setTimeout(applyCrown, 0);
@@ -2746,7 +2747,8 @@ const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.h
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
 const chatRoom = (r, l) => { try { window.RYO_CHAT && window.RYO_CHAT.setRoom(r, l); } catch (e) { /* chat not ready */ } };
 function showHub() { if (!HUB_ON) return; chatRoom('hub', 'Lobby'); sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); rangeGame.stop(); polishGame.stop(); chessGame.stop(); wordsGame.stop(); opsGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
-function enterTribal() { chatRoom('tribal', 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
+const tribalRoom = () => (S && S.season && S.season.id ? 'tribal:' + S.season.id : 'tribal');
+function enterTribal() { chatRoom(tribalRoom(), 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { chatRoom('steps', 'Steps'); hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
   THREE, makeAvatar, toast, getMe: () => (S && S.me) || null,

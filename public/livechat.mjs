@@ -149,5 +149,5 @@ export function createLiveChat(opts = {}) {
     if (open) show(false); title(); badge(); pull().then(schedule);
   }
   title();
-  return { setRoom, open: () => show(true), close: () => show(false), refresh: () => { chrome(); return pull(); } };
+  return { setRoom, room: () => room, open: () => show(true), close: () => show(false), refresh: () => { chrome(); return pull(); } };
 }

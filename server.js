@@ -300,7 +300,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/look', handle(async (req, res, me, b) => { await E.updateLook(store, me, b.look); }));
   // ---- live chat, one room per game: anyone can read, anyone can post (guests pick a nickname); admins can remove messages ----
   const ROOMS = new Set(['hub', 'tribal', 'steps', 'sim', 'shave', 'clip', 'romeo', 'zone', 'bag', 'polish', 'chess', 'words', 'ops', 'range']);
-  const roomOf = v => (ROOMS.has(String(v || '')) ? String(v) : 'hub');
+  const roomOf = v => (ROOMS.has(String(v || '')) || /^tribal:[A-Za-z0-9_-]{3,48}$/.test(String(v || '')) ? String(v) : 'hub');
   const lcRate = new Map();
   const lcRow = r => ({ id: r.id, name: r.name, guest: !!r.guest, text: r.text, at: r.at, mine: false });
   app.get('/api/livechat', async (req, res) => {
