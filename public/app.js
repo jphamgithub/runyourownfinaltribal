@@ -656,7 +656,7 @@ const bannerGroup = new THREE.Group(); bannerGroup.visible = false; scene.add(ba
   const back = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.5), mat); back.position.set(0, 3.55, 8.6); bannerGroup.add(back);
   for (const x of [-4.1, 4.1]) bannerGroup.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5), std(0xb89a62), x, 4.6, 8.3));
 }
-const seenKey = () => 'ryoft-seen-' + (S && S.season ? S.season.id || S.season.code : '');
+const seenKey = () => 'ryoft-seen-' + (S && S.season ? (S.season.id || S.season.code) + '-' + (S.season.endedAt || '') : '');
 function seenResults() { try { return !!(S && S.season && S.season.endedAt && pref.get(seenKey())); } catch (e) { return false; } }
 function updateBanner() {
   bannerGroup.visible = !!S.season;
