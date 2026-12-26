@@ -12,6 +12,7 @@ import { createOps } from './ops.mjs';
 import { createKit } from './kit.mjs';
 import { createWords } from './words.mjs';
 import { createLiveChat } from './livechat.mjs';
+import { createFinale } from './finale.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, sendHostNote, replyHostNote, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -78,7 +79,7 @@ function realApi() {
     mySeat: role => call('POST', sp('myseat'), { role }),
     join: code => call('POST', sp('join'), { code }),
     joinCode: (code, watch) => call('POST', 'join', { code, watch: !!watch }),
-    savePitch: text => call('POST', sp('pitch'), { text }),
+    savePitch: (text, parting, victory) => call('POST', sp('pitch'), { text, parting, victory }),
     ask: (text, toId) => call('POST', sp('question'), { text, toId }),
     answer: (questionId, text) => call('POST', sp('answer'), { questionId, text }),
     vote: (finalistId, drawing, change) => call('POST', sp('vote'), { finalistId, drawing, change: !!change }),
@@ -148,7 +149,7 @@ function demoApi() {
     mySeat: run(async r => await setMySeat(store, me(), api.seasonId, r)),
     join: run(async code => await joinSeason(store, me(), api.seasonId, code)),
     joinCode: run(async (code, watch) => { api.seasonId = await joinByCode(store, me(), code, watch ? 'spectator' : 'jury'); }),
-    savePitch: run(async t => await savePitch(store, me(), api.seasonId, t)),
+    savePitch: run(async (t, pa, vi) => await savePitch(store, me(), api.seasonId, t, pa, vi)),
     ask: run(async (t, to) => await askQuestion(store, me(), api.seasonId, t, to)),
     setBanner: run(async t => await setBanner(store, me(), api.seasonId, t)),
     claimIdol: run(async () => await claimIdol(store, me(), api.seasonId)),
@@ -214,6 +215,8 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0d1526, 0.0085);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
 const clock = new THREE.Clock();
+let renderScene = scene, cineOn = false;
+const cine = { pos: new THREE.Vector3(0, 3, 12), look: new THREE.Vector3(0, 1.5, 0), fov: 55 };
 const flames = [];
 const pickables = [];
 
@@ -1412,21 +1415,39 @@ function openHighlights() {
   const f = se.final, st = se.story || {};
   const headline = f.winners.length === 1 ? `${esc(f.winners[0])} is the Sole Survivor!` : f.top ? `It's a tie: ${f.winners.map(esc).join(' &amp; ')}` : 'No votes were cast.';
   const qa = (se.questions || []).filter(q => q.answers.length);
-  openModal(`<h2>Season highlights</h2><p class="sub">${esc(se.name)}</p>
+  openModal(`<h2>Season highlights</h2><p class="sub">${esc(se.name)} <button class="btn ghost sm" id="finAgain" type="button">🎬 Watch the finale again</button></p>
     <div class="hl"><h3>${headline}</h3><ol class="lb">${f.rows.map(r => `<li><span>${esc(r.name)}</span><b>${r.n} vote${r.n === 1 ? '' : 's'}</b></li>`).join('')}</ol></div>
     <h3>Tribal trivia</h3><ul class="hlist">
       <li>🗿 Hidden idol: ${st.idolHolder ? `found by <b>${esc(st.idolFoundBy || st.idolHolder)}</b>${st.idolHolder !== st.idolFoundBy && st.idolFoundBy ? `, held by <b>${esc(st.idolHolder)}</b>` : ''}${st.idolPlayed ? ' and <b>played</b> for an extra vote' : ', never played'}` : 'nobody ever found it'}</li>
       <li>🧀 Bites taken out of the moon: <b>${st.moonBites || 0}</b>${se.moon && se.moon.astro ? ' — and an astronaut is still watching from the corner' : ''}</li>
+      ${(() => { const fx = finale.facts(se.id, S.jurors, S.finalists, S.results || []); return fx ? `<li>🦈 Final-night shark attack survivor: <b>${esc(fx.victim || 'nobody (lucky jury)')}</b> (now on crutches, still clapping)</li><li>🚔 Arrested at the Statue of Liberty: <b>${esc(fx.arrested.join(', ') || 'nobody')}</b></li><li>🦅 Hat stolen by a seagull: <b>${esc(fx.hat || 'nobody')}</b> · 🥥 Coconuts that hit the host: <b>1</b> · 🐀 Pizza rats spotted: <b>1</b></li>` : ''; })()}
       <li>✍ Messages left in the sand: <b>${st.sandCount || 0}</b></li>
       <li>🔥 Fastest fire-maker: <b>${esc((S.leaderboard[0] || {}).name || '—')}</b> · 🏃 Fastest on the course: <b>${esc((S.courseBoard[0] || {}).name || '—')}</b></li></ul>
     ${qa.length ? `<h3>The jury asked…</h3>${qa.map(q => `<div class="conf"><b>${esc(q.jurorName)}${q.toName ? ' → ' + esc(q.toName) : ''}:</b> ${linkify(q.text)}${q.answers.map(a => `<p><i>${esc(a.name)}:</i> ${linkify(a.text)}</p>`).join('')}</div>`).join('')}` : ''}
     ${(se.confessions || []).length ? `<h3>Confessionals</h3>${se.confessions.map(c => `<div class="conf"><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`).join('')}` : ''}`, 'wide');
+  const fa = sheet.querySelector('#finAgain'); if (fa) fa.onclick = () => { closeModal(); playFinale(); };
 }
 /* =========================================================
    SYNC SCENE WITH STATE
    ========================================================= */
 let S = null, view = 'intro';
 const hotAvatars = [], juryAvatars = new Map();
+const sfxF = n => { try { if (window.RYO) window.RYO.sfx(n); } catch (e) { /* ignore */ } };
+let preCine = null;
+const finale = createFinale({
+  scene, camera, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, esc,
+  getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; }, sfx: sfxF,
+  beginCine: () => {
+    preCine = { mode: ctl.mode, view };
+    cineOn = true; ctl.mode = 'cine'; showLabels = false; labelBox.style.display = 'none'; $('#dock').classList.add('hide'); $('#hint').style.display = 'none';
+    cine.pos.copy(camera.position); cine.look.copy(look); cine.fov = camera.fov; rendered = false;
+  },
+  endCine: () => { cineOn = false; renderScene = scene; labelBox.style.display = ''; $('#hint').style.display = ''; $('#dock').classList.remove('hide'); },
+  restoreCamp: () => {
+    const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look); ctl.mode = 'orbit'; ctl.fov = 50; view = 'orbit'; showLabels = true;
+    hotAvatars.forEach(a => { a.visible = true; }); hostMan.visible = true; syncTorches(); renderDock(); rendered = false;
+  }
+});
 let hotSig = null, jurySig = null;
 
 function syncScene() {
@@ -1586,14 +1607,17 @@ function updateCam(dt) {
     }
     const p = roamPose(); camera.position.copy(p.pos); look.copy(p.look);
     fovTarget = camera.aspect < 1 ? 72 : 62;
+  } else if (ctl.mode === 'cine') {
+    camera.position.copy(cine.pos); look.copy(cine.look); fovTarget = cine.fov; ctl.fov = cine.fov;
   } else if (ctl.mode === 'jury' || ctl.mode === 'booth') {
     const p = ctl.mode === 'jury' ? juryPose() : boothPose();
     camera.position.copy(p.pos);
     const dir = p.look.clone().sub(p.pos).normalize().applyAxisAngle(V(0, 1, 0), ctl.yaw);
     dir.y += ctl.pitch; look.copy(p.pos).add(dir.multiplyScalar(10));
   }
-  if (view === 'jury' && ctl.mode !== 'fly') fovTarget = camera.aspect < 1 ? fovFor(5.9, 12.4, 32) : fovFor(6.4, 15, 32);
-  if (view === 'booth') fovTarget = fovFor(1.8, 3, 45);
+  if (ctl.mode === 'cine') { /* the finale owns the lens */ }
+  else if (view === 'jury' && ctl.mode !== 'fly') fovTarget = camera.aspect < 1 ? fovFor(5.9, 12.4, 32) : fovFor(6.4, 15, 32);
+  else if (view === 'booth') fovTarget = fovFor(1.8, 3, 45);
   ctl.fov += (fovTarget - ctl.fov) * Math.min(1, dt * 3);
   if (Math.abs(camera.fov - ctl.fov) > 0.01) { camera.fov = ctl.fov; camera.updateProjectionMatrix(); }
   camera.lookAt(look);
@@ -1713,6 +1737,7 @@ function animate(t, dt) {
       const gl = Math.sin(t * 0.37 + u.phase * 3) * 0.006; for (const i of u.irises) i.position.x += (gl - (i.userData.gx || 0)) , i.userData.gx = gl;
     } u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.025; u.head.rotation.y = Math.sin(t * 0.4 + u.phase * 2) * 0.35; };
   hotAvatars.forEach(sway); juryAvatars.forEach(sway);
+  finale.update(dt, t);
 }
 
 let rendered = false;
@@ -1721,7 +1746,7 @@ function tick() {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
   // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
-  if (!modal.classList.contains('open') || !rendered) { renderer.render(scene, camera); placeLabels(); rendered = true; }
+  if (!modal.classList.contains('open') || !rendered) { renderer.render(renderScene, camera); if (!cineOn) placeLabels(); rendered = true; }
   if (ctl.mode === 'move' || ctl.mode === 'fly') rendered = false;
   requestAnimationFrame(tick);
 }
@@ -2249,13 +2274,17 @@ function openPitchEditor() {
     <p class="sub">Why should the jury vote for you? Your moves, your loyalty, your challenge wins. ${S.season.casesShown ? 'Jurors can read it any time.' : 'Only you and the host can see it until the host unlocks the cases. Edit it as many times as you like.'}</p>
     <p class="note">Tip: paste links to a Google Drive file, Google Slides or PowerPoint, or a YouTube video and they become clickable for the jury. In Google, set sharing to "Anyone with the link can view" so people can open it.</p>
     <form id="pf"><textarea name="text" maxlength="2000" placeholder="Jury, here's why I deserve your vote…">${esc(mine.pitch)}</textarea>
-    <p class="count"><span id="cnt">0</span> / 2,000</p><p class="err" role="alert"></p>
-    <button class="btn" type="submit">Save my case</button></form>`);
+    <p class="count"><span id="cnt">0</span> / 2,000</p>
+    <p class="note"><b>For the finale.</b> Everyone sees these at the final reveal, and only the one that applies to you is shown.</p>
+    <label>If I am voted out, my parting words<input name="parting" maxlength="160" placeholder="The tribe has spoken, and I have no regrets…" value="${esc(mine.parting || '')}"></label>
+    <label>If I win, my victory words<input name="victory" maxlength="160" placeholder="I want to thank my alliance, my snacks, and the jury…" value="${esc(mine.victory || '')}"></label>
+    <p class="err" role="alert"></p>
+    <button class="btn" type="submit">Save my case and words</button></form>`);
   const ta = sheet.querySelector('textarea'), cnt = $('#cnt', sheet);
   const upd = () => { cnt.textContent = ta.value.length.toLocaleString(); }; ta.oninput = upd; upd();
   $('#pf', sheet).onsubmit = async e => {
     e.preventDefault();
-    try { adopt(await api.savePitch(ta.value)); closeModal(); render(); toast(S.season.casesShown ? 'Your case is posted on your plaque.' : 'Saved. It stays hidden until the host unlocks the cases.'); }
+    try { const fd = new FormData(e.target); adopt(await api.savePitch(ta.value, fd.get('parting'), fd.get('victory'))); closeModal(); render(); toast(S.season.casesShown ? 'Your case is posted on your plaque.' : 'Saved. It stays hidden until the host unlocks the cases.'); }
     catch (err) { sheet.querySelector('.err').textContent = err.message; }
   };
 }
@@ -2464,7 +2493,32 @@ async function fallbackParchment(name) {
   g.save(); g.translate(450, 280); g.rotate(-0.05); g.fillText(name, 0, 0); g.restore();
   return c.toDataURL('image/jpeg', 0.85);
 }
-function openReveal() {
+function openFinaleIntro() {
+  const R = S.results || [];
+  if (!R.length || !S.finalists.length) return openReveal({ quick: true });
+  openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
+    <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
+    <button class="btn gold big" id="finGo">Start the finale</button>
+    <button class="btn ghost" id="finQ">Quick reading instead</button>
+    <p class="note">Takes about five minutes. You can skip any time.</p></div>`);
+  $('#finGo', sheet).onclick = () => { closeModal(); playFinale(); };
+  $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
+}
+function playFinale(opts = {}) {
+  const R = S.results || [], ended = !!S.season.endedAt;
+  finale.start({
+    seed: S.season.id, name: S.season.name, results: R, finalists: S.finalists, jurors: S.jurors, ended,
+    onDone: res => {
+      if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); }
+      render();
+      if (ended) { toast(res === 'skipped' ? 'Skipped. Here are the results.' : 'The jury has spoken.'); setTimeout(openHighlights, 700); }
+      else toast('The jury has spoken.');
+    }
+  }, opts);
+}
+if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed) => playFinale({ from, speed }); window.__finDbg = () => finale.debug(); }
+function openReveal(opts = {}) {
+  if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
   const colorOf = id => (S.finalists.find(f => f.id === id) || {}).color || '#999';
   const names = [...new Map([...S.finalists.map(f => [f.id, f.name]), ...R.map(r => [r.finalistId, r.finalistName])]).entries()];

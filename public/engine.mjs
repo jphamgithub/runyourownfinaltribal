@@ -374,14 +374,16 @@ export async function setMySeat(store, me, seasonId, role) {
   await seat(store, s, me.id, role);
 }
 
-export async function savePitch(store, me, seasonId, text) {
+export async function savePitch(store, me, seasonId, text, parting, victory) {
   need(me);
   const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
   if (!m || m.role !== 'finalist') fail(`Only Final ${seatsOf(s)} players write a case.`);
   if (s.endedAt) fail('This season is over.');
   text = String(text || '').replace(/\r\n/g, '\n').trim();
   if (text.length > 2000) fail('Keep your case under 2,000 characters.');
+  const clip = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 160);
   (await store.upsertMember({ ...m, pitch: text, pitchAt: Date.now() }));
+  if (parting !== undefined || victory !== undefined) await store.saveWords(s.id, me.id, clip(parting), clip(victory));
 }
 
 /* ---------- the hidden immunity idol ----------
@@ -599,7 +601,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
     stage: stageOf(s), casesOpen: !!s.casesOpen, casesShown: casesShown(s, host),
-    finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, hasPitch: !!(m.pitch && m.pitch.trim()), pitch: (casesShown(s, host) || (me && m.userId === me.id)) ? (m.pitch || '') : '', pitchAt: (casesShown(s, host) || (me && m.userId === me.id)) ? m.pitchAt : null, flame: flameOf(m), emote: emoteOf(m) })),
+    finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, hasPitch: !!(m.pitch && m.pitch.trim()), pitch: (casesShown(s, host) || (me && m.userId === me.id)) ? (m.pitch || '') : '', pitchAt: (casesShown(s, host) || (me && m.userId === me.id)) ? m.pitchAt : null, flame: flameOf(m), emote: emoteOf(m), parting: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.parting || '') : '', victory: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.victory || '') : '' })),
     jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
@@ -701,10 +703,11 @@ export class MemoryStore {
   getMember(sid, uid) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); return m ? this._join(m) : null; }
   listMembers(sid) { return this.d.members.filter(x => x.seasonId === sid).sort((a, b) => a.roleAt - b.roleAt).map(m => this._join(m)); }
   upsertMember(m) {
-    const row = { seasonId: m.seasonId, userId: m.userId, role: m.role, roleAt: m.roleAt, pitch: m.pitch || '', pitchAt: m.pitchAt || null, color: m.color };
     const i = this.d.members.findIndex(x => x.seasonId === m.seasonId && x.userId === m.userId);
+    const row = { parting: '', victory: '', ...(i >= 0 ? this.d.members[i] : {}), seasonId: m.seasonId, userId: m.userId, role: m.role, roleAt: m.roleAt, pitch: m.pitch || '', pitchAt: m.pitchAt || null, color: m.color };
     if (i >= 0) this.d.members[i] = row; else this.d.members.push(row);
   }
+  saveWords(sid, uid, parting, victory) { const m = this.d.members.find(x => x.seasonId === sid && x.userId === uid); if (m) { m.parting = parting; m.victory = victory; } }
   deleteMember(sid, uid) { this.d.members = this.d.members.filter(x => !(x.seasonId === sid && x.userId === uid)); }
   listVotes(sid) { return this.d.votes.filter(v => v.seasonId === sid).sort((a, b) => a.at - b.at); }
   deleteIdolVotes(sid) { this.d.votes = this.d.votes.filter(v => v.seasonId !== sid || !v.idol); }

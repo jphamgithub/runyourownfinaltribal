@@ -1,0 +1,785 @@
+import * as THREE from 'three';
+
+/* =====================================================================================
+   THE FINAL TRIBAL FINALE
+   A directed 3D cutscene on top of the camp scene:
+   1  Jim Post reads the scrolls one at a time
+   2  each loser: recognition, a 360 spin, parting words, a walk with their torch to Jim,
+      the torch is snuffed, a wave to the jury, a walk off
+   3  the winner raises their torch, it strikes the moon, the moon falls into the ocean,
+      the astronaut's rocket rises out of the sea and drags it back to orbit
+   4  Jim, a jetski and a boat full of everyone sail off, a spin around the globe,
+      New York, Lady Liberty, the torch held high, applause and a last wave
+   ===================================================================================== */
+export function createFinale(env) {
+  const { scene: MAIN, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, getMoon, setScene, sfx, esc, restoreCamp } = env;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
+  const easeOut = u => 1 - (1 - u) ** 3;
+  const easeIn = u => u * u * u;
+  const ABORT = 'finale-abort';
+  const J = V(2.0, 0, 2.8), L = V(0.3, 0, 2.8);   // Jim's spot beside the urn, and the loser's spot facing him
+  const MOON0 = V(-210, 170, -330), SPLASH = V(-58, -0.45, -150);
+
+  let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
+  let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
+  let shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
+  let saved = null, data = null, dbgInfo = null; const facts_ = { victim: null, hat: null };
+
+  /* ------------ small helpers ------------ */
+  const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
+  const sleep = s => new Promise((res, rej) => { if (aborted) return rej(ABORT); waits.push({ t: s, res, rej }); });
+  const tween = (dur, fn, ez = ease) => new Promise((res, rej) => { if (aborted) return rej(ABORT); const o = { t: 0, dur: Math.max(0.01, dur), fn, ez, res, rej }; tweens.push(o); fn(ez(0)); });
+  const frame = fn => { ticks.push(fn); };
+  const shot = (fn, o = {}) => { shotFn = fn; shotRaw = !!o.raw; shotRate = o.rate || 2.2; if (o.cut) cutNow = true; };
+  const add = (o, sc = curScene) => { sc.add(o); temp.push([sc, o]); return o; };
+  const dropObj = o => { if (o && o.parent) o.parent.remove(o); };
+
+  function spawn(pos, o = {}) {
+    const m = new THREE.SpriteMaterial({ map: o.tex || glowTex, color: o.color == null ? 0xffffff : o.color, transparent: true, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, opacity: o.op == null ? 1 : o.op });
+    const s = new THREE.Sprite(m); s.position.copy(pos); curScene.add(s);
+    fx.push({ s, sc: curScene, t: 0, life: o.life || 1, a: o.a || 0.5, b: o.b || 1.5, v: (o.v || V(0, 0, 0)).clone(), g: o.g || 0, op: o.op == null ? 1 : o.op });
+  }
+  const smoke = (p, n = 12) => { for (let i = 0; i < n; i++) spawn(p.clone().add(V((Math.random() - 0.5) * 0.2, Math.random() * 0.2, (Math.random() - 0.5) * 0.2)), { tex: smokeTex, color: 0x9a9a9a, life: 1.8 + Math.random() * 1.2, a: 0.25, b: 1.4, v: V((Math.random() - 0.5) * 0.5, 0.9 + Math.random() * 0.9, (Math.random() - 0.5) * 0.5), op: 0.55 }); };
+  const sparks = (p, n = 30, col = 0xffc060, sp = 3) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, e = Math.random() * 3.1416 - 1.5; spawn(p, { color: col, add: true, life: 0.8 + Math.random() * 0.9, a: 0.35, b: 0.05, v: V(Math.cos(a) * Math.cos(e) * sp * Math.random(), Math.sin(e) * sp * Math.random() + 1, Math.sin(a) * Math.cos(e) * sp * Math.random()), g: -4 }); } };
+
+  /* ------------ overlay ------------ */
+  function buildUi() {
+    root = document.createElement('div'); root.id = 'fin';
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>';
+    document.body.appendChild(root); document.body.classList.add('finOn');
+    root.querySelector('#fS').onclick = () => abort();
+  }
+  const q = id => root && root.querySelector('#' + id);
+  const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); };
+  const hush = () => { const c = q('fC'); if (c) c.classList.remove('on'); };
+  const jim = (text, hold = 2.4) => { say('Jim Post', text); return sleep(hold); };
+  const title = (big, sub = '', hold = 2.6) => { const h = q('fH'); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
+  const flash = (col = '#fff', dur = 0.5, peak = 1) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = 'none'; f.style.opacity = String(peak); void f.offsetWidth; f.style.transition = `opacity ${dur}s ease-out`; f.style.opacity = '0'; };
+  const fadeTo = (col, op, dur) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = `opacity ${dur}s ease`; f.style.opacity = String(op); return sleep(dur); };
+  const drawTally = (counts, out = new Set()) => {
+    const t = q('fT'); if (!t) return;
+    t.innerHTML = data.cast.map(c => `<div class="chip${out.has(c.id) ? ' out' : ''}" style="--c:${esc(c.color)}"><i>${out.has(c.id) ? '💨' : '🔥'}</i><span>${esc(c.name)}</span><b>${counts[c.id] || 0}</b></div>`).join('');
+  };
+  async function card(name, color, text, hold = 1.6) {
+    const k = q('fK'); if (!k) return;
+    k.style.setProperty('--c', color); k.innerHTML = `<small>${esc(name)}</small><p></p>`; k.classList.add('on');
+    const p = k.querySelector('p'), full = text;
+    await tween(Math.max(1.2, full.length / 34), u => { p.textContent = full.slice(0, Math.floor(u * full.length)); }, u => u);
+    await sleep(hold + Math.min(2.5, full.length / 60)); k.classList.remove('on'); await sleep(0.3);
+  }
+
+  /* ------------ the torch ------------ */
+  function makeTorch(col) {
+    const g = new THREE.Group();
+    g.add(mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.25, 8), std(0x5b3a20), 0, 0.42, 0, false));
+    g.add(mesh(new THREE.CylinderGeometry(0.1, 0.075, 0.22, 10), std(0x2b2b2b), 0, 1.08, 0, false));
+    const band = mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.1, 10), std(new THREE.Color(col)), 0, 0.5, 0, false); g.add(band);
+    const fl = new THREE.Group(); fl.position.y = 1.2; g.add(fl);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a30, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(1.6, 1.8, 1); glow.position.y = 0.15; fl.add(glow);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffeeb0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); core.scale.set(0.65, 0.9, 1); core.position.y = 0.08; fl.add(core);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.55, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a2a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); cone.position.y = 0.22; fl.add(cone);
+    g.userData = { fl, glow, core, cone, lit: 1, ph: Math.random() * 9 };
+    torches.push(g); return g;
+  }
+  const torchTip = tc => tc.localToWorld(V(0, 1.3, 0));
+  function snuffTorch(tc) {
+    const u = tc.userData, p = torchTip(tc); sfx('whoosh'); smoke(p, 16); sfx('hurt');
+    return tween(0.45, k => { u.lit = 1 - k; }, e => e).then(() => { u.lit = 0; fl_hide(tc); });
+  }
+  const fl_hide = tc => { tc.userData.fl.visible = false; };
+
+  /* ------------ people ------------ */
+  function makeActor(id, color, look, x, z, gy = 0.01, yaw = Math.PI, sc = curScene) {
+    const av = makeAvatar(id, color, look, 'walker'); sc.add(av);
+    const a = { av, sc, x, z, gy, yaw, tx: null, tz: null, sp: 2.4, step: Math.random() * 6, mv: 0, bounce: 0, hx: 0, pend: null, torch: null, swingL: true, swingR: true,
+      c: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, w: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, wave: 0, clap: 0, cheer: 0, ph: Math.random() * 6 };
+    a.walk = (tx, tz, sp = 2.4) => new Promise((res, rej) => { if (aborted) return rej(ABORT); a.tx = tx; a.tz = tz; a.sp = sp; a.pend = { res, rej }; });
+    a.turn = (to, dur = 0.6) => { const from = a.yaw; let d = to - from; d = Math.atan2(Math.sin(d), Math.cos(d)); return tween(dur, k => { a.yaw = from + d * k; }); };
+    a.pose = (o) => { Object.assign(a.w, { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, o || {}); a.wave = 0; a.clap = 0; a.cheer = 0; a.swingL = a.swingR = !o; if (a.torch && o) a.swingR = false; };
+    a.hold = col => { const t = makeTorch(col); a.av.userData.armsG[1].add(t); t.position.set(0, -0.62, 0.05); a.torch = t; a.swingR = false; return t; };
+    actors.push(a); return a;
+  }
+  const stage = () => cine.pos;   // (kept for readability)
+
+  /* ------------ the per-frame driver ------------ */
+  function updateActor(a, dt, t) {
+    if (a.tx != null) {
+      const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
+      if (d > 0.06) {
+        const sp = Math.min(a.sp, d * 2.2 + 0.4), stp = Math.min(sp * dt, d); a.x += dx / d * stp; a.z += dz / d * stp;
+        let da = Math.atan2(dx, dz) - a.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); a.yaw += da * Math.min(1, dt * 8);
+        a.mv += (1 - a.mv) * Math.min(1, dt * 7); a.step += dt * sp * 2.6;
+      } else { a.tx = null; a.mv += (0 - a.mv) * Math.min(1, dt * 7); const p = a.pend; a.pend = null; if (p) p.res(); }
+    } else a.mv += (0 - a.mv) * Math.min(1, dt * 7);
+    const u = a.av.userData, sw = Math.sin(a.step) * 0.7 * a.mv;
+    u.legsG[0].rotation.x = sw; u.legsG[1].rotation.x = -sw;
+    const w = a.w, c = a.c, k = Math.min(1, dt * 10);
+    let wl = w.lx, wr = w.rx, zl = w.lz, zr = w.rz;
+    if (a.wave) { zr = 2.7 + Math.sin(t * 10 + a.ph) * 0.28; wr = 0; }
+    if (a.cheer) { zl = -2.8 + Math.sin(t * 9 + a.ph) * 0.2; zr = 2.8 - Math.sin(t * 9 + a.ph) * 0.2; wl = wr = -0.2; }
+    if (a.clap) { const s = Math.abs(Math.sin(t * 8 + a.ph)); wl = wr = -1.2; zl = 0.12 + 0.42 * s; zr = -0.12 - 0.42 * s; }
+    c.lx += (wl - c.lx) * k; c.rx += (wr - c.rx) * k; c.lz += (zl - c.lz) * k; c.rz += (zr - c.rz) * k;
+    u.armsG[0].rotation.set(c.lx + (a.swingL ? -sw * 0.8 : 0), 0, c.lz); u.armsG[1].rotation.set(c.rx + (a.swingR ? sw * 0.8 : 0), 0, c.rz);
+    if (a.torch) a.torch.rotation.x = -u.armsG[1].rotation.x;
+    a.av.position.set(a.x, a.gy + 0.93 + Math.abs(Math.cos(a.step)) * 0.035 * a.mv + a.bounce, a.z); a.av.rotation.y = a.yaw;
+    u.head.rotation.x += (a.hx - u.head.rotation.x) * Math.min(1, dt * 6); u.upper.rotation.x = Math.sin(t * 1.2 + u.phase) * 0.02;
+    if (u.lids) { if (t > u.nextBlink) { u.blinkAt = t; u.nextBlink = t + 2.5 + Math.random() * 4; } const bt = u.blinkAt != null ? (t - u.blinkAt) / 0.16 : 2, cl = bt >= 0 && bt <= 1 ? Math.sin(bt * Math.PI) : 0; for (const l of u.lids) { l.visible = cl > 0.05; l.scale.y = 0.02 + cl * 0.95; } }
+  }
+  function update(rawDt, t) {
+    if (!live) return;
+    const dt = Math.min(rawDt, 0.05) * speed; T += dt;
+    for (const w of waits.slice()) { w.t -= dt; if (w.t <= 0) { waits.splice(waits.indexOf(w), 1); w.res(); } }
+    for (const o of tweens.slice()) { o.t += dt; const u = Math.min(1, o.t / o.dur); o.fn(o.ez(u)); if (u >= 1) { tweens.splice(tweens.indexOf(o), 1); o.res(); } }
+    ticks = ticks.filter(fn => !fn(dt, T));
+    for (const a of actors) updateActor(a, dt, T);
+    for (const tc of torches) {
+      const u = tc.userData, f = u.lit * (1 + Math.sin(T * 17 + u.ph) * 0.12 + Math.sin(T * 29 + u.ph) * 0.07);
+      u.fl.scale.set(f, f * (1 + Math.sin(T * 11 + u.ph) * 0.1), f); u.glow.material.opacity = 0.95 * u.lit;
+    }
+    for (const f of fx.slice()) {
+      f.t += dt; const u = f.t / f.life; if (u >= 1) { f.sc.remove(f.s); fx.splice(fx.indexOf(f), 1); continue; }
+      f.s.position.addScaledVector(f.v, dt); f.v.y += f.g * dt; f.s.scale.setScalar(lerp(f.a, f.b, u)); f.s.material.opacity = f.op * (1 - u) ** 1.2;
+    }
+    if (shotFn) {
+      const s0 = shotFn(), fov = s0.fov || 55, s = s0;
+      if (!shotRaw && env.camera.aspect < 1 && s0.p.distanceTo(s0.l) < 30) { const k = 1 + Math.min(0.9, (1 - env.camera.aspect) * 1.6); s.p = s0.l.clone().add(s0.p.clone().sub(s0.l).multiplyScalar(k)); }
+      if (cutNow) { cine.pos.copy(s.p); cine.look.copy(s.l); cine.fov = fov; cutNow = false; }
+      else { const k = 1 - Math.exp(-dt * shotRate); cine.pos.lerp(s.p, k); cine.look.lerp(s.l, k); cine.fov += (fov - cine.fov) * k; }
+    }
+  }
+
+  const abort = () => {
+    if (aborted) return; aborted = true;
+    for (const w of waits.splice(0)) w.rej(ABORT); for (const o of tweens.splice(0)) o.rej(ABORT);
+    for (const a of actors) if (a.pend) { a.pend.rej(ABORT); a.pend = null; }
+  };
+
+  /* ------------ props ------------ */
+  function makeScroll(name) {
+    const g = new THREE.Group();
+    const roll = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 10), std(0xe8d5a1), 0, 0, 0, false); roll.rotation.z = Math.PI / 2; g.add(roll);
+    for (const s of [-1, 1]) { const cap = mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.03, 10), std(0x7a4a22), s * 0.31, 0, 0, false); cap.rotation.z = Math.PI / 2; g.add(cap); }
+    const c = document.createElement('canvas'); c.width = 512; c.height = 640; const x = c.getContext('2d');
+    const gr = x.createLinearGradient(0, 0, 0, 640); gr.addColorStop(0, '#f0dfae'); gr.addColorStop(1, '#d8bf86'); x.fillStyle = gr; x.fillRect(0, 0, 512, 640);
+    x.strokeStyle = 'rgba(110,70,30,.5)'; x.lineWidth = 8; x.strokeRect(14, 14, 484, 612);
+    x.fillStyle = '#2b1a0c'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    let fs = 96; x.font = `italic 700 ${fs}px Georgia, serif`; while (x.measureText(name).width > 440 && fs > 34) { fs -= 4; x.font = `italic 700 ${fs}px Georgia, serif`; }
+    x.fillText(name, 256, 320);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.7), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })); sheet.scale.y = 0.02; sheet.position.y = 0; g.add(sheet);
+    g.userData = { roll, sheet }; return g;
+  }
+  function makeBoat(n) {
+    const g = new THREE.Group(), rows = Math.max(2, Math.ceil(n / 2)), len = rows * 1.35 + 3.4;
+    const wood = std(0x8a5a2e), dark = std(0x5b3a20), white = std(0xf2efe6);
+    g.add(mesh(new THREE.BoxGeometry(3.4, 0.7, len), wood, 0, 0.2, 0));
+    for (const s of [-1, 1]) { g.add(mesh(new THREE.BoxGeometry(0.18, 0.9, len), dark, s * 1.7, 0.75, 0)); g.add(mesh(new THREE.BoxGeometry(0.04, 0.16, len + 0.02), white, s * 1.79, 0.45, 0)); }
+    const bow = mesh(new THREE.CylinderGeometry(1.96, 1.96, 0.7, 3), wood, 0, 0.2, len / 2 + 0.98); g.add(bow);
+    g.add(mesh(new THREE.BoxGeometry(3.4, 0.9, 0.18), dark, 0, 0.75, -len / 2));
+    const seats = [];
+    for (let r = 0; r < rows; r++) { const z = -len / 2 + 1.1 + r * 1.35; g.add(mesh(new THREE.BoxGeometry(3.0, 0.12, 0.5), dark, 0, 0.72, z - 0.1)); seats.push([-0.8, 0.78, z], [0.8, 0.78, z]); }
+    const pole = mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 6), std(0xb8b8b8), 0, 1.6, len / 2 + 0.8); g.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshBasicMaterial({ color: 0xff7a1a, side: THREE.DoubleSide })); flag.position.set(0.55, 2.4, len / 2 + 0.8); g.add(flag);
+    g.userData = { len, seats, flag }; return g;
+  }
+  function makeJetski() {
+    const g = new THREE.Group(), yel = std(0xffc21a, { roughness: 0.4 }), blk = std(0x22252a);
+    g.add(mesh(new THREE.BoxGeometry(1.0, 0.45, 2.5), yel, 0, 0.25, 0));
+    const nose = mesh(new THREE.ConeGeometry(0.5, 1.1, 4), yel, 0, 0.28, 1.75); nose.rotation.x = Math.PI / 2; nose.rotation.y = Math.PI / 4; nose.scale.set(1, 1, 0.55); g.add(nose);
+    g.add(mesh(new THREE.BoxGeometry(0.7, 0.18, 1.1), blk, 0, 0.55, -0.3));
+    g.add(mesh(new THREE.BoxGeometry(0.9, 0.06, 0.06), blk, 0, 0.95, 0.75)); g.add(mesh(new THREE.BoxGeometry(0.06, 0.4, 0.06), blk, 0, 0.75, 0.75));
+    const ws = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.45), new THREE.MeshStandardMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.5 })); ws.position.set(0, 0.95, 1.05); ws.rotation.x = -0.6; g.add(ws);
+    return g;
+  }
+  function addWake(getPos, getDir, life = 6) {
+    let acc = 0;
+    frame((dt, t) => { if (t > life + wakeStart) return true; acc += dt; while (acc > 0.05) { acc -= 0.05; const p = getPos(); spawn(p.clone().add(V((Math.random() - 0.5) * 1.2, 0.05, (Math.random() - 0.5) * 1.2)), { color: 0xdff1ff, add: true, life: 1.3, a: 1.2, b: 3.2, v: getDir().clone().multiplyScalar(-2).add(V(0, 0.4, 0)), op: 0.6 }); } return false; });
+  }
+  let wakeStart = 0;
+
+  /* ------------ the globe ------------ */
+  function makeEarthTexture() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
+    const sea = g.createLinearGradient(0, 0, 0, 512); sea.addColorStop(0, '#1d4f8f'); sea.addColorStop(0.5, '#1f6fb5'); sea.addColorStop(1, '#1d4f8f'); g.fillStyle = sea; g.fillRect(0, 0, 1024, 512);
+    const P = (lon, lat) => [(lon + 180) / 360 * 1024, (90 - lat) / 180 * 512];
+    const poly = (pts, fill) => { g.beginPath(); pts.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = 'rgba(20,50,20,.5)'; g.lineWidth = 1.5; g.stroke(); };
+    const land = '#4f9a54', dry = '#b9a266';
+    poly([[-168, 66], [-156, 71], [-140, 70], [-125, 70], [-95, 72], [-82, 68], [-62, 60], [-55, 50], [-66, 44], [-70, 41], [-76, 35], [-81, 25], [-85, 29], [-97, 26], [-97, 20], [-87, 21], [-83, 10], [-78, 8], [-90, 14], [-105, 20], [-112, 30], [-118, 34], [-124, 40], [-124, 48], [-135, 58], [-150, 60], [-165, 60]], land);
+    poly([[-55, 60], [-45, 60], [-20, 70], [-20, 82], [-60, 82], [-70, 76]], '#e8f0f4');
+    poly([[-78, 8], [-60, 10], [-50, 0], [-35, -6], [-40, -22], [-58, -38], [-65, -55], [-72, -50], [-72, -30], [-70, -18], [-81, -5]], '#3f8a4a');
+    poly([[-10, 36], [-9, 43], [-2, 48], [5, 52], [10, 56], [20, 60], [28, 70], [40, 67], [40, 48], [28, 41], [20, 38], [12, 38], [5, 43]], land);
+    poly([[-17, 21], [-10, 35], [10, 37], [32, 31], [43, 12], [51, 12], [40, -5], [40, -15], [33, -27], [20, -35], [12, -18], [9, -1], [-8, 4], [-17, 14]], dry);
+    poly([[28, 41], [40, 48], [40, 67], [70, 73], [110, 77], [150, 70], [180, 67], [170, 60], [140, 52], [142, 45], [122, 38], [122, 30], [110, 20], [105, 10], [100, 2], [95, 16], [80, 8], [73, 20], [60, 25], [50, 30], [36, 36]], '#6a9a52');
+    poly([[113, -22], [122, -17], [131, -12], [142, -11], [153, -26], [147, -38], [135, -35], [115, -34]], '#c28a4a');
+    g.fillStyle = '#eef6fa'; g.fillRect(0, 0, 1024, 22); g.fillRect(0, 478, 1024, 34);
+    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; for (let lo = -180; lo <= 180; lo += 30) { const [x] = P(lo, 0); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 512); g.stroke(); } for (let la = -60; la <= 60; la += 30) { const [, y] = P(0, la); g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  }
+  const dirOf = (lon, lat) => { const lo = lon * Math.PI / 180, la = lat * Math.PI / 180; return V(Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)); };
+
+  /* ------------ New York ------------ */
+  function makeLiberty() {
+    const g = new THREE.Group(), stone = std(0x9b968a, { roughness: 0.9 }), cop = std(0x62b3a0, { roughness: 0.55, metalness: 0.15 });
+    g.add(mesh(new THREE.CylinderGeometry(26, 30, 4.4, 8), std(0x8a857a), 0, 2.2, 0)); g.add(mesh(new THREE.CylinderGeometry(21, 23, 0.7, 8), std(0x5e8a4c), 0, 4.45, 0, false));
+    g.add(mesh(new THREE.BoxGeometry(19, 9, 19), stone, 0, 8.8, 0)); g.add(mesh(new THREE.BoxGeometry(14, 13, 14), stone, 0, 19.8, 0)); g.add(mesh(new THREE.BoxGeometry(16, 1.4, 16), stone, 0, 26.6, 0));
+    for (let i = -2; i <= 2; i++) g.add(mesh(new THREE.BoxGeometry(1.2, 12, 0.5), std(0x8a857a), i * 2.6, 19.5, 7.1, false));
+    const body = mesh(new THREE.CylinderGeometry(3.1, 5.8, 20, 14), cop, 0, 37.3, 0); g.add(body);
+    for (let i = 0; i < 7; i++) { const f = mesh(new THREE.BoxGeometry(0.5, 17, 1.2), cop, -4 + i * 1.3, 36.5, 3.9 - Math.abs(i - 3) * 0.2, false); f.rotation.z = (i - 3) * 0.02; g.add(f); }
+    const sh = mesh(new THREE.SphereGeometry(3.4, 16, 12), cop, 0, 47.2, 0); sh.scale.set(1, 0.75, 0.75); g.add(sh);
+    g.add(mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.6, 10), cop, 0, 49.6, 0)); g.add(mesh(new THREE.SphereGeometry(1.75, 16, 12), cop, 0, 51.4, 0));
+    for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.42, sp = mesh(new THREE.ConeGeometry(0.22, 2.6, 5), cop, Math.sin(a) * 2.4, 53.1 + Math.cos(a) * 0.5, Math.cos(a) * 0.4, false); sp.rotation.z = -a * 0.9; g.add(sp); }
+    const arm = mesh(new THREE.CylinderGeometry(0.75, 0.95, 15, 8), cop, 4.4, 54.4, 0); arm.rotation.z = -0.2; g.add(arm);
+    const hand = mesh(new THREE.SphereGeometry(1.05, 10, 8), cop, 5.9, 62, 0); g.add(hand);
+    g.add(mesh(new THREE.CylinderGeometry(0.55, 0.45, 4, 8), std(0xe0b44a, { metalness: 0.6, roughness: 0.35 }), 5.95, 64.4, 0)); g.add(mesh(new THREE.CylinderGeometry(1.6, 0.9, 0.7, 12), std(0xe0b44a, { metalness: 0.6, roughness: 0.35 }), 5.95, 66.5, 0));
+    const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffc860, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); flame.scale.set(9, 11, 1); flame.position.set(5.95, 69.4, 0); g.add(flame);
+    const tab = mesh(new THREE.BoxGeometry(3.4, 4.6, 0.8), cop, -3.7, 43, 2.4); tab.rotation.set(-0.35, 0.3, 0.1); g.add(tab);
+    const la = mesh(new THREE.CylinderGeometry(0.7, 0.8, 6, 8), cop, -3.5, 45, 1.2); la.rotation.set(0.9, 0, 0.35); g.add(la);
+    g.userData.flame = flame; g.userData.tip = V(5.95, 66, 0); return g;
+  }
+  function makeSkyline() {
+    const g = new THREE.Group();
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#14182c'; x.fillRect(0, 0, 64, 128);
+    for (let yy = 4; yy < 124; yy += 8) for (let xx = 4; xx < 60; xx += 8) { if (Math.random() < 0.55) { x.fillStyle = Math.random() < 0.5 ? '#ffd98a' : '#ffefc4'; x.fillRect(xx, yy, 4, 5); } }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    for (let i = 0; i < 70; i++) {
+      const w = 14 + Math.random() * 22, h = 30 + Math.random() * 90 + (i % 11 === 0 ? 70 : 0), d = 14 + Math.random() * 18;
+      const t2 = tex.clone(); t2.needsUpdate = true; t2.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(h / 14)));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: t2, fog: true }));
+      b.position.set(-190 + i * 6.4 + (Math.random() - 0.5) * 4, h / 2 - 1, -250 - Math.random() * 70 - (i % 3) * 18); g.add(b);
+    }
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 4, 70, 6), new THREE.MeshBasicMaterial({ color: 0x20263f })); spire.position.set(70, 200, -255); g.add(spire);
+    return g;
+  }
+
+
+  /* ------------ the seeded chaos (the same for every viewer of the same vote) ------------ */
+  const rngOf = seed => { let a = hash(String(seed || 'tribal')) | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+  function plan(seed, jurors, cast, winId) {
+    const r = rngOf(seed), js = jurors || [];
+    const victim = js.length ? js[Math.floor(r() * js.length)] : null;
+    const rest = js.filter(j => !victim || j.id !== victim.id), hat = rest.length ? rest[Math.floor(r() * rest.length)] : null;
+    return { victim, hat, arrested: (cast || []).filter(c => c.id !== winId) };
+  }
+  function standings(results, cast) {
+    const total = {}; (results || []).forEach(r => { total[r.finalistId] = (total[r.finalistId] || 0) + 1; });
+    const top = Math.max(0, ...Object.values(total)), leaders = cast.filter(c => (total[c.id] || 0) === top && top > 0);
+    return { total, top, win: leaders.length === 1 ? leaders[0] : null };
+  }
+  const facts = (seed, jurors, finalists, results) => {
+    const cast = finalists.map(f => ({ id: f.id, name: f.name })), st = standings(results, cast), pl = plan(seed, jurors, cast, st.win && st.win.id);
+    return st.win ? { victim: pl.victim && pl.victim.name, hat: pl.hat && pl.hat.name, arrested: pl.arrested.map(c => c.name) } : null;
+  };
+  function addCrutches(a) {
+    const wood = std(0xc9a46a);
+    for (const sd of [-1, 1]) { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.45, 6), wood, 0, 0.72, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.22, 0.04, 0.05), wood, 0, 1.43, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.14, 0.04, 0.04), std(0x333333), 0, 0.85, 0, false)); g.position.set(sd * 0.5, -0.93, 0.18); g.rotation.z = sd * 0.12; a.av.add(g); }
+    a.av.userData.legsG[0].add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.55, 10), std(0xffffff), 0, -0.62, 0.02, false));
+  }
+  function makeShark() {
+    const g = new THREE.Group(), gr = std(0x6f7c88, { roughness: 0.5 });
+    const body = mesh(new THREE.SphereGeometry(1, 14, 10), gr, 0, 0, 0, false); body.scale.set(0.9, 0.7, 3); g.add(body);
+    const fin = mesh(new THREE.ConeGeometry(0.45, 1.5, 4), gr, 0, 0.9, -0.2, false); fin.rotation.x = -0.25; g.add(fin);
+    const tail = mesh(new THREE.ConeGeometry(0.5, 1.6, 4), gr, 0, 0.3, -3.2, false); tail.rotation.x = -Math.PI / 2 - 0.5; g.add(tail);
+    g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), std(0x111111), 0.5, 0.25, 2.1, false)); g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), std(0x111111), -0.5, 0.25, 2.1, false));
+    return g;
+  }
+  function makeCap() {
+    const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.125, 0.135, 0.075, 12), std(0x16264f), 0, 0, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.22, 0.015, 0.11), std(0x0b0b0b), 0, -0.03, 0.13, false)); g.add(mesh(new THREE.SphereGeometry(0.02, 6, 5), std(0xe0b44a, { metalness: 0.7 }), 0, 0.0, 0.14, false));
+    g.position.set(0, 0.12, 0.01); g.rotation.x = -0.15; return g;
+  }
+  function makePoliceBoat() {
+    const g = new THREE.Group(), wht = std(0xf4f4f4), blu = std(0x1f3a8a);
+    g.add(mesh(new THREE.BoxGeometry(3.2, 0.9, 9), wht, 0, 0.3, 0)); g.add(mesh(new THREE.CylinderGeometry(1.84, 1.84, 0.9, 3), wht, 0, 0.3, 5.6)); g.add(mesh(new THREE.BoxGeometry(3.24, 0.3, 9.02), blu, 0, 0.4, 0));
+    g.add(mesh(new THREE.BoxGeometry(2.4, 1.5, 3), wht, 0, 1.5, -1.2)); g.add(mesh(new THREE.BoxGeometry(2.45, 0.5, 2.4), std(0x20344f), 0, 1.7, -1.1));
+    const bar = mesh(new THREE.BoxGeometry(1.6, 0.18, 0.4), std(0x222222), 0, 2.35, -1.2); g.add(bar);
+    const red = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2020, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); red.scale.set(4, 4, 1); red.position.set(-0.55, 2.5, -1.2); g.add(red);
+    const blue = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x2060ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); blue.scale.set(4, 4, 1); blue.position.set(0.55, 2.5, -1.2); g.add(blue);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = '#1f3a8a'; x.fillRect(0, 0, 256, 64); x.fillStyle = '#fff'; x.font = '700 38px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('NYPD HARBOR', 128, 34);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; for (const sd of [-1, 1]) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.8), new THREE.MeshBasicMaterial({ map: tex })); pl.position.set(sd * 1.62, 0.6, 0); pl.rotation.y = sd * Math.PI / 2; g.add(pl); }
+    g.userData = { red, blue }; return g;
+  }
+  function makeBird() {
+    const g = new THREE.Group(), wh = std(0xf2f2f2, { roughness: 0.7 });
+    const b = mesh(new THREE.SphereGeometry(0.4, 10, 8), wh, 0, 0, 0, false); b.scale.set(0.8, 0.7, 1.5); g.add(b);
+    g.add(mesh(new THREE.ConeGeometry(0.1, 0.3, 6), std(0xffb020), 0, 0, 0.7, false)).rotation.x = Math.PI / 2;
+    const wings = [];
+    for (const sd of [-1, 1]) { const piv = new THREE.Group(); piv.position.set(sd * 0.25, 0.1, 0); piv.add(mesh(new THREE.BoxGeometry(1.4, 0.05, 0.6), std(0xdadada), sd * 0.7, 0, 0, false)); g.add(piv); wings.push(piv); }
+    g.userData = { wings }; return g;
+  }
+  function makeRat() {
+    const g = new THREE.Group(), gr = std(0x55504c);
+    const b = mesh(new THREE.SphereGeometry(0.5, 10, 8), gr, 0, 0.3, 0, false); b.scale.set(1.6, 0.8, 0.8); g.add(b);
+    g.add(mesh(new THREE.SphereGeometry(0.28, 8, 6), gr, 0.85, 0.32, 0, false));
+    g.add(mesh(new THREE.ConeGeometry(0.1, 0.35, 5), std(0xe9a6a6), 1.2, 0.3, 0, false)).rotation.z = -Math.PI / 2;
+    for (const sd of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.1, 6, 5), std(0xe9a6a6), 0.85, 0.6, sd * 0.16, false));
+    const tail = mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 5), std(0xe9a6a6), -1.1, 0.25, 0, false); tail.rotation.z = Math.PI / 2; g.add(tail);
+    const pz = mesh(new THREE.ConeGeometry(0.55, 0.05, 3), std(0xf2a43a), 1.25, 0.72, 0, false); pz.rotation.z = -Math.PI / 2 + 0.2; g.add(pz); g.add(mesh(new THREE.SphereGeometry(0.09, 6, 5), std(0xc23b2a), 1.4, 0.76, 0.05, false));
+    g.scale.setScalar(1.3); return g;
+  }
+
+  /* ------------ the show ------------ */
+  async function show(opts = {}) {
+    const D = data, R = D.results, from = opts.from || 'read';
+    const stageOrder = ['read', 'losers', 'winner', 'moon', 'boat', 'globe', 'nyc'], at = k => stageOrder.indexOf(from) <= stageOrder.indexOf(k);
+    const seat = id => { const i = D.finalists.findIndex(f => f.id === id); return { i, av: hotAvatars[i], x: hotAvatars[i] ? hotAvatars[i].position.x : (i - 1.5) * 2.8 }; };
+    const counts = {}; D.cast.forEach(c => { counts[c.id] = 0; });
+    const out = new Set();
+    // the final standings, worked out up front so the story is told in the right order
+    const total = {}; R.forEach(r => { total[r.finalistId] = (total[r.finalistId] || 0) + 1; });
+    const top = Math.max(0, ...Object.values(total)), leaders = D.cast.filter(c => (total[c.id] || 0) === top && top > 0);
+    const win = leaders.length === 1 ? leaders[0] : null;
+    { const pl = plan(D.seed, D.jurors, D.cast, win && win.id); facts_.victim = pl.victim; facts_.hat = pl.hat; }
+    const losers = D.cast.filter(c => !win || c.id !== win.id).filter(c => !(leaders.length > 1 && leaders.includes(c))).sort((a, b) => (total[a.id] || 0) - (total[b.id] || 0));
+    const jimA = makeActor('jim-post', '#86a9d2', { build: 'm', skin: 1, hair: 0, hairColor: 5 }, J.x, J.z, 0.01, Math.PI);
+    hostMan.visible = false;
+    drawTally(counts, out);
+    const bye = {};   // finalist actors by id
+
+    /* ===== 1. the scrolls ===== */
+    if (at('read') && from === 'read') {
+      shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
+      sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
+      await jim('Welcome back. The jury has voted. I will now read the votes.', 3.0);
+      { const co = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), std(0x5a3a1e)); add(co); co.position.set(J.x, 10, J.z - 0.02); sfx('whoosh');
+        shot(() => ({ p: V(J.x + 3.4, 2.6, J.z - 4.2), l: V(J.x, 2.0, J.z), fov: 50 }), { rate: 2.5 });
+        await tween(0.6, u => { co.position.y = lerp(10, 2.25, u * u); }, u => u); sfx('hit'); jimA.hx = 0.7;
+        await tween(0.5, u => { co.position.y = 2.25 + Math.sin(u * Math.PI) * 0.7; co.position.x = J.x + u * 0.9; }, u => u);
+        await tween(0.35, u => { co.position.y = 2.25 - u * 2.05; }, u => u); sfx('pop');
+        say('Jim Post', '…I am fine. It was a coconut. Moving on.'); await sleep(2.6); jimA.hx = 0; dropObj(co); hush(); }
+      shot(() => ({ p: V(J.x + 1.0, 2.1, J.z - 1.6), l: V(J.x, 1.7, J.z), fov: 48 }), { rate: 1.6 });
+      await sleep(0.6);
+      const sc0 = urnG.position.clone().add(V(0, 1.6, 0));
+      for (let k = 0; k < R.length; k++) {
+        const r = R[k], last = k === R.length - 1;
+        if (last) { await jim('One vote left. This is the final parchment.', 2.4); sfx('boom'); }
+        const sc = makeScroll(r.finalistName); add(sc); sc.position.copy(sc0); sfx('whoosh');
+        jimA.w.rx = -0.9; jimA.w.lx = -0.9;
+        const hand = V(J.x, 1.45, J.z - 0.55);
+        await tween(0.8, u => { sc.position.lerpVectors(sc0, hand, u); sc.position.y += Math.sin(u * Math.PI) * 0.7; sc.rotation.y = u * 6.283; });
+        jimA.pose({ lx: -1.15, rx: -1.15, lz: 0.28, rz: -0.28 });
+        sc.userData.roll.visible = true; sfx('pop');
+        await tween(0.55, u => { sc.userData.sheet.scale.y = lerp(0.02, 1, u); sc.userData.roll.scale.set(1, lerp(1, 0.4, u), lerp(1, 0.4, u)); });
+        say('Jim Post', `${r.finalistName}.`); counts[r.finalistId]++; drawTally(counts, out); sfx('blip');
+        shot(() => ({ p: V(J.x + 0.55, 1.95, J.z - 1.25), l: V(J.x, 1.65, J.z - 0.3), fov: 44 }), { rate: 3 });
+        await sleep(last ? 2.2 : 1.7);
+        await tween(0.5, u => { sc.position.y = hand.y - u * 0.4; sc.scale.setScalar(1 - u); });
+        dropObj(sc); jimA.pose(null);
+        if (!last) { shot(() => ({ p: V(J.x + 1.0, 2.1, J.z - 1.6), l: V(J.x, 1.7, J.z), fov: 48 }), { rate: 2 }); await sleep(0.35); }
+      }
+      hush();
+      shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
+      await jim('That is all of the votes. Let me tally them up.', 2.4);
+      if (!win) { await jim(top ? `We have a tie between ${leaders.map(l => l.name).join(' and ')}. The host will break it.` : 'No votes were cast tonight.', 3.2); return 'end'; }
+      await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
+    }
+
+    /* ===== 2. the send-offs ===== */
+    if (at('losers') && from !== 'winner' && from !== 'moon' && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
+      for (const lo of losers) {
+        const s = seat(lo.id), fd = D.finalists.find(f => f.id === lo.id), col = lo.color;
+        shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.8 });
+        const votes = total[lo.id] || 0;
+        await jim(`${lo.name}, you received ${votes} vote${votes === 1 ? '' : 's'}.`, 2.2);
+        // a moment of recognition
+        if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false;
+        const a = makeActor('lose-' + lo.id, col, fd && fd.look, s.x, 5, 0.35, Math.PI); bye[lo.id] = a;
+        a.hx = 0.35; sfx('hit');
+        await tween(0.35, u => { a.bounce = Math.sin(u * Math.PI) * 0.18; });
+        a.pose({ rx: -1.0, rz: -0.7 }); a.hx = -0.25; say(lo.name, '…'); await sleep(1.1);
+        // the 360
+        sfx('magic'); a.pose({ lz: -0.9, rz: 0.9 }); a.hx = -0.15;
+        const y0 = a.yaw; await tween(2.2, u => { a.yaw = y0 + u * Math.PI * 2; a.bounce = Math.sin(u * Math.PI) * 0.1; }, ease);
+        a.pose(null); a.hx = 0;
+        hush(); await card(lo.name, col, fd && fd.parting ? fd.parting : PARTING[Math.abs(hash(lo.id)) % PARTING.length]);
+        // pick up the torch and walk it to Jim
+        const tc = a.hold(col); a.pose({ rx: -1.25, rz: -0.05 });
+        sfx('blip');
+        shot(() => ({ p: V(a.x + 3.4, 2.1, a.z - 2.6), l: V(a.x, 1.4, a.z), fov: 55 }), { rate: 2.4 });
+        await a.walk(s.x * 0.5, 3.9, 1.9); await a.walk(L.x, L.z, 1.9);
+        await a.turn(Math.PI / 2, 0.5);
+        await jimA.turn(-Math.PI / 2, 0.5);
+        shot(() => ({ p: V((L.x + J.x) / 2, 1.95, L.z - 3.5), l: V((L.x + J.x) / 2, 1.75, L.z), fov: 46 }), { rate: 2.2 });
+        say('Jim Post', `${lo.name}, the tribe has spoken.`); sfx('boom'); await sleep(1.8);
+        // the snuffer
+        const sn = new THREE.Group(); sn.add(mesh(new THREE.ConeGeometry(0.2, 0.34, 10, 1, true), std(0xd4a63a, { metalness: 0.7, roughness: 0.3 }), 0, 0, 0, false)); sn.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 6), std(0x4a3320), 0, 0.5, 0, false)); add(sn);
+        const hand0 = jimA.av.localToWorld(V(-0.35, 0.15, 0.2)); sn.position.copy(hand0); sn.rotation.z = Math.PI;
+        jimA.w.rx = -2.2; jimA.swingR = false; jimA.w.rz = -0.2;
+        const tip = torchTip(tc);
+        await tween(0.8, u => { sn.position.lerpVectors(hand0, tip.clone().add(V(0, 0.3, 0)), u); sn.rotation.z = Math.PI - u * 0.2; });
+        await tween(0.25, u => { sn.position.y = tip.y + 0.3 - u * 0.5; });
+        await snuffTorch(tc); out.add(lo.id); drawTally(counts, out);
+        await tween(0.5, u => { sn.position.y = tip.y - 0.2 + u * 0.8; sn.scale.setScalar(1 - u * 0.6); }); dropObj(sn);
+        jimA.pose(null); jimA.swingR = true;
+        a.hx = 0.5; await sleep(0.9);
+        await jim(PARTING_JIM[Math.abs(hash(lo.id + 'j')) % PARTING_JIM.length].replace('{n}', lo.name), 2.6);
+        // wave to the jury, and walk off
+        await a.turn(Math.PI, 0.7); a.hx = 0; dropObj(tc); a.torch = null; a.pose({ rx: 0, rz: 0 }); a.wave = 1; a.swingR = false; a.swingL = true;
+        shot(() => ({ p: V(a.x + 0.6, 1.8, a.z - 3.4), l: V(a.x, 1.5, a.z), fov: 46 }), { rate: 2.4 });
+        say(lo.name, 'Thank you, jury.'); sfx('good'); await sleep(2.0);
+        a.wave = 0; a.pose(null); hush();
+        const side = s.x < 0 ? -1 : 1;
+        shot(() => ({ p: V(a.x * 0.5 + 6, 3.0, a.z - 6.5), l: V(a.x, 1.4, a.z), fov: 55 }), { rate: 1.8 });
+        a.walk(side * 38, 14, 2.9).catch(() => {}); await sleep(3.4);
+        a.av.visible = false;
+        await jimA.turn(Math.PI, 0.5);
+        shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.8 });
+        await sleep(0.5);
+      }
+    }
+
+    /* ===== 3. the winner and the moon ===== */
+    if (at('moon') && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
+      const s = seat(win.id), fd = D.finalists.find(f => f.id === win.id), col = win.color;
+      let w, tc;
+      if (from === 'moon') {
+        w = makeActor('win-' + win.id, col, fd && fd.look, L.x - 0.5, L.z, 0.01, Math.PI); bye[win.id] = w; tc = w.hold(col); w.pose({ rx: -1.25, rz: -0.05 });
+        shot(() => ({ p: V(-5.2, 1.2, 1.2), l: V(L.x - 0.5, 2.5, L.z), fov: 60 }), { cut: true }); await sleep(0.6);
+      } else {
+      if (from !== 'winner') {
+        shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.6 });
+        await jim(`${win.name}. You are the only torch still burning.`, 2.6);
+      } else { shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true }); }
+      if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false;
+      w = makeActor('win-' + win.id, col, fd && fd.look, s.x, 5, 0.35, Math.PI); bye[win.id] = w;
+      w.hx = 0.2; await tween(0.4, u => { w.bounce = Math.sin(u * Math.PI) * 0.22; }); sfx('win');
+      w.cheer = 1; await sleep(1.4); w.cheer = 0;
+      const y0 = w.yaw; w.pose({ lz: -0.9, rz: 0.9 }); sfx('magic'); await tween(2.0, u => { w.yaw = y0 + u * Math.PI * 2; }); w.pose(null); w.hx = 0; hush();
+      await card(win.name, col, fd && fd.victory ? fd.victory : VICTORY[Math.abs(hash(win.id)) % VICTORY.length]);
+      tc = w.hold(col); w.pose({ rx: -1.25, rz: -0.05 }); sfx('blip');
+      shot(() => ({ p: V(w.x + 3.4, 2.1, w.z - 2.6), l: V(w.x, 1.4, w.z), fov: 55 }), { rate: 2.4 });
+      await w.walk(s.x * 0.4, 3.9, 2.2); await w.walk(L.x - 0.5, L.z, 2.2);
+      await w.turn(Math.PI, 0.6); jimA.turn(-Math.PI / 2, 0.5).catch(() => {});
+      shot(() => ({ p: V(-5.2, 1.2, 1.2), l: V(L.x - 0.5, 2.5, L.z), fov: 60 }), { rate: 1.6 });
+      await jim('Raise your torch. Show the tribe, and the sky, who you are.', 3.0); hush();
+      }
+      // the torch goes up, the flame goes up with it
+      w.pose({ rx: -3.0, rz: -0.12 }); sfx('magic'); await sleep(0.7);
+      const m = getMoon(), M0 = m.sprite ? m.sprite.position.clone() : MOON0.clone();
+      const tip = torchTip(tc), dir = M0.clone().sub(tip).normalize(), dist = M0.distanceTo(tip);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(beam);
+      const beam2 = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(beam2);
+      const qn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
+      const setBeam = len => { for (const b of [beam, beam2]) { b.quaternion.copy(qn); b.scale.set(1, Math.max(0.01, len), 1); b.position.copy(tip).addScaledVector(dir, len / 2); } };
+      const tipNow = () => torchTip(tc);
+      const reach = V(0, 0, 0);
+      sfx('whoosh');
+      await tween(2.2, u => { const len = easeIn(u) * dist; setBeam(len); reach.copy(tip).addScaledVector(dir, len); tc.userData.lit = 1 + u * 0.4; }, u => u);
+      // the moon is struck
+      sfx('boom'); flash('#fff6d0', 0.9, 1);
+      const moonDepth = m.sprite ? m.sprite.material.depthTest : false;
+      const fogD = env.scene.fog ? env.scene.fog.density : 0; if (env.scene.fog) env.scene.fog.density = 0.0035;
+      if (m.sprite) { m.sprite.visible = true; m.sprite.material.opacity = 1; m.sprite.material.fog = false; m.sprite.material.depthTest = true; }
+      sparks(M0, 60, 0xffe08a, 40);
+      setBeam(0.01); dropObj(beam); dropObj(beam2); tc.userData.lit = 1;
+      w.pose({ rx: -3.0, rz: -0.12 });
+      const camHome = V(0, 3.2, 4.5);
+      shot(() => ({ p: camHome, l: m.sprite ? m.sprite.position.clone().multiplyScalar(0.55).add(V(0, 8, 0)) : V(-60, 60, -150), fov: 62 }), { rate: 3, cut: false });
+      say('Jim Post', 'Did that torch just hit the MOON?!'); await sleep(1.4);
+      // the fall
+      const fallT = 3.4, moonScale = p => 0.08 * p.distanceTo(cine.pos);
+      const mg = m.glow, mg0 = mg && mg.position ? mg.position.clone() : null;
+      await tween(fallT, u => {
+        const p = M0.clone().lerp(SPLASH.clone().add(V(0, 9, 0)), easeIn(u)); p.x += Math.sin(u * 3) * -8;
+        m.sprite.position.copy(p); m.sprite.scale.setScalar(moonScale(p)); if (mg && mg.position) mg.position.copy(p);
+        if (Math.random() < 0.5) spawn(p, { tex: smokeTex, color: 0xffb060, add: true, life: 1.1, a: moonScale(p) * 0.7, b: moonScale(p) * 1.6, op: 0.7 });
+      }, u => u);
+      // splash
+      sfx('boom'); flash('#bfe3ff', 0.7, 0.55);
+      const spl = SPLASH.clone();
+      for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, v = 8 + Math.random() * 20; spawn(spl.clone().add(V(0, 8, 0)), { color: 0xcfeaff, add: true, life: 1.6 + Math.random() * 1.5, a: 4, b: 1, v: V(Math.cos(a) * v * 0.6, 14 + Math.random() * 26, Math.sin(a) * v * 0.6), g: -22, op: 0.8 }); }
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48), new THREE.MeshBasicMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, fog: false, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(spl).add(V(0, 0.2, 0)); add(ring);
+      frame(dt => { ring.scale.multiplyScalar(1 + dt * 2.4); ring.material.opacity -= dt * 0.28; if (ring.material.opacity <= 0) { dropObj(ring); return true; } return false; });
+      await tween(1.8, u => { const p = SPLASH.clone().add(V(0, lerp(9, 1.5, u), 0)); m.sprite.position.copy(p); m.sprite.scale.setScalar(moonScale(p)); if (mg && mg.position) mg.position.copy(p); }, easeOut);
+      say('Jim Post', '…the moon is in the ocean.'); await sleep(1.8);
+      // the astronaut rises out of the sea and tows it home
+      const rocket = new THREE.Group(), wht = std(0xf4f4f4, { roughness: 0.4 }), red = std(0xd9342b);
+      rocket.add(mesh(new THREE.CylinderGeometry(1.1, 1.3, 6.2, 14), wht, 0, 3.1, 0, false)); rocket.add(mesh(new THREE.ConeGeometry(1.1, 2.6, 14), red, 0, 7.5, 0, false));
+      for (let i = 0; i < 3; i++) { const f = mesh(new THREE.BoxGeometry(0.2, 2.2, 1.6), red, 0, 1.2, 0, false); const hold = new THREE.Group(); hold.rotation.y = i * 2.094; f.position.set(1.5, 1.1, 0); hold.add(f); rocket.add(hold); }
+      rocket.add(mesh(new THREE.SphereGeometry(0.62, 12, 10), std(0x9fd8ff, { roughness: 0.1, metalness: 0.4 }), 0, 4.6, 1.0, false)); rocket.add(mesh(new THREE.SphereGeometry(0.34, 10, 8), std(0xffffff), 0, 4.55, 0.92, false));
+      const rf = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa040, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); rf.scale.set(6, 10, 1); rf.position.y = -1.6; rocket.add(rf);
+      rocket.scale.setScalar(2.6); add(rocket);
+      const travel = M0.clone().sub(SPLASH).normalize(), q2 = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), travel);
+      rocket.position.copy(SPLASH).add(V(0, -22, 0)); rocket.quaternion.setFromUnitVectors(V(0, 1, 0), V(0, 1, 0));
+      const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V()]), new THREE.LineBasicMaterial({ color: 0xffe9b0, fog: false })); rope.frustumCulled = false; add(rope);
+      shot(() => ({ p: V(-8, 4, 6), l: rocket.position.clone().add(V(0, 8, 0)), fov: 60 }), { rate: 2.2 });
+      sfx('whoosh'); say('Astronaut', 'Hold on. I have got this!');
+      await tween(2.4, u => { rocket.position.copy(SPLASH).add(V(0, lerp(-22, 18, easeOut(u)), 0)); rocket.rotation.set(0, 0, Math.sin(u * 14) * 0.04); if (Math.random() < 0.8) spawn(rocket.position.clone().add(V(0, -4, 0)), { tex: smokeTex, color: 0xffffff, life: 1.4, a: 6, b: 16, v: V((Math.random() - 0.5) * 6, -4, (Math.random() - 0.5) * 6), op: 0.7 }); }, u => u);
+      hush();
+      const tow = 24, startP = m.sprite.position.clone();
+      const place = e => {
+        const mp = startP.clone().lerp(M0, e); dbgInfo = { e, rocket: rocket.position.toArray().map(v => +v.toFixed(0)), moon: mp.toArray().map(v => +v.toFixed(0)), cam: cine.pos.toArray().map(v => +v.toFixed(0)), look: cine.look.toArray().map(v => +v.toFixed(0)), sc: +m.sprite.scale.x.toFixed(1), rs: rocket.scale.x };
+        m.sprite.position.copy(mp); m.sprite.scale.setScalar(moonScale(mp)); if (mg && mg.position) mg.position.copy(mp);
+        const r = m.sprite.scale.x * 0.5 + tow, rp = mp.clone().addScaledVector(travel, r);
+        rocket.position.copy(rp); rocket.quaternion.slerp(q2, 0.2);
+        const pa = rope.geometry.attributes.position; const tail = rp.clone().addScaledVector(travel, -3 * 2.6); pa.setXYZ(0, tail.x, tail.y, tail.z); pa.setXYZ(1, mp.x, mp.y, mp.z); pa.needsUpdate = true;
+        if (Math.random() < 0.9) spawn(tail, { color: 0xffa040, add: true, life: 0.9, a: 7, b: 1.5, op: 0.9 });
+      };
+      shot(() => ({ p: V(-6, 6, 8), l: rocket.position.clone().lerp(m.sprite.position, 0.5), fov: 64 }), { rate: 1.5 });
+      sfx('win'); await tween(7.5, place, ease);
+      m.sprite.position.copy(M0); m.sprite.scale.setScalar(32); if (mg && mg.position && mg0) mg.position.copy(mg0);
+      if (env.scene.fog) env.scene.fog.density = fogD; m.sprite.material.depthTest = moonDepth;
+      say('Astronaut', 'Moon delivered.'); sfx('good');
+      await tween(2.2, u => { rocket.position.addScaledVector(travel, 1.5 + u * 5); rocket.scale.setScalar(2.6 * (1 - u * 0.9)); }, u => u);
+      dropObj(rocket); dropObj(rope);
+      shot(() => ({ p: V(L.x - 1.6, 1.2, L.z - 3.2), l: V(L.x - 0.5, 2.2, L.z), fov: 55 }), { rate: 1.6 });
+      w.cheer = 1; sfx('win'); await sleep(1.4); w.cheer = 0; w.pose({ rx: -3.0, rz: -0.12 }); hush();
+      await jim(`${win.name}. You are the Sole Survivor!`, 3.2);
+      shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
+      await jim('What a Final Tribal that was!', 3.0);
+      bye.winnerTorch = tc;
+    }
+
+    /* ===== 4. the boat ===== */
+    const castIds = [...D.cast.map(c => c.id)], jurors = D.jurors;
+    let boat, jet, jimSeat, wTorchActor = null;
+    if (at('boat')) {
+      const dirV = V(0.6, 0, 0.8).normalize(), yawB = Math.atan2(dirV.x, dirV.z);
+      const crowd = [...D.cast.filter(c => !win || c.id !== win.id).map(c => ({ ...c })), ...jurors];
+      boat = makeBoat(Math.max(4, crowd.length)); add(boat);
+      const shore = dirV.clone().multiplyScalar(74); boat.position.set(shore.x, -0.15, shore.z); boat.rotation.y = yawB;
+      const bl = boat.userData;
+      const boatAv = {}; const PL = plan(D.seed, jurors, D.cast, win && win.id); facts_.victim = PL.victim; facts_.hat = PL.hat;
+      crowd.forEach((p, i) => { const sp = bl.seats[i]; if (!sp) return; const av = makeAvatar(p.id + '-b', p.color, p.look); av.position.set(...sp); boat.add(av); boatAv[p.id] = av; });
+      wTorchActor = makeActor('win-b', win ? win.color : '#ffd966', win ? (D.finalists.find(f => f.id === win.id) || {}).look : null, 0, bl.len / 2 + 0.5, 0.0, 0, boat);
+      wTorchActor.gy = 0.55; wTorchActor.x = 0; wTorchActor.z = bl.len / 2 + 0.35; wTorchActor.yaw = 0;
+      const wt = wTorchActor.hold(win ? win.color : '#ffd966'); wTorchActor.pose({ rx: -3.0, rz: -0.12 });
+      jet = makeJetski(); add(jet);
+      jimSeat = makeAvatar('jim-jet', '#86a9d2', { build: 'm', skin: 1, hair: 0, hairColor: 5 }); jimSeat.position.set(0, 0.7, -0.35); jet.add(jimSeat);
+      const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V()]), new THREE.LineBasicMaterial({ color: 0xf0e0b0, fog: false })); rope.frustumCulled = false; add(rope);
+      const ropeLen = 11, bow = () => boat.position.clone().addScaledVector(dirV, bl.len / 2 + 2.9);
+      jimA.av.visible = false;
+      // Jim calls everybody to the boat
+      shot(() => ({ p: V(4, 3.4, 8), l: V(shore.x * 0.5, 1.5, shore.z * 0.5), fov: 60 }), { cut: true });
+      await title('Everybody to the boat!', '', 2.2);
+      shot(() => ({ p: V(shore.x - dirV.z * 12 - dirV.x * 8, 3.6, shore.z + dirV.x * 12 - dirV.z * 8), l: boat.position.clone().add(V(0, 1.2, 0)), fov: 55 }), { rate: 1.6, cut: true });
+      jet.position.copy(shore).addScaledVector(dirV, -30).add(V(8, -0.2, 0)); jet.rotation.y = yawB;
+      sfx('whoosh');
+      await tween(2.6, u => { jet.position.lerpVectors(shore.clone().addScaledVector(dirV, -34).add(V(6, -0.2, 6)), bow().addScaledVector(dirV, ropeLen).add(V(0, -0.2, 0)), easeOut(u)); jet.rotation.y = yawB + (1 - u) * 0.5; });
+      say('Jim Post', 'Hold on tight. This one is a ride.'); sfx('good'); await sleep(2.2); hush();
+      shot(() => ({ p: jet.position.clone().add(V(-dirV.x * 10 + 7, 3.2, -dirV.z * 10)), l: boat.position.clone().lerp(jet.position, 0.4).add(V(0, 1.2, 0)), fov: 62 }), { rate: 2.2 });
+      const t0 = T; sfx('boom'); wakeStart = T;
+      addWake(() => boat.position.clone().addScaledVector(dirV, -2), () => dirV, 9); addWake(() => jet.position.clone().addScaledVector(dirV, -1.2), () => dirV, 9);
+      const upd = () => { const pa = rope.geometry.attributes.position, a = jet.position.clone().addScaledVector(dirV, -1.4).add(V(0, 0.4, 0)), b = bow().add(V(0, 0.9, 0)); pa.setXYZ(0, a.x, a.y, a.z); pa.setXYZ(1, b.x, b.y, b.z); pa.needsUpdate = true; };
+      let ts = 0, sailing = true, lurch = 0, chaseK = 0;
+      frame(dt => {
+        if (!sailing) return true; ts += dt; const dd = ts * ts * 3 + ts * 8, p = shore.clone().addScaledVector(dirV, dd);
+        boat.position.set(p.x, -0.15 + Math.sin(T * 3) * 0.05, p.z); boat.rotation.z = Math.sin(T * 2.2) * 0.03 + lurch;
+        jet.position.copy(boat.position).addScaledVector(dirV, bl.len / 2 + 2.9 + ropeLen).setY(-0.2 + Math.sin(T * 6) * 0.04); jet.rotation.y = yawB; upd(); return false;
+      });
+      const chase = () => ({ p: boat.position.clone().add(V(dirV.z * 9 - dirV.x * 5, 3.2 + chaseK * 4, -dirV.x * 9 - dirV.z * 5)), l: boat.position.clone().addScaledVector(dirV, 6).add(V(0, 1.5, 0)), fov: 62 + chaseK * 8 });
+      shot(chase, { rate: 2.6 }); await sleep(3.4);
+      const vic = PL.victim, vAv = vic && boatAv[vic.id];
+      if (vAv) {
+        say('Jim Post', 'Big wave ahead!'); sfx('boom');
+        await tween(0.5, u => { lurch = Math.sin(u * Math.PI) * 0.4; }, u => u); lurch = 0;
+        const w0 = vAv.getWorldPosition(V(0, 0, 0)), side = V(dirV.z, 0, -dirV.x);
+        curScene.attach(vAv); temp.push([curScene, vAv]);
+        await tween(1.2, u => { vAv.position.copy(w0).addScaledVector(side, u * 6).addScaledVector(dirV, u * 4).add(V(0, Math.sin(u * Math.PI) * 5 - u * 1.4, 0)); vAv.rotation.set(u * 9, vAv.rotation.y, u * 5); }, u => u);
+        const vp = vAv.position.clone(); vp.y = -0.25; vAv.position.copy(vp); vAv.rotation.set(0, vAv.rotation.y, 0); sfx('boom');
+        for (let i = 0; i < 40; i++) { const a2 = Math.random() * 6.283, v2 = 2 + Math.random() * 5; spawn(vp, { color: 0xcfeaff, add: true, life: 1.2 + Math.random(), a: 1.4, b: 0.3, v: V(Math.cos(a2) * v2, 5 + Math.random() * 8, Math.sin(a2) * v2), g: -14, op: 0.8 }); }
+        shot(() => ({ p: vp.clone().add(V(10, 3.8, 12)), l: vp.clone().add(V(0, 0.8, 0)), fov: 58 }), { cut: true, rate: 2.5 });
+        say(vic.name, 'AAAAH!');
+        const shk = makeShark(); add(shk);
+        const ang0 = Math.random() * 6; sfx('bad');
+        await tween(3.0, u => {
+          const an = ang0 + u * 9, r = lerp(24, 3.2, u); shk.position.set(vp.x + Math.cos(an) * r, -0.35, vp.z + Math.sin(an) * r); shk.rotation.y = -an + Math.PI;
+          vAv.position.y = -0.25 + Math.sin(T * 5) * 0.12; vAv.rotation.z = Math.sin(T * 9) * 0.18;
+        }, u => u);
+        say('Jim Post', '…Shark.'); await sleep(0.9);
+        sfx('boom'); say('Shark', 'CHOMP!');
+        await tween(0.5, u => { shk.position.y = -0.35 + Math.sin(u * Math.PI) * 2.2; shk.rotation.x = -Math.sin(u * Math.PI) * 0.7; }, u => u);
+        const sandal = mesh(new THREE.BoxGeometry(0.3, 0.06, 0.12), std(0x8a5a2e), 0, 0, 0, false); add(sandal);
+        sparks(vp.clone().add(V(0, 1, 0)), 20, 0xcfeaff, 6);
+        sandal.position.copy(vp).add(V(0, 0.6, 0)); await tween(1.5, u => { sandal.position.set(vp.x + u * 6, vp.y + 0.6 + Math.sin(u * Math.PI) * 7, vp.z + u * 2); sandal.rotation.z = u * 20; }, u => u);
+        dropObj(sandal); say(vic.name, 'My SANDAL!'); sfx('hurt'); await sleep(1.5);
+        await tween(1.2, u => { shk.position.addScaledVector(V(Math.cos(ang0), 0, Math.sin(ang0)), 0.6); shk.scale.setScalar(1 - u * 0.2); }, u => u);
+        const ring = mesh(new THREE.TorusGeometry(0.55, 0.16, 8, 16), std(0xe23b2a), 0, 0, 0, false); ring.rotation.x = Math.PI / 2; add(ring);
+        sfx('whoosh'); say('Coast Guard', 'Hang on! We have got you!');
+        await tween(1.2, u => { ring.position.set(vp.x, lerp(12, 0.0, u * u), vp.z); }, u => u);
+        await sleep(1.4); dropObj(shk);
+        await tween(0.8, u => { ring.position.y = u * 14; vAv.position.y = -0.25 + u * 14; }, u => u); vAv.visible = false; dropObj(ring);
+        say('Jim Post', `${vic.name} will be fine. Probably. Everyone else, hold on!`); sfx('good'); await sleep(2.6); hush();
+        shot(chase, { cut: true, rate: 2.6 });
+      }
+      for (let k = 0; k < 40; k++) { chaseK = k / 40; await sleep(0.1); }
+      sailing = false;
+      say('Jim Post', 'Next stop: the world.'); await sleep(1.2); hush();
+    }
+
+    /* ===== 5. the globe ===== */
+    let gs, globe;
+    if (at('globe')) {
+      gs = new THREE.Scene(); gs.background = new THREE.Color(0x02030a);
+      const stars = new THREE.BufferGeometry(), pts = []; for (let i = 0; i < 700; i++) { const v = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(60 + Math.random() * 20); pts.push(v.x, v.y, v.z); }
+      stars.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); gs.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, sizeAttenuation: true })));
+      gs.add(new THREE.AmbientLight(0xffffff, 1.5)); const sun = new THREE.DirectionalLight(0xfff2d0, 2.6); sun.position.set(8, 5, 12); gs.add(sun);
+      globe = new THREE.Mesh(new THREE.SphereGeometry(5, 64, 48), new THREE.MeshStandardMaterial({ map: makeEarthTexture(), roughness: 0.9 })); gs.add(globe);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x66aaff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.scale.set(17, 17, 1); halo.position.z = -1; gs.add(halo);
+      const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })); marker.scale.set(0.9, 0.9, 1); marker.position.set(0, 0, 5.25); gs.add(marker);
+      const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); mk.rotation.x = Math.PI / 2; mk.position.set(0, 0, 5.12); gs.add(mk);
+      const route = []; const N = 90; for (let i = 0; i <= N; i++) { const u = i / N; route.push([lerp(100, -74, u), lerp(2, 40.7, easeOut(u)) + Math.sin(u * 5) * 6 * (1 - u)]); }
+      const trailGeo = new THREE.BufferGeometry(), trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffe08a })); globe.add(trail);
+      await fadeTo('#000', 1, 0.8);
+      setScene(gs); curScene = gs; hostMan.visible = false;
+      const gCam = { d: 18 };
+      shot(() => ({ p: V(0, 0, gCam.d), l: V(0, 0, 0), fov: 45 }), { cut: true, raw: true });
+      title('Around the world', 'From the island to New York City', 3.0).catch(() => {});
+      await fadeTo('#000', 0, 0.8); sfx('whoosh');
+      const qx = new THREE.Quaternion(), qy = new THREE.Quaternion();
+      const orient = (lon, lat) => { qy.setFromAxisAngle(V(0, 1, 0), -Math.PI / 2 - lon * Math.PI / 180); qx.setFromAxisAngle(V(1, 0, 0), lat * Math.PI / 180); globe.quaternion.copy(qx).multiply(qy); };
+      await tween(9.5, u => {
+        const f = u * N, i = Math.min(N - 1, Math.floor(f)), k = f - i, a = route[i], b = route[i + 1], lon = lerp(a[0], b[0], k), lat = lerp(a[1], b[1], k);
+        orient(lon, lat); gCam.d = u < 0.7 ? lerp(18, 13, u / 0.7) : lerp(13, 6.4, ease((u - 0.7) / 0.3));
+        const pp = []; for (let j = 0; j <= i; j++) { const d = dirOf(route[j][0], route[j][1]).multiplyScalar(5.03); pp.push(d.x, d.y, d.z); } const d = dirOf(lon, lat).multiplyScalar(5.03); pp.push(d.x, d.y, d.z);
+        trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); marker.material.opacity = 0.7 + Math.sin(T * 9) * 0.3;
+      }, u => u);
+      say('Jim Post', 'New York City.'); await sleep(0.9); hush();
+      await fadeTo('#fff', 1, 0.7);
+    }
+
+    /* ===== 6. New York ===== */
+    if (at('nyc')) {
+      const ns = new THREE.Scene(); setScene(ns); curScene = ns;
+      const skyC = document.createElement('canvas'); skyC.width = 4; skyC.height = 256; const sg = skyC.getContext('2d'), gr = sg.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0e1230'); gr.addColorStop(0.55, '#5b3a6e'); gr.addColorStop(0.85, '#f08a5a'); gr.addColorStop(1, '#ffc98a'); sg.fillStyle = gr; sg.fillRect(0, 0, 4, 256);
+      ns.background = new THREE.CanvasTexture(skyC); ns.fog = new THREE.FogExp2(0x8a5a78, 0.0016);
+      ns.add(new THREE.HemisphereLight(0xffc9a0, 0x2a3350, 1.5)); const dl = new THREE.DirectionalLight(0xffd2a0, 2.4); dl.position.set(-60, 40, 80); ns.add(dl);
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshStandardMaterial({ color: 0x2c5e96, roughness: 0.55, metalness: 0.1, emissive: 0x10284a })); water.rotation.x = -Math.PI / 2; water.position.y = -0.2; ns.add(water);
+      const lib = makeLiberty(); ns.add(lib); ns.add(makeSkyline());
+      const lampL = new THREE.PointLight(0xffc870, 700, 90); lampL.position.set(0, 26, 22); ns.add(lampL);
+      const fl = lib.userData.flame; frame((dt, t) => { fl.material.opacity = 0.85 + Math.sin(t * 13) * 0.1; fl.scale.set(9 + Math.sin(t * 9) * 0.8, 11 + Math.sin(t * 7) * 1, 1); return !live; });
+      // the boat arrives past the statue
+      if (boat) { ns.add(boat); ns.add(jet); const jimN = jimSeat; if (jimN) jet.add(jimN); boat.position.set(-120, -0.15, 66); boat.rotation.y = Math.PI / 2 + 0.1; boat.rotation.z = 0; const b2 = V(1, 0, -0.1).normalize(); jet.rotation.y = boat.rotation.y; }
+      const cast = [];
+      const nycPos = i => { const row = Math.floor(i / 8), col = i % 8, n = 8, ang = (col - (n - 1) / 2) * 0.27; return [Math.sin(ang) * (9 + row * 2.8) , 14.5 + Math.cos(ang) * (9 + row * 2.8) * 0.45 + row * 2]; };
+      const crowd = [...D.cast.filter(c => !win || c.id !== win.id), ...jurors];
+      crowd.forEach((p, i) => { const [x, z] = nycPos(i); const a = makeActor('n-' + p.id, p.color, p.look, x, z, 4.8, 0, ns); a.yaw = 0; a.av.visible = false; cast.push(a); });
+      const wn = makeActor('n-win', win ? win.color : '#ffd966', win ? (D.finalists.find(f => f.id === win.id) || {}).look : null, 0, 17.5, 4.8, 0, ns); wn.av.visible = false; const wtc = wn.hold(win ? win.color : '#ffd966'); wn.pose({ rx: -3.0, rz: -0.12 });
+      cine.fov = 55;
+      if (boat) {
+        shot(() => ({ p: V(-26, 3.0, 74), l: V(-8, 22, 0), fov: 62 }), { cut: true });
+        await fadeTo('#fff', 0, 0.9);
+        await title('Lady Liberty', '', 2.2).catch(() => {});
+        say('Jim Post', 'Look who is watching over the harbor.'); sfx('good');
+        const tb = jet.position;
+        await tween(7.5, u => { boat.position.x = lerp(-120, -4, easeOut(u)); boat.position.z = 66 - u * 8; boat.rotation.y = Math.PI / 2 + 0.1 - u * 0.5; jet.position.copy(boat.position).addScaledVector(V(Math.sin(boat.rotation.y), 0, Math.cos(boat.rotation.y)), boat.userData.len / 2 + 14).setY(-0.2); jet.rotation.y = boat.rotation.y; }, u => u);
+        hush();
+        await fadeTo('#000', 1, 0.6);
+      } else { cine.pos.set(0, 5, 40); await fadeTo('#000', 1, 0.2); }
+      // everyone at the base of the statue
+      for (const a of cast.concat([wn])) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }
+      shot(() => ({ p: V(0, 6.4, 33), l: V(0, 9, 16), fov: 58 }), { cut: true });
+      await fadeTo('#000', 0, 0.9);
+      await jim('Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
+      shot(() => ({ p: V(0, 5.0, 25), l: V(0, 8.5, 16.5), fov: 52 }), { rate: 1.3 });
+      cast.forEach(a => { a.pose(null); }); sfx('win');
+      wn.pose({ rx: -3.0, rz: -0.12 });
+      await sleep(1.0);
+      for (const a of cast) { a.clap = 1; a.ph = Math.random() * 6; }
+      const burst = (p, col) => { for (let i = 0; i < 80; i++) { const a = Math.random() * 6.283, e = Math.acos(2 * Math.random() - 1), sp = 14 + Math.random() * 12; spawn(p, { color: col, add: true, life: 1.8 + Math.random(), a: 1.6, b: 0.2, v: V(Math.sin(e) * Math.cos(a) * sp, Math.cos(e) * sp, Math.sin(e) * Math.sin(a) * sp), g: -9, op: 1 }); } sfx('pop'); };
+      let nb = 0; frame((dt, t) => { nb += dt; if (nb > 0.55) { nb = 0; burst(V((Math.random() - 0.5) * 80, 62 + Math.random() * 40, -10 - Math.random() * 40), [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a, 0xffffff][Math.floor(Math.random() * 5)]); } return !live; });
+      let clapS = 0; frame((dt) => { clapS += dt; if (clapS > 0.26) { clapS = 0; sfx('tap'); } return T > 1e9; });
+      await jim(`${win ? win.name : 'Our winner'} raises the torch one last time.`, 3.4);
+      shot(() => ({ p: V(0, 24, 40), l: V(3, 56, 0), fov: 60 }), { rate: 0.9 });
+      sfx('magic'); await sleep(3.0);
+      shot(() => ({ p: V(-5, 6.5, 33), l: V(-3, 8, 17), fov: 56 }), { rate: 1.3 });
+      await sleep(1.2);
+      // the shark's other victim, on crutches
+      const vic = facts_.victim, vi = vic ? crowd.findIndex(p => p.id === vic.id) : -1, vA = vi >= 0 ? cast[vi] : null;
+      if (vA) { addCrutches(vA); shot(() => ({ p: V(vA.x - 1.5, 6.4, vA.z + 6.5), l: V(vA.x, 6.0, vA.z), fov: 46 }), { rate: 1.6 }); say('Jim Post', `${vic.name} made it. On crutches. A shark cannot stop a juror from clapping.`); sfx('good'); await sleep(3.6); }
+      // a seagull steals a hat
+      const hatP = facts_.hat, hi = hatP ? crowd.findIndex(p => p.id === hatP.id) : -1, hA = hi >= 0 && cast[hi] !== vA ? cast[hi] : null;
+      if (hA) {
+        const hat = new THREE.Group(); hat.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.1, 12), std(0xf2d36b), 0, 0.04, 0, false)); hat.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.018, 16), std(0xf2d36b), 0, -0.01, 0, false)); hat.position.set(0, 0.14, 0); hA.av.userData.head.add(hat);
+        const bird = makeBird(); add(bird); const tgt = V(hA.x, 4.8 + 2.35, hA.z);
+        shot(() => ({ p: V(hA.x + 2.5, 6.8, hA.z + 6), l: V(hA.x, 6.6, hA.z), fov: 46 }), { rate: 2.0 }); sfx('whoosh');
+        bird.position.set(tgt.x + 40, tgt.y + 14, tgt.z + 10);
+        frame(() => { bird.userData.wings[0].rotation.z = Math.sin(T * 22) * 0.6; bird.userData.wings[1].rotation.z = -Math.sin(T * 22) * 0.6; return !bird.parent; });
+        await tween(2.4, u => { bird.position.lerpVectors(V(tgt.x + 40, tgt.y + 14, tgt.z + 10), tgt.clone().add(V(0.3, 0.45, 0)), easeOut(u)); bird.lookAt(tgt); });
+        bird.attach(hat); hat.position.set(0, 0.3, 0.3); hA.cheer = 1; hA.clap = 0; sfx('hit'); say(hatP.name, 'MY HAT!');
+        await tween(2.6, u => { bird.position.lerpVectors(tgt, V(tgt.x - 50, tgt.y + 22, tgt.z - 14), easeIn(u)); bird.lookAt(V(tgt.x - 60, tgt.y + 30, tgt.z - 20)); });
+        hA.cheer = 0; hA.clap = 1; dropObj(bird); hush();
+      }
+      // the snuffed get arrested
+      const lost = D.cast.filter(c => !win || c.id !== win.id), lostA = lost.map(c => cast[crowd.findIndex(p => p.id === c.id)]).filter(Boolean);
+      if (lostA.length) {
+        facts_.arrested = lost.map(c => c.name);
+        shot(() => ({ p: V(-4, 9, 40), l: V(-6, 5.5, 20), fov: 58 }), { rate: 1.2 });
+        await jim('And now, a quick word about those snuffed torches.', 2.6);
+        const pb = makePoliceBoat(); ns.add(pb); pb.position.set(-110, -0.1, 25); pb.rotation.y = Math.PI / 2; sfx('bad');
+        frame(() => { const f = Math.sin(T * 16) > 0; pb.userData.red.material.opacity = f ? 1 : 0.1; pb.userData.blue.material.opacity = f ? 0.1 : 1; return !pb.parent; });
+        const sirenId = setInterval(() => { if (live && !aborted) sfx('bad'); }, 900);
+        await tween(3.6, u => { pb.position.x = lerp(-110, -27, easeOut(u)); }, u => u);
+        const copN = Math.min(4, Math.max(2, lostA.length));
+        const cops = []; for (let i = 0; i < copN; i++) { const c = makeActor('cop' + i, '#1b3a7a', { build: i % 2 ? 'f' : 'm', skin: i % 3, hair: 4, hairColor: 3 }, -17, 18 + i * 1.1, 4.8, Math.PI / 2, ns); c.av.userData.head.add(makeCap()); cops.push(c); }
+        say('NYPD', 'Nobody move. Okay, you can keep clapping.'); await sleep(2.4);
+        const dock = V(-17.5, 0, 20);
+        for (let i = 0; i < lostA.length; i++) {
+          const L2 = lostA[i], c = cops[i % cops.length], nm = lost[i].name;
+          shot(() => ({ p: V(L2.x - 5, 7.2, L2.z + 7), l: V(L2.x - 1.5, 6.4, L2.z), fov: 50 }), { rate: 1.8 });
+          await c.walk(L2.x - 1.1, L2.z + 0.2, 3.2); c.turn(Math.PI / 2, 0.3).catch(() => {});
+          L2.clap = 0; L2.pose({ lx: -2.9, rx: -2.9, lz: 0.15, rz: -0.15 }); sfx('bad');
+          say(nm, ['But I only needed one more vote!', 'This is a witch hunt!', 'I was robbed twice!', 'My lawyer is the jury!'][i % 4]); await sleep(2.2);
+          L2.walk(dock.x, 20 + i * 0.4, 2.6).catch(() => {}); await c.walk(dock.x - 1.2, 20 + i * 0.4, 2.8);
+          await sleep(0.3); L2.av.visible = false; c.walk(-9 + i * 2, 21, 3).catch(() => {});
+        }
+        hush(); shot(() => ({ p: V(-14, 6, 44), l: V(-24, 3, 26), fov: 58 }), { rate: 1.6 });
+        say('NYPD', 'Case closed. Enjoy the fireworks.'); sfx('bad');
+        for (const c of cops) c.walk(dock.x - 2, 20, 3.4).catch(() => {});
+        await sleep(2.0); for (const c of cops) c.av.visible = false;
+        await tween(3.6, u => { pb.position.x = lerp(-27, -130, easeIn(u)); }, u => u); clearInterval(sirenId); dropObj(pb);
+        hush();
+      }
+      // only in New York
+      { const rat = makeRat(); add(rat); rat.position.set(-18, 4.8, 28); rat.rotation.y = 0;
+        shot(() => ({ p: V(0, 7.5, 40), l: V(0, 5.5, 24), fov: 56 }), { rate: 1.4 });
+        say('Narrator', 'Only in New York: a rat with a slice of pizza.'); sfx('pop');
+        await tween(4.2, u => { rat.position.set(lerp(-18, 18, u), 4.8 + Math.abs(Math.sin(u * 60)) * 0.12, 27.5 - u * 3); rat.rotation.y = 0; }, u => u); dropObj(rat); hush(); }
+      // the pull back, the skyline, the title
+      for (const a of cast) { a.clap = 0; a.cheer = 0; a.wave = 1; a.swingR = false; a.pose({ rx: 0, rz: 0 }); a.wave = 1; }
+      if (vA) vA.wave = 0;
+      sfx('win'); say('Jim Post', 'Thank you for playing Final Tribal.');
+      shot(() => ({ p: V(0, 26, 96), l: V(0, 34, 0), fov: 58 }), { rate: 0.8, raw: true });
+      await sleep(4.2); hush();
+      shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
+      await sleep(2.0);
+      await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 5.2).catch(() => {});
+      await fadeTo('#000', 1, 1.6);
+    }
+    return 'done';
+  }
+
+  const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+  const PARTING = ['I played with my whole heart. No regrets.', 'This island changed me. Thank you for the ride.', 'Whoever wins, make it count. I will be cheering.', 'I came here to play. I leave with great friends.', 'The tribe has spoken. The tribe also has great snacks.'];
+  const PARTING_JIM = ['{n}, your torch has gone out, but your game will be remembered.', '{n}, it is time for you to go. Thank you for a great game.', 'A strong game, {n}. The tribe has spoken.'];
+  const VICTORY = ['I could not have done it without this incredible jury. Thank you.', 'I played hard, I played honest, and I played for every one of you.', 'I am speechless. Okay, I am not. Thank you, everyone.'];
+
+  /* ------------ public ------------ */
+  async function start(d, opts = {}) {
+    if (live) return;
+    const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
+    data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended };
+    live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
+    saved = { hostVis: hostMan.visible };
+    buildUi(); env.beginCine();
+    let res = 'done';
+    try { res = await show(opts); } catch (e) { if (e !== ABORT) { console.error(e); } res = 'skipped'; }
+    cleanup(); live = false;
+    if (d.onDone) d.onDone(res);
+    return res;
+  }
+  function cleanup() {
+    aborted = true;
+    for (const [sc, o] of temp) { try { sc.remove(o); } catch (e) { /* gone */ } }
+    for (const a of actors) { try { a.sc.remove(a.av); } catch (e) { /* gone */ } }
+    for (const f of fx) { try { f.sc.remove(f.s); } catch (e) { /* gone */ } }
+    actors = []; torches = []; fx = []; temp = []; waits = []; tweens = []; ticks = [];
+    setScene(null); curScene = MAIN;
+    hostMan.visible = saved ? saved.hostVis : true; hotAvatars.forEach(a => { a.visible = true; });
+    const m = getMoon(); if (m.sprite) { m.sprite.position.copy(MOON0); m.sprite.scale.setScalar(32); m.sprite.visible = true; }
+    if (root) { root.remove(); root = null; } document.body.classList.remove('finOn');
+    env.endCine(); restoreCamp();
+  }
+  return { facts: (seed, jurors, finalists, results) => facts(seed, jurors, finalists, results), plan, debug: () => ({ dbgInfo, T, waits: waits.length, tweens: tweens.map(o => [+o.t.toFixed(2), o.dur]), actors: actors.map(a => [+a.x.toFixed(1), +a.z.toFixed(1), a.tx, a.tz, !!a.pend]), live, aborted }), start, update, abort, isLive: () => live, setSpeed: s => { speed = s; } };
+}
