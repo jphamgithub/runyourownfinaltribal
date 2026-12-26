@@ -694,3 +694,4 @@ body.finOn #sheet,body.finOn header.bar,body.finOn #todBtn,body.finOn #roamBtn,b
 body.dream #dream{display:block}
 @keyframes dreamPulse{0%,100%{opacity:.75}50%{opacity:1}}
 .finrec{display:block;margin:6px 0;font-size:13px;opacity:.85}.finrec input{margin-right:6px}
+#fin .fnext{left:96px}

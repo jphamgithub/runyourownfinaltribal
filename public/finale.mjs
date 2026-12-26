@@ -26,6 +26,8 @@ export function createFinale(env) {
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
+  let stageNow = 'read', skipTo = null, ivs = [];
+  const NEXT = { read: 'losers', losers: 'winner', winner: 'boat', boat: 'globe', globe: 'nyc', nyc: 'party', party: 'wave', wave: 'park', park: null };
   let saved = null, data = null, dbgInfo = null, opts_ = {}; const facts_ = { victim: null, hat: null };
 
   /* ------------ small helpers ------------ */
@@ -48,9 +50,10 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button>' : '');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
     { const fx = root.querySelector('#fX'); if (fx) fx.onclick = () => { speed = speed === 1 ? 2 : 1; fx.textContent = speed === 1 ? '2× speed' : '2× on'; fx.classList.toggle('on', speed !== 1); }; };
     document.body.appendChild(root); document.body.classList.add('finOn');
+    { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
   const q = id => root && root.querySelector('#' + id);
@@ -388,10 +391,137 @@ export function createFinale(env) {
     g.scale.setScalar(1.3); return g;
   }
 
+  /* ------------ the Jim in New York montage ------------ */
+  const JIM_LOOK = { build: 'm', skin: 1, hair: 0, hairColor: 5 };
+  function signMat(text, bg, fg, w = 512, h = 128, fpx = 64, border = null) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    if (border) { g.strokeStyle = border; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12); }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = fpx; g.font = `800 ${fs}px Georgia, serif`;
+    while (g.measureText(text).width > w - 40 && fs > 14) { fs -= 2; g.font = `800 ${fs}px Georgia, serif`; }
+    g.fillText(text, w / 2, h / 2 + 3); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshBasicMaterial({ map: t, fog: false });
+  }
+  function cityBlocks(sc, rnd, z0, z1, gap, innerX, lit = true) {
+    const texs = [0, 1, 2].map(k => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = ['#1c2540', '#2b2230', '#1a2c3a'][k]; g.fillRect(0, 0, 64, 128);
+      for (let y = 6; y < 124; y += 12) for (let x = 6; x < 60; x += 11) { g.fillStyle = rnd() < 0.55 && lit ? ['#ffd98a', '#ffe9b0', '#a6d6ff'][Math.floor(rnd() * 3)] : '#10131f'; g.fillRect(x, y, 6, 7); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
+    for (const side of [-1, 1]) for (let z = z0; z > z1; z -= gap) {
+      const w = 10 + rnd() * 5, h = 22 + rnd() * 46, d = gap - 1.5, t = texs[Math.floor(rnd() * 3)].clone(); t.needsUpdate = true; t.repeat.set(Math.round(w / 5), Math.round(h / 10));
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: t })); b.position.set(side * (innerX + w / 2), h / 2, z); sc.add(b);
+    }
+  }
+  const lightsFor = (sc, sky, hemi = 0xffd2a0, dir = 0xffc890) => { sc.background = new THREE.Color(sky); sc.add(new THREE.HemisphereLight(hemi, 0x2a3350, 1.7)); const d = new THREE.DirectionalLight(dir, 2.2); d.position.set(-30, 40, 30); sc.add(d); };
+  async function montage() {
+    const rnd = rngOf('montage'), mk = (id, col, x, z, sc, look = null) => makeActor(id, col, look, x, z, 0.01, Math.PI, sc);
+    const go = sc => { setScene(sc); curScene = sc; hostMan.visible = false; };
+    const caps = [];
+    mood(3); hit('riser');
+    /* 1. off the dock and onto the street */
+    {
+      const sc = new THREE.Scene(); lightsFor(sc, 0xf0b27a); sc.fog = new THREE.Fog(0xe9a878, 60, 220); go(sc);
+      const ground = mesh(new THREE.PlaneGeometry(60, 300), std(0x2b2b31), 0, 0, -60, false); ground.rotation.x = -Math.PI / 2; sc.add(ground);
+      for (const sx of [-1, 1]) sc.add(mesh(new THREE.BoxGeometry(5, 0.3, 300), std(0x8d8d94), sx * 8.5, 0.15, -60, false));
+      for (let z = 40; z > -120; z -= 8) sc.add(mesh(new THREE.BoxGeometry(0.3, 0.05, 3.5), std(0xe8d36a), 0, 0.04, z, false));
+      cityBlocks(sc, rnd, 40, -170, 15, 11);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), signMat('WELCOME TO NEW YORK CITY', '#1b3a7a', '#ffffff', 512, 128, 52, '#f2d36b')); sign.position.set(-6, 12, -10); sign.rotation.y = 0.5; sc.add(sign);
+      const taxi = new THREE.Group(); taxi.add(mesh(new THREE.BoxGeometry(2.2, 0.8, 4.6), std(0xf2c230), 0, 0.85, 0, false), mesh(new THREE.BoxGeometry(1.9, 0.7, 2.2), std(0xf6d460), 0, 1.55, -0.2, false), mesh(new THREE.BoxGeometry(0.8, 0.3, 0.4), std(0xffffff), 0, 2.05, -0.2, false));
+      for (const [x, z] of [[-1.1, 1.4], [1.1, 1.4], [-1.1, -1.4], [1.1, -1.4]]) { const w = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12), std(0x111111), x, 0.4, z, false); w.rotation.z = Math.PI / 2; taxi.add(w); }
+      taxi.position.set(-2.5, 0, 50); sc.add(taxi);
+      const jim = mk('m-jim1', '#86a9d2', 7.8, 30, sc, JIM_LOOK); jim.yaw = Math.PI;
+      const peds = [0, 1, 2, 3].map(i => { const p = mk('m-p' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9'][i], i % 2 ? 8.6 : 7.2, -30 + i * 9, sc); p.yaw = 0; p.walk(i % 2 ? 8.6 : 7.2, 40, 2.2).catch(() => {}); return p; });
+      title('New York City', 'Jim Post arrives', 1.8).catch(() => {});
+      await fadeTo('#fff', 0, 0.5); sfx('whoosh');
+      shot(() => ({ p: V(jim.x - 6, 2.4, jim.z + 7), l: V(jim.x, 1.7, jim.z - 3), fov: 56 }), { cut: true, rate: 3.2, raw: true });
+      say('Jim Post', 'New York City. Nobody here has heard of a torch snuffing.');
+      frame(dt => { taxi.position.z -= dt * 22; if (taxi.position.z < -80) taxi.position.z = 60; if (Math.abs(taxi.position.z - jim.z) < 7 && Math.abs(taxi.position.z) < 40 && !caps.honk) { caps.honk = 1; sfx('bad'); } return curScene !== sc; });
+      jim.walk(7.8, -18, 3.4).catch(() => {});
+      await sleep(2.6); say('Jim Post', 'I am walking here! I am WALKING here!'); sfx('hit'); jim.cheer = 0; await sleep(2.6); hush();
+    }
+    /* 2. the subway */
+    {
+      await fadeTo('#000', 1, 0.35);
+      const sc = new THREE.Scene(); sc.background = new THREE.Color(0x05060a); sc.add(new THREE.AmbientLight(0xffffff, 1.6)); const tl = new THREE.PointLight(0xfff0d0, 120, 22); tl.position.set(0, 2.4, 0); sc.add(tl); go(sc);
+      const wall = std(0xc9ccd2), seat = std(0xe07a2b);
+      sc.add(mesh(new THREE.BoxGeometry(3.4, 0.1, 18), std(0x6a6a70), 0, 0, 0, false), mesh(new THREE.BoxGeometry(3.4, 0.1, 18), std(0xe8e8ee), 0, 2.7, 0, false));
+      for (const sx of [-1, 1]) {
+        sc.add(mesh(new THREE.BoxGeometry(0.1, 2.7, 18), wall, sx * 1.7, 1.35, 0, false), mesh(new THREE.BoxGeometry(0.7, 0.12, 14), seat, sx * 1.3, 0.55, 0, false), mesh(new THREE.BoxGeometry(0.1, 0.7, 14), seat, sx * 1.62, 0.95, 0, false));
+        for (let z = -6; z <= 6; z += 4) { const win = mesh(new THREE.BoxGeometry(0.05, 1, 2.2), new THREE.MeshBasicMaterial({ color: 0x0b1020 }), sx * 1.66, 1.6, z, false); sc.add(win); }
+      }
+      for (let z = -6; z <= 6; z += 3) sc.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.7, 8), std(0xd8d8e0, { metalness: 0.8, roughness: 0.2 }), 0, 1.35, z, false));
+      const streaks = []; for (let i = 0; i < 26; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: [0xffd98a, 0xffffff, 0xff9a5a][i % 3], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); const sx = i % 2 ? 1 : -1; sp.scale.set(0.5, 0.18, 1); sp.position.set(sx * 2.4, 1.2 + rnd() * 1.2, -12 + rnd() * 24); sc.add(sp); streaks.push(sp); }
+      frame(dt => { streaks.forEach(s => { s.position.z += dt * 26; if (s.position.z > 12) s.position.z = -12; }); return curScene !== sc; });
+      const rat = makeRat(); rat.scale.setScalar(0.45); rat.position.set(-1.25, 0.8, 3.2); rat.rotation.y = Math.PI / 2; sc.add(rat);
+      for (let i = 0; i < 4; i++) { const p = mk('m-s' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9'][i], (i % 2 ? 0.6 : -0.6), -5 + i * 3.2, sc); p.yaw = Math.PI * (i % 2); }
+      const jim = mk('m-jim2', '#86a9d2', 0, -8.4, sc, JIM_LOOK); jim.yaw = 0;
+      await fadeTo('#000', 0, 0.3); sfx('whoosh'); title('The Subway', '', 1.6).catch(() => {});
+      let sway = 0; shot(() => { sway += 0.016; return { p: V(0.45 + Math.sin(T * 5) * 0.03, 1.8 + Math.sin(T * 9) * 0.02, jim.z - 4.6), l: V(0, 1.4, jim.z + 3), fov: 64 }; }, { cut: true, rate: 4, raw: true });
+      say('Jim Post', 'Fares are a mystery. Mind the gap.'); jim.walk(0, -1.2, 2.6).catch(() => {}); await sleep(2.6);
+      say('Jim Post', 'That rat is eating my seat. And my pizza.'); sfx('pop'); await sleep(2.6);
+      rat.visible = true; await sleep(0.5); hush();
+    }
+    /* 3. Madison Square Garden */
+    {
+      await fadeTo('#000', 1, 0.35);
+      const sc = new THREE.Scene(); sc.background = new THREE.Color(0x0a0c24); sc.fog = new THREE.Fog(0x14183a, 50, 200); sc.add(new THREE.HemisphereLight(0x9aa8ff, 0x2a2030, 1.4)); const dl = new THREE.DirectionalLight(0xffe0b0, 1.6); dl.position.set(20, 40, 40); sc.add(dl); go(sc);
+      const ground = mesh(new THREE.PlaneGeometry(200, 200), std(0x23232e), 0, 0, 0, false); ground.rotation.x = -Math.PI / 2; sc.add(ground);
+      sc.add(mesh(new THREE.CylinderGeometry(18, 19, 12, 48), std(0x2a2d4a), 0, 6, -16, false), mesh(new THREE.CylinderGeometry(19.2, 19.2, 1.8, 48), new THREE.MeshBasicMaterial({ color: 0xffcf6a }), 0, 9, -16, false), mesh(new THREE.CylinderGeometry(15, 17, 2, 48), std(0x1b1d33), 0, 13, -16, false));
+      cityBlocks(sc, rnd, 10, -140, 16, 30);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(26, 5), signMat('MADISON SQUARE GARDEN', '#101535', '#ffd36a', 640, 128, 60, '#ffd36a')); sign.position.set(0, 4.2, 6); sc.add(sign); sc.add(mesh(new THREE.BoxGeometry(0.5, 4, 0.5), std(0x333344), -12, 2, 5.8, false), mesh(new THREE.BoxGeometry(0.5, 4, 0.5), std(0x333344), 12, 2, 5.8, false));
+      const beams = []; for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 2.6, 90, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); b.position.set(-24 + i * 16, 40, -10); sc.add(b); beams.push(b); }
+      frame(() => { beams.forEach((b, i) => { b.rotation.z = Math.sin(T * 0.9 + i * 1.7) * 0.5; b.rotation.x = Math.cos(T * 0.7 + i) * 0.3; }); return curScene !== sc; });
+      const fans = []; for (let i = 0; i < 14; i++) { const f = mk('m-f' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9', '#f2a03d'][i % 5], (i % 2 ? 1 : -1) * (3 + Math.floor(i / 2) * 1.1), 14 - Math.floor(i / 2) * 1.0, sc); f.yaw = (i % 2 ? -1 : 1) * 0.5; f.cheer = 1; f.ph = rnd() * 6; fans.push(f); }
+      const jim = mk('m-jim3', '#86a9d2', 0, 36, sc, JIM_LOOK); jim.yaw = Math.PI;
+      await fadeTo('#000', 0, 0.3); sfx('whoosh'); title('Madison Square Garden', '', 1.8).catch(() => {});
+      shot(() => ({ p: V(jim.x + 5, 4.0, jim.z + 14), l: V(0, 6, -4), fov: 60 }), { cut: true, rate: 2.4, raw: true });
+      say('Jim Post', 'Madison Square Garden! The fans. The lights. The hot dogs.'); jim.walk(0, 8, 4.2).catch(() => {}); await sleep(3.2);
+      say('Fans', 'JIM! JIM! JIM!'); sfx('win'); fans.forEach(f => { f.bounce = 0; });
+      frame(() => { fans.forEach((f, i) => { f.bounce = Math.abs(Math.sin(T * 6 + i)) * 0.18; }); return curScene !== sc; });
+      shot(() => ({ p: V(0, 5.5, 36), l: V(0, 4.5, 0), fov: 60 }), { rate: 1.6, raw: true }); jim.cheer = 1; await sleep(2.8); hush();
+    }
+    /* 4. Radio City: the stage */
+    {
+      await fadeTo('#000', 1, 0.35);
+      const ext = new THREE.Scene(); lightsFor(ext, 0x0a0c24, 0x8ca0ff); ext.fog = new THREE.Fog(0x14183a, 40, 170); go(ext);
+      const gr = mesh(new THREE.PlaneGeometry(200, 200), std(0x23232e), 0, 0, 0, false); gr.rotation.x = -Math.PI / 2; ext.add(gr); cityBlocks(ext, rnd, 10, -120, 16, 18);
+      const blade = new THREE.Mesh(new THREE.PlaneGeometry(6, 26), signMat('RADIO CITY', '#7a1020', '#ffe3a0', 128, 512, 40, '#ffe3a0')); blade.position.set(-8, 15, 3); ext.add(blade);
+      const mq = new THREE.Mesh(new THREE.PlaneGeometry(30, 5), signMat('RADIO CITY MUSIC HALL', '#7a1020', '#ffe3a0', 768, 128, 62, '#ffe3a0')); mq.position.set(6, 5.5, 3); ext.add(mq);
+      for (let i = 0; i < 40; i++) { const bu = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd98a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); bu.scale.set(1.2, 1.2, 1); bu.position.set(6 - 15 + i * 0.75, 8.2, 3.1); ext.add(bu); }
+      const jim0 = mk('m-jim4', '#86a9d2', 6, 30, ext, JIM_LOOK);
+      await fadeTo('#000', 0, 0.3); sfx('whoosh'); title('Radio City Music Hall', '', 1.7).catch(() => {});
+      shot(() => ({ p: V(jim0.x - 4, 3.0, jim0.z + 8), l: V(6, 5, 3), fov: 60 }), { cut: true, rate: 2.6, raw: true });
+      jim0.walk(6, 8, 4.4).catch(() => {}); await sleep(2.3);
+      // inside: the stage
+      await fadeTo('#000', 1, 0.3);
+      const sc = new THREE.Scene(); sc.background = new THREE.Color(0x1a0608); sc.fog = new THREE.Fog(0x1a0608, 45, 120); sc.add(new THREE.AmbientLight(0xffe0c0, 1.1)); go(sc);
+      sc.add(mesh(new THREE.BoxGeometry(40, 0.5, 18), std(0x6b4426), 0, -0.25, 0, false), mesh(new THREE.BoxGeometry(70, 0.3, 60), std(0x4a0f18), 0, -0.6, 26, false));
+      const half = mesh(new THREE.CircleGeometry(26, 48, 0, Math.PI), new THREE.MeshBasicMaterial({ color: 0xf2b441 }), 0, 0, -8, false); sc.add(half);
+      for (let i = 0; i < 7; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(24 - i * 3.3, 0.9, 8, 56, Math.PI), new THREE.MeshBasicMaterial({ color: [0xe8662c, 0xffcf6a, 0xb8341f][i % 3] })); t.position.set(0, 0, -7.6 + i * 0.05); sc.add(t); }
+      const curL = mesh(new THREE.BoxGeometry(14, 22, 0.5), new THREE.MeshStandardMaterial({ color: 0x9c1424, roughness: 0.8 }), -7, 11, 7.5, false), curR = mesh(new THREE.BoxGeometry(14, 22, 0.5), new THREE.MeshStandardMaterial({ color: 0x9c1424, roughness: 0.8 }), 7, 11, 7.5, false); sc.add(curL, curR);
+      for (let i = 0; i < 24; i++) { const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd98a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); f.scale.set(1.4, 1.4, 1); f.position.set(-18 + i * 1.6, 0.4, 8.6); sc.add(f); }
+      const key = new THREE.SpotLight(0xfff2d0, 600, 80, 0.5, 0.5, 1); key.position.set(0, 24, 20); key.target.position.set(0, 1, 3); sc.add(key, key.target);
+      const crowd = []; for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) { const a = mk('m-a' + r + i, ['#5a1a22', '#2a2a50', '#3a2a1a', '#1f3a3a'][(r + i) % 4], -14 + i * 4 + (r % 2) * 2, 14 + r * 3.2, sc); a.yaw = Math.PI; a.clap = 1; a.ph = rnd() * 6; crowd.push(a); }
+      const dancers = []; for (let i = 0; i < 8; i++) { const d = mk('m-d' + i, '#d92b3a', -7 + i * 2, -1.5, sc); d.yaw = 0; d.pose({ lx: -0.3, rx: -0.3 }); dancers.push(d); }
+      const mic = new THREE.Group(); mic.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), std(0x222222), 0, 0.75, 0, false), mesh(new THREE.SphereGeometry(0.09, 10, 8), std(0x888888), 0, 1.55, 0, false)); mic.position.set(0, 0, 4.4); sc.add(mic);
+      const jim = mk('m-jim5', '#86a9d2', 16, 3, sc, JIM_LOOK); jim.yaw = -Math.PI / 2;
+      await fadeTo('#000', 0, 0.35); sfx('win'); hit('impact');
+      shot(() => ({ p: V(0, 3.4, 20), l: V(0, 5.5, 0), fov: 62 }), { cut: true, rate: 2, raw: true });
+      // the curtains part and the line dances
+      tween(1.6, u => { curL.position.x = lerp(-7, -22, u); curR.position.x = lerp(7, 22, u); }, u => u).catch(() => {});
+      frame(() => { dancers.forEach((d, i) => { d.bounce = Math.max(0, Math.sin(T * 7)) * 0.3; d.cheer = Math.sin(T * 7) > -0.3 ? 1 : 0; }); crowd.forEach((a, i) => { a.bounce = 0; }); return curScene !== sc; });
+      say('Announcer', 'Ladies and gentlemen… Mr. Jim Post!'); sfx('good'); await sleep(2.2);
+      jim.walk(0, 4.4, 3.4).then(() => { jim.turn(0, 0.4).catch(() => {}); }).catch(() => {});
+      shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
+      await sleep(3.0);
+      const lines = ['Good evening, New York! I have been awake since the island.', 'I was hit by a coconut tonight, and I forgive the coconut.', 'I am announcing my run for Mayor of Pizza.', 'I would like to thank the shark. The shark knows why.', 'Now follow me, everyone. Lady Liberty has news!'];
+      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { say('Jim Post', lines[i]); if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 40; n++) spawn(V((rnd() - 0.5) * 20, 18, 4 + rnd() * 6), { color: [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n % 4], life: 2.4, a: 0.5, b: 0.5, v: V((rnd() - 0.5) * 2, -3, (rnd() - 0.5)), g: -1 }); }
+      hush(); mood(3); hit('riser'); flash('#ffffff', 0.9, 1); sfx('magic');
+    }
+  }
+
   /* ------------ the show ------------ */
   async function show(opts = {}) {
     const D = data, R = D.results, from = opts.from || 'read';
-    const stageOrder = ['read', 'losers', 'winner', 'moon', 'boat', 'globe', 'nyc'], at = k => stageOrder.indexOf(from) <= stageOrder.indexOf(k);
+    const stageOrder = ['read', 'losers', 'winner', 'moon', 'boat', 'globe', 'nyc', 'party', 'wave', 'park'], at = k => stageOrder.indexOf(from) <= stageOrder.indexOf(k), late = !at('party');
+    if (opts.resume) fadeTo('#000', 0, 0.9);
     const seat = id => { const i = D.finalists.findIndex(f => f.id === id); return { i, av: hotAvatars[i], x: hotAvatars[i] ? hotAvatars[i].position.x : (i - 1.5) * 2.8 }; };
     const counts = {}; D.cast.forEach(c => { counts[c.id] = 0; });
     const out = new Set();
@@ -408,6 +538,7 @@ export function createFinale(env) {
 
     /* ===== 1. the scrolls ===== */
     if (at('read') && from === 'read') {
+      stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       await jim('Welcome back. The jury has voted. I will now read the votes.', 3.0);
@@ -447,6 +578,7 @@ export function createFinale(env) {
 
     /* ===== 2. the send-offs ===== */
     if (at('losers') && from !== 'winner' && from !== 'moon' && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
+      stageNow = 'losers';
       for (const lo of losers) {
         const s = seat(lo.id), fd = D.finalists.find(f => f.id === lo.id), col = lo.color;
         shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.8 });
@@ -501,6 +633,7 @@ export function createFinale(env) {
 
     /* ===== 3. the winner and the moon ===== */
     if (at('moon') && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
+      stageNow = 'winner';
       mood(2);
       const s = seat(win.id), fd = D.finalists.find(f => f.id === win.id), col = win.color;
       let w, tc;
@@ -608,6 +741,7 @@ export function createFinale(env) {
     const castIds = [...D.cast.map(c => c.id)], jurors = D.jurors;
     let boat, jet, jimSeat, wTorchActor = null;
     if (at('boat')) {
+      stageNow = 'boat';
       const dirV = V(0.6, 0, 0.8).normalize(), yawB = Math.atan2(dirV.x, dirV.z);
       const crowd = [...D.cast.filter(c => !win || c.id !== win.id).map(c => ({ ...c })), ...jurors];
       boat = makeBoat(Math.max(4, crowd.length)); add(boat);
@@ -684,6 +818,7 @@ export function createFinale(env) {
     /* ===== 5. the globe ===== */
     let gs, globe;
     if (at('globe')) {
+      stageNow = 'globe';
       mood(3); hit('riser');
       gs = new THREE.Scene(); gs.background = new THREE.Color(0x02030a);
       const stars = new THREE.BufferGeometry(), pts = []; for (let i = 0; i < 700; i++) { const v = V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(60 + Math.random() * 20); pts.push(v.x, v.y, v.z); }
@@ -714,7 +849,8 @@ export function createFinale(env) {
     }
 
     /* ===== 6. New York ===== */
-    if (at('nyc')) {
+    if (at('park')) {
+      stageNow = 'nyc';
       const ns = new THREE.Scene(); setScene(ns); curScene = ns;
       const skyC = document.createElement('canvas'); skyC.width = 4; skyC.height = 256; const sg = skyC.getContext('2d'), gr = sg.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0e1230'); gr.addColorStop(0.55, '#5b3a6e'); gr.addColorStop(0.85, '#f08a5a'); gr.addColorStop(1, '#ffc98a'); sg.fillStyle = gr; sg.fillRect(0, 0, 4, 256);
       ns.background = new THREE.CanvasTexture(skyC); ns.fog = new THREE.FogExp2(0x8a5a78, 0.0016);
@@ -741,10 +877,13 @@ export function createFinale(env) {
         hush();
         await fadeTo('#000', 1, 0.6);
       } else { cine.pos.set(0, 5, 40); await fadeTo('#000', 1, 0.2); }
+      if (at('nyc')) { await montage(); setScene(ns); curScene = ns; hostMan.visible = false; await fadeTo('#000', 1, 0.5); }
+      stageNow = 'party';
       // everyone at the base of the statue
       for (const a of cast.concat([wn])) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }
       shot(() => ({ p: V(0, 6.4, 33), l: V(0, 9, 16), fov: 58 }), { cut: true });
       await fadeTo('#000', 0, 0.9);
+      if (!late) {
       hit('impact'); mood(3); await jim('Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
       shot(() => ({ p: V(0, 5.0, 25), l: V(0, 8.5, 16.5), fov: 52 }), { rate: 1.3 });
       cast.forEach(a => { a.pose(null); }); sfx('win');
@@ -783,7 +922,7 @@ export function createFinale(env) {
         mood(1); await jim('And now, a quick word about those snuffed torches.', 2.6);
         const pb = makePoliceBoat(); ns.add(pb); pb.position.set(-110, -0.1, 25); pb.rotation.y = Math.PI / 2; sfx('bad');
         frame(() => { const f = Math.sin(T * 16) > 0; pb.userData.red.material.opacity = f ? 1 : 0.1; pb.userData.blue.material.opacity = f ? 0.1 : 1; return !pb.parent; });
-        const sirenId = setInterval(() => { if (live && !aborted) sfx('bad'); }, 900);
+        const sirenId = setInterval(() => { if (live && !aborted) sfx('bad'); }, 900); ivs.push(sirenId);
         await tween(3.6, u => { pb.position.x = lerp(-110, -27, easeOut(u)); }, u => u);
         const copN = Math.min(6, Math.max(2, lostA.length));
         const cops = []; for (let i = 0; i < copN; i++) { const c = makeActor('cop' + i, '#1b3a7a', { build: i % 2 ? 'f' : 'm', skin: i % 3, hair: 4, hairColor: 3 }, -17, 16 + i * 1.3, 4.8, Math.PI / 2, ns); c.av.userData.head.add(makeCap()); cops.push(c); }
@@ -830,8 +969,10 @@ export function createFinale(env) {
       shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
       await sleep(2.0);
       hit('impact'); await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 3.6).catch(() => {});
+      }
       // the Statue of Liberty becomes the winner
-      if (win) {
+      if (win && from !== 'park') {
+        stageNow = 'wave';
         const S = 22, PED = 27.4, fd2 = D.finalists.find(f => f.id === win.id), eio = u => u * u * (3 - 2 * u);
         mood(2); say('Jim Post', 'Wait… the statue. Something is happening to the statue.'); sfx('magic');
         shot(() => ({ p: V(0, 44, 128), l: V(0, 50, 0), fov: 58 }), { rate: 1.6, raw: true }); await sleep(1.8);
@@ -880,6 +1021,9 @@ export function createFinale(env) {
         await tween(6.0, u => { const e = eio(u), h = lerp(2, 170, Math.min(1, u * 1.5)); wv.position.x = lerp(260, -150, e); wbody.scale.y = h; wbody.position.y = h / 2; crest.position.set(-12, h + 1, 0); if (!faded && u > 0.55) { faded = true; fadeTo('#1b6fb4', 1, 1.0); } if (Math.random() < 0.5) sparks(V(wv.position.x - 14, h * 0.8, (Math.random() - 0.5) * 120), 3, 0xe8f7ff, 10); }, u => u);
         wading = false; hush(); sfx('boom');
         await sleep(0.8);
+      }
+      if (win) {
+        stageNow = 'park';
         // ---- the walk through the park ----
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
@@ -946,12 +1090,33 @@ export function createFinale(env) {
     saved = { hostVis: hostMan.visible };
     opts_ = opts; buildUi(); env.beginCine();
     let res = 'done';
-    try { res = await show(opts); } catch (e) { if (e !== ABORT) { console.error(e); res = 'error'; } else res = 'skipped'; }
+    let from = opts.from, resume = false;
+    for (;;) {
+      try { res = await show({ ...opts, from, resume }); break; }
+      catch (e) {
+        if (e === ABORT && skipTo) { const nx = skipTo; skipTo = null; if (nx === 'END') { res = 'done'; break; } softReset(); from = nx; resume = true; continue; }
+        if (e !== ABORT) { console.error(e); res = 'error'; } else res = 'skipped'; break;
+      }
+    }
     cleanup(); live = false;
     if (d.onDone) d.onDone(res);
     return res;
   }
+  // the host's "next scene" button: tidy the stage and start again at the following scene
+  function softReset() {
+    ivs.forEach(clearInterval); ivs = [];
+    for (const [sc, o] of temp) { try { sc.remove(o); } catch (e) { /* gone */ } }
+    for (const a of actors) { try { a.sc.remove(a.av); } catch (e) { /* gone */ } }
+    for (const f of fx) { try { f.sc.remove(f.s); } catch (e) { /* gone */ } }
+    actors = []; torches = []; fx = []; temp = []; waits = []; tweens = []; ticks = []; shotFn = null; cutNow = true;
+    setScene(null); curScene = MAIN; hostMan.visible = saved ? saved.hostVis : true; hotAvatars.forEach(a => { a.visible = true; });
+    const m = getMoon(); if (m.sprite) { m.sprite.position.copy(MOON0); m.sprite.scale.setScalar(32); m.sprite.visible = true; }
+    for (const id of ['fC', 'fH', 'fK', 'fR', 'fB']) { const el = q(id); if (el) el.classList.remove('on'); }
+    const f = q('fF'); if (f) { f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = '1'; }
+    aborted = false;
+  }
   function cleanup() {
+    ivs.forEach(clearInterval); ivs = [];
     aborted = true;
     for (const [sc, o] of temp) { try { sc.remove(o); } catch (e) { /* gone */ } }
     for (const a of actors) { try { a.sc.remove(a.av); } catch (e) { /* gone */ } }
