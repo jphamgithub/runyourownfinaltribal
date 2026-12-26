@@ -249,7 +249,7 @@ export function createFinale(env) {
     const g = new THREE.Group(), rnd = rngOf('skyline');
     const R = (a, b2) => a + rnd() * (b2 - a), pick = arr => arr[Math.floor(rnd() * arr.length)];
     const WARM = ['#ffd98a', '#ffe9b0', '#ffcf7a', '#fff0c8', '#ffb86a'], COOL = ['#a6d6ff', '#cfe8ff', '#8fc4f0'];
-    const mkTex = draw => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); draw(x, c); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+    const mkTex = draw => { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'); draw(x, c); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
     const lit = (x, px, py, w, h, p, cols) => { if (rnd() < p) { x.globalAlpha = 0.55 + rnd() * 0.45; x.fillStyle = pick(cols); x.fillRect(px, py, w, h); x.globalAlpha = 1; return true; } return false; };
     const grad = (x, c, a1, a2) => { const gr = x.createLinearGradient(0, 0, 0, c.height); gr.addColorStop(0, a1); gr.addColorStop(1, a2); x.fillStyle = gr; x.fillRect(0, 0, c.width, c.height); };
     const noise = (x, n) => { for (let i = 0; i < n; i++) { x.globalAlpha = 0.05; x.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; x.fillRect(rnd() * 128, rnd() * 256, 1 + rnd() * 3, 1 + rnd() * 6); } x.globalAlpha = 1; };
@@ -335,6 +335,21 @@ export function createFinale(env) {
     // the lit waterfront and its long reflections
     const rfG = new THREE.Group();
     for (let i = 0; i < 90; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: i % 3 ? 0xffd98a : 0xff7a4a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.set(3.4, 3.4, 1); sp.position.set(-310 + i * 7 + R(0, 4), 1.4, -146 - R(0, 6)); g.add(sp); const rf = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb860, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); rf.scale.set(1.6, 9 + R(0, 8), 1); rf.position.set(sp.position.x, -5, sp.position.z + 6); rfG.add(rf); }
+    // a lit suspension bridge, drifting aircraft and bands of haze between the rows
+    {
+      const pm = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+      const deckY = 13, x0 = 120, x1 = 360, zb = -128, tx = [170, 310], th = 58, cm = new THREE.LineBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.85, fog: true });
+      pm(new THREE.BoxGeometry(x1 - x0, 0.9, 7), basic(0x23252e), (x0 + x1) / 2, deckY, zb);
+      for (const x of tx) for (const s of [-1, 1]) { pm(new THREE.BoxGeometry(3, th, 3), basic(0x2c2e38), x, th / 2 - 1, zb + s * 3.4); }
+      for (const x of tx) { pm(new THREE.BoxGeometry(3, 2.4, 10), basic(0x2c2e38), x, th * 0.7, zb); pm(new THREE.BoxGeometry(3, 2.4, 10), basic(0x2c2e38), x, th * 0.4, zb); }
+      const cab = (xa, ya, xb2, yb, sag, zz) => { const pts = []; for (let i = 0; i <= 24; i++) { const u = i / 24, xx = xa + (xb2 - xa) * u, yy = ya + (yb - ya) * u - Math.sin(u * Math.PI) * sag; pts.push(new THREE.Vector3(xx, yy, zz)); } g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cm)); const hg = []; for (let i = 1; i < 24; i++) { const p0 = pts[i]; hg.push(p0.x, p0.y, zz, p0.x, deckY + 0.5, zz); } const ls = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xb89a70, transparent: true, opacity: 0.5 })); ls.geometry.setAttribute('position', new THREE.Float32BufferAttribute(hg, 3)); g.add(ls); };
+      for (const s of [-1, 1]) { const zz = zb + s * 3.4; cab(tx[0], th - 2, tx[1], th - 2, th - deckY - 8, zz); cab(x0, deckY + 1, tx[0], th - 2, -4, zz); cab(tx[1], th - 2, x1, deckY + 1, -4, zz); }
+      for (let x = x0; x <= x1; x += 4) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: x % 8 ? 0xffe0a0 : 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.set(2.6, 2.6, 1); sp.position.set(x, deckY + 1.1, zb + (x % 8 ? 3.5 : -3.5)); g.add(sp); }
+      for (const x of tx) beacon(x, th + 2, zb, 6, 0xff3030);
+      const air = [0, 1].map(i => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.set(5, 5, 1); g.add(sp); return sp; });
+      frame(() => { air.forEach((s, i) => { const u = ((T * (0.012 + i * 0.006) + i * 0.5) % 1); s.position.set(-420 + u * 840, 200 + i * 50 + Math.sin(u * 6) * 6, -260 - i * 40); s.material.color.setHex(Math.sin(T * 3 + i) > 0.6 ? 0xff3030 : 0xe8f0ff); }); return !live; });
+      for (const [zz, op] of [[-215, 0.1], [-262, 0.14], [-312, 0.18]]) { const hc = document.createElement('canvas'); hc.width = 4; hc.height = 128; const hg2 = hc.getContext('2d'), gr = hg2.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, 'rgba(255,150,110,0)'); gr.addColorStop(0.7, 'rgba(255,150,110,1)'); gr.addColorStop(1, 'rgba(255,190,140,0)'); hg2.fillStyle = gr; hg2.fillRect(0, 0, 4, 128); const hz3 = new THREE.Mesh(new THREE.PlaneGeometry(1200, 120), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(hc), transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); hz3.position.set(0, 55, zz); g.add(hz3); }
+    }
     // a mirrored copy sits under the (slightly see-through) water
     const world = new THREE.Group(); world.add(g); world.add(rfG);
     const mir = g.clone(); mir.scale.y = -1; mir.position.y = -0.5; world.add(mir);
@@ -400,6 +415,53 @@ export function createFinale(env) {
     const wood = std(0xc9a46a);
     for (const sd of [-1, 1]) { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.45, 6), wood, 0, 0.72, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.22, 0.04, 0.05), wood, 0, 1.43, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.14, 0.04, 0.04), std(0x333333), 0, 0.85, 0, false)); g.position.set(sd * 0.5, -0.93, 0.18); g.rotation.z = sd * 0.12; a.av.add(g); }
     a.av.userData.legsG[0].add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.55, 10), std(0xffffff), 0, -0.62, 0.02, false));
+  }
+  function makePigeon() {
+    const g = new THREE.Group(), gray = std(0x8d939e, { roughness: 0.9 }), dk = std(0x4d525c), neck = std(0x3f8f7a, { roughness: 0.3, metalness: 0.4 }), pink = std(0xd9728a), orange = std(0xe89a3a);
+    const body = mesh(new THREE.SphereGeometry(0.17, 10, 8), gray, 0, 0, 0, false); body.scale.set(0.95, 0.85, 1.5); g.add(body);
+    g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), neck, 0, 0.08, 0.2, false)); g.add(mesh(new THREE.SphereGeometry(0.085, 8, 6), gray, 0, 0.17, 0.3, false));
+    const bk = mesh(new THREE.ConeGeometry(0.025, 0.08, 5), orange, 0, 0.16, 0.38, false); bk.rotation.x = Math.PI / 2; g.add(bk);
+    for (const s of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.014, 5, 4), std(0xff6a2a), s * 0.05, 0.19, 0.33, false));
+    const tail = mesh(new THREE.BoxGeometry(0.16, 0.025, 0.2), dk, 0, 0.0, -0.3, false); tail.rotation.x = 0.2; g.add(tail);
+    const wings = [];
+    for (const s of [-1, 1]) { const w = new THREE.Group(); w.position.set(s * 0.1, 0.07, 0.02); const wm = mesh(new THREE.BoxGeometry(0.34, 0.02, 0.26), dk, s * 0.17, 0, 0, false); w.add(wm); const tip = mesh(new THREE.BoxGeometry(0.16, 0.015, 0.2), gray, s * 0.4, 0, -0.03, false); w.add(tip); g.add(w); wings.push(w); }
+    for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 4), pink, s * 0.05, -0.17, 0.02, false));
+    g.userData = { wings }; return g;
+  }
+  function makeWater() {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: true,
+      uniforms: { uT: { value: 0 } },
+      vertexShader: `uniform float uT; varying vec3 vW; varying vec3 vN;
+        vec3 wave(vec2 p, vec2 d, float k, float a, float sp){ float ph = dot(p, d) * k + uT * sp; return vec3(cos(ph) * a * k * d.x, 0.0, cos(ph) * a * k * d.y) + vec3(0.0, sin(ph) * a, 0.0); }
+        void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vec2 p = w.xz; float y = 0.0; vec2 sl = vec2(0.0);
+          float ks[4]; ks[0] = 0.55; ks[1] = 0.9; ks[2] = 1.7; ks[3] = 3.1; float as_[4]; as_[0] = 0.09; as_[1] = 0.05; as_[2] = 0.022; as_[3] = 0.01;
+          vec2 ds[4]; ds[0] = normalize(vec2(1.0, 0.3)); ds[1] = normalize(vec2(-0.4, 1.0)); ds[2] = normalize(vec2(0.7, -0.8)); ds[3] = normalize(vec2(-1.0, -0.2));
+          for (int i = 0; i < 4; i++) { float ph = dot(p, ds[i]) * ks[i] + uT * (0.8 + float(i) * 0.5); y += sin(ph) * as_[i]; sl += ds[i] * cos(ph) * as_[i] * ks[i]; }
+          w.y += y; vW = w.xyz; vN = normalize(vec3(-sl.x, 1.0, -sl.y)); gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float uT; varying vec3 vW; varying vec3 vN;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+        void main(){
+          vec3 V = normalize(cameraPosition - vW); vec2 q = vW.xz; float dd = length(vW - cameraPosition), near = exp(-dd * 0.012);
+          vec3 N = normalize(vN + vec3(noise(q * 2.2 + uT * 0.7) - 0.5, 0.0, noise(q * 2.2 - uT * 0.6 + 9.0) - 0.5) * 0.28 * (0.3 + 0.7 * near) + vec3(noise(q * 7.0 + uT * 1.4) - 0.5, 0.0, noise(q * 7.0 - uT * 1.2) - 0.5) * 0.1 * near);
+          float fr = pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.92 + 0.05;
+          vec3 R = reflect(-V, N);
+          vec3 deep = vec3(0.02, 0.06, 0.12), shallow = vec3(0.05, 0.17, 0.25);
+          vec3 sky = mix(vec3(0.42, 0.26, 0.36), vec3(0.05, 0.07, 0.2), clamp(R.y * 2.6, 0.0, 1.0));
+          vec3 col = mix(mix(deep, shallow, noise(q * 0.4) * 0.5), sky, fr);
+          // the city's glare, broken into glittering streaks
+          float glare = pow(max(dot(R, normalize(vec3(0.0, 0.07, -1.0))), 0.0), 70.0);
+          float sp = smoothstep(0.55, 0.95, noise(q * vec2(3.0, 0.8) + uT * 0.9));
+          col += vec3(1.0, 0.68, 0.38) * glare * (0.3 + sp * 1.6);
+          float glit = pow(max(dot(R, normalize(vec3(0.0, 0.2, -1.0))), 0.0), 600.0) * smoothstep(0.7, 1.0, noise(q * 5.0 + uT * 2.0)) * 5.0;
+          col += vec3(1.0, 0.92, 0.75) * glit;
+          // foam crests
+          float crest = smoothstep(0.78, 0.97, noise(q * 1.3 + uT * 0.35)) * 0.07; col += vec3(0.8, 0.85, 0.95) * crest * (1.0 - fr);
+          float d = length(vW - cameraPosition); col = mix(col, vec3(0.30, 0.2, 0.32), 1.0 - exp(-d * 0.0009));
+          gl_FragColor = vec4(col, mix(0.9, 0.985, fr)); }`
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600, 220, 220), mat); m.rotation.x = -Math.PI / 2; m.frustumCulled = false; m.userData.mat = mat; return m;
   }
   function makeTiger() {
     const g = new THREE.Group(), org = std(0xe0801e, { roughness: 0.8 }), blk = std(0x17110c), wht = std(0xf2e8d8);
@@ -561,9 +623,10 @@ export function createFinale(env) {
       say('Jim Post', 'New York City. Nobody here has heard of a torch snuffing.');
       frame(dt => { taxi.position.z -= dt * 22; if (taxi.position.z < -80) taxi.position.z = 60; if (Math.abs(taxi.position.z - jim.z) < 7 && Math.abs(taxi.position.z) < 40 && !caps.honk) { caps.honk = 1; sfx('bad'); } return curScene !== sc; });
       jim.walk(7.8, -18, 3.4).catch(() => {});
-      const pig = []; for (let i = 0; i < 12; i++) { const b = mesh(new THREE.SphereGeometry(0.16, 6, 5), std(0x666a72), 0, 0, 0, false); b.scale.set(1, 0.7, 1.4); sc.add(b); pig.push(b); }
+      const pig = []; for (let i = 0; i < 12; i++) { const b = makePigeon(); sc.add(b); pig.push(b); }
+      const gpig = []; for (let i = 0; i < 7; i++) { const b = makePigeon(); b.scale.setScalar(1.15); b.position.set(7.6 + (i % 3) * 0.9, 0.2, 24 - i * 3.1); b.rotation.y = i * 2.1; sc.add(b); gpig.push(b); b.userData.wings.forEach(w => { w.rotation.z = 0.05; }); }
       const skate = new THREE.Group(); skate.add(mesh(new THREE.BoxGeometry(0.5, 0.08, 1.4), std(0x3b6fe0), 0, 0.2, 0, false)); const r2 = makeRat(); r2.scale.setScalar(0.42); r2.position.y = 0.25; r2.rotation.y = Math.PI / 2; skate.add(r2); skate.position.set(5.6, 0, 80); sc.add(skate);
-      frame(dt => { pig.forEach((b, i) => { const a = T * 1.8 + i * 0.55; b.position.set(jim.x + Math.cos(a) * (2 + i * 0.15), 3.2 + Math.sin(T * 3 + i) * 0.5 + i * 0.12, jim.z + Math.sin(a) * (2 + i * 0.15)); b.rotation.y = -a; }); if (skate.position.z < 79) skate.position.z -= dt * 16; return curScene !== sc; });
+      frame(dt => { pig.forEach((b, i) => { const a = T * 1.8 + i * 0.55; b.position.set(jim.x + Math.cos(a) * (2 + i * 0.15), 3.2 + Math.sin(T * 3 + i) * 0.5 + i * 0.12, jim.z + Math.sin(a) * (2 + i * 0.15)); b.rotation.set(0.1, Math.atan2(-Math.sin(a), Math.cos(a)) + Math.PI / 2 * 0 + 0, Math.sin(T * 2 + i) * 0.25); b.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a)); const fl = Math.sin(T * 22 + i * 1.7) * 0.9; b.userData.wings[0].rotation.z = fl; b.userData.wings[1].rotation.z = -fl; }); gpig.forEach((b, i) => { b.position.y = 0.2 - Math.max(0, Math.sin(T * 5 + i * 2)) * 0.02; b.rotation.x = Math.max(0, Math.sin(T * 5 + i * 2)) * 0.35; const sc2 = Math.hypot(b.position.x - jim.x, b.position.z - jim.z); if (sc2 < 6 && !b.userData.fly) b.userData.fly = T; if (b.userData.fly) { const k = T - b.userData.fly; b.position.y = 0.2 + k * 3; b.position.z -= 0.15; b.rotation.x = 0; const fl2 = Math.sin(T * 24 + i) * 0.9; b.userData.wings[0].rotation.z = fl2; b.userData.wings[1].rotation.z = -fl2; } }); if (skate.position.z < 79) skate.position.z -= dt * 16; return curScene !== sc; });
       await sleep(2.0); say('Jim Post', 'Pigeons. They are following me. They KNOW.'); sfx('pop'); await sleep(2.0);
       say('Jim Post', 'I am walking here! I am WALKING here!'); sfx('hit'); jim.cheer = 0; skate.position.z = jim.z + 26; await sleep(2.2);
       say('Jim Post', 'A rat. On a skateboard. Eating a whole pizza. Sure.'); sfx('good'); await sleep(2.6); hush();
@@ -1094,7 +1157,8 @@ export function createFinale(env) {
       const skyC = document.createElement('canvas'); skyC.width = 4; skyC.height = 256; const sg = skyC.getContext('2d'), gr = sg.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0e1230'); gr.addColorStop(0.55, '#5b3a6e'); gr.addColorStop(0.85, '#f08a5a'); gr.addColorStop(1, '#ffc98a'); sg.fillStyle = gr; sg.fillRect(0, 0, 4, 256);
       ns.background = new THREE.CanvasTexture(skyC); ns.fog = new THREE.FogExp2(0x8a5a78, 0.0016);
       ns.add(new THREE.HemisphereLight(0xffc9a0, 0x2a3350, 1.5)); const dl = new THREE.DirectionalLight(0xffd2a0, 2.4); dl.position.set(-60, 40, 80); ns.add(dl);
-      const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshStandardMaterial({ color: 0x2c5e96, roughness: 0.4, metalness: 0.2, emissive: 0x10284a, transparent: true, opacity: 0.9 })); water.rotation.x = -Math.PI / 2; water.position.y = -0.2; ns.add(water);
+      const water = makeWater(); water.position.y = -0.2; ns.add(water); frame(() => { water.userData.mat.uniforms.uT.value = T; return !live; });
+      { const sp = []; for (let k = 0; k < 700; k++) { const a = Math.random() * 6.283, e = 0.12 + Math.random() * 0.8, r = 900; sp.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r - 400); } const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.8, fog: false, depthWrite: false })); stars.renderOrder = -1; ns.add(stars); }
       const lib = makeLiberty(); ns.add(lib); ns.add(makeSkyline());
       const lampL = new THREE.PointLight(0xffc870, 700, 90); lampL.position.set(0, 26, 22); ns.add(lampL);
       const fl = lib.userData.flame; frame((dt, t) => { fl.material.opacity = 0.85 + Math.sin(t * 13) * 0.1; fl.scale.set(9 + Math.sin(t * 9) * 0.8, 11 + Math.sin(t * 7) * 1, 1); return !live; });
