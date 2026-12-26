@@ -9,8 +9,21 @@ export function createKit() {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private mode */ } };
   function audio() {
     if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = 0.35; master.connect(ac.destination); } catch (e) { return null; } }
-    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    if (ac.state !== 'running') ac.resume().catch(() => {});   // 'suspended' before the first tap, 'interrupted' after a call or an app switch on iPhone
+    iosUnmute();
     return ac;
+  }
+  // iPhones keep Web Audio silent while the ring/silent switch is on, unless the page is playing "real" media.
+  // A looping silent clip, started from a tap, moves the page to the playback audio session so the music is heard.
+  let keep = null;
+  function iosUnmute() {
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+    if (keep) { if (keep.paused) keep.play().catch(() => {}); return; }
+    try {
+      const n = 4000, b = new Uint8Array(44 + n), d = new DataView(b.buffer), w = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+      w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true); b.fill(128, 44);
+      keep = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); keep.loop = true; keep.volume = 0.01; keep.setAttribute('playsinline', ''); keep.play().catch(() => { keep = null; });
+    } catch (e) { keep = null; }
   }
   const tone = (f, d, type = 'square', g = 0.2, slide = 0, at = 0) => {
     const a = audio(); if (!a) return; const t = a.currentTime + at, o = a.createOscillator(), v = a.createGain();
@@ -129,6 +142,7 @@ export function createKit() {
     if (k % 2 === 0 && Math.random() < 0.34) { const n = st.mel[(Math.random() * st.mel.length) | 0] + 12; mnote(MIDI(st.root + n), eighth * 3, 'sine', 0.07, t); mnote(MIDI(st.root + n) * 2, eighth * 2, 'sine', 0.012, t); }
   }
   function musTick() {
+    if (ac && ac.state !== 'running') ac.resume().catch(() => {});
     if (!ac || !musStyle || ac.state !== 'running') return;
     const st = STYLES[musStyle], eighth = 30 / st.bpm;
     while (musNext < ac.currentTime + 0.4) { mstep(st, musStep++, Math.max(musNext, ac.currentTime)); musNext += eighth; }
@@ -170,7 +184,7 @@ export function createKit() {
     ];
     const tick = () => {
       const now = a.currentTime; if (now > nextShift) { shift = pick([0, -2, -5, -7, 2]); nextShift = now + 52 + Math.random() * 20; }
-      voices.forEach(v => { while (v.next < now + 1.8) { v.play(Math.max(v.next, now + 0.05), musStyle ? musStyle.root : 50); v.next += v.period * (0.85 + Math.random() * 0.3); } });
+      voices.forEach(v => { while (v.next < now + 1.8) { v.play(Math.max(v.next, now + 0.05), musStyle ? STYLES[musStyle].root : 50); v.next += v.period * (0.85 + Math.random() * 0.3); } });
     };
     amb = { nodes, tick, off() { nodes.forEach(n => { try { if (n.stop) n.stop(); n.disconnect(); } catch (e) { /* already gone */ } }); } };
     tick(); return setInterval(tick, 600);
@@ -178,8 +192,8 @@ export function createKit() {
   function musStart() {
     if (!S.sound || !S.music || !musStyle || musT) return; const a = audio(); if (!a) return;
     if (!mus) { mus = a.createGain(); mus.gain.value = 0.5; mus.connect(master); }
-    mus.gain.cancelScheduledValues(a.currentTime); mus.gain.setValueAtTime(0.0001, a.currentTime); mus.gain.linearRampToValueAtTime(musStyle.ambient ? 1.2 : STYLES[musStyle].epic ? 0.8 : 0.5, a.currentTime + (musStyle.ambient ? 6 : 2.5));
-    if (musStyle.ambient) { musT = ambStart(a); return; }
+    mus.gain.cancelScheduledValues(a.currentTime); mus.gain.setValueAtTime(0.0001, a.currentTime); mus.gain.linearRampToValueAtTime(STYLES[musStyle].ambient ? 1.2 : STYLES[musStyle].epic ? 0.8 : 0.5, a.currentTime + (STYLES[musStyle].ambient ? 6 : 2.5));
+    if (STYLES[musStyle].ambient) { musT = ambStart(a); return; }
     musStep = 0; musNext = a.currentTime + 0.15; musTick(); musT = setInterval(musTick, 120);
   }
   function musStop() { if (musT) { clearInterval(musT); musT = null; } if (amb) { const old = amb; amb = null; setTimeout(() => old.off(), 700); } if (mus && ac) { try { mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setValueAtTime(mus.gain.value, ac.currentTime); mus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.4); } catch (e) { /* ignore */ } } }
@@ -239,5 +253,6 @@ export function createKit() {
   const musicHit = k => { try { hitFx(k); } catch (e) { /* ignore */ } };
   const musicTo = name => { if (!STYLES[name]) return; if (!prevStyle) prevStyle = musStyle || ''; mood = 1; musStop(); musStyle = name; musSync(); };
   const musicBack = () => { if (prevStyle == null) return; musStop(); musStyle = prevStyle || null; prevStyle = null; musSync(); };
-  return { attach, detach, sfx, musicTo, musicBack, musicMood, musicHit, get calm() { return !!S.calm; }, get settings() { return S; } };
+  const debug = () => ({ state: ac && ac.state, style: musStyle, playing: !!musT, mood, sound: S.sound, music: S.music, keep: !!keep });
+  return { debug, attach, detach, sfx, musicTo, musicBack, musicMood, musicHit, get calm() { return !!S.calm; }, get settings() { return S; } };
 }
