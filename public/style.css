@@ -678,3 +678,10 @@ body.finOn #sheet,body.finOn header.bar,body.finOn #todBtn,body.finOn #roamBtn,b
 #fin .fflash{position:absolute;inset:0;opacity:0;background:#fff}
 #fin .fskip{position:absolute;right:10px;bottom:calc(3.5vh - 14px);pointer-events:auto;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:6px 12px;font:600 13px system-ui;cursor:pointer;z-index:2}
 .finintro{text-align:center}.finintro .fi-em{font-size:44px}.finintro .btn{display:block;width:100%;margin:8px 0}
+
+#fin .fballot{position:absolute;left:50%;top:50%;transform:translate(-50%,-46%) scale(.94);width:min(88vw,430px);padding:14px 14px 12px;border-radius:14px;background:linear-gradient(#f2e2b4,#dcc58c);color:#2b1a0c;box-shadow:0 12px 40px #000c,inset 0 0 0 3px #b58a45;text-align:center;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
+#fin .fballot.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#fin .fballot .bk{font:700 12px system-ui;letter-spacing:.14em;text-transform:uppercase;color:#7a4a22}
+#fin .fballot img{display:block;width:100%;max-height:30vh;object-fit:contain;margin:8px 0;border-radius:6px;background:#efe0b3}
+#fin .fballot .bn{font:italic 800 clamp(30px,9vw,46px)/1.1 Georgia,serif;margin:6px 0 4px;word-break:break-word}
+#fin .fballot .bs{font:600 13px system-ui;color:#5a3a1e;border-top:1px dashed #9a7237;padding-top:7px}

@@ -1288,6 +1288,19 @@ const urnG = new THREE.Group(); urnG.position.set(3.4, 0, 3.2); scene.add(urnG);
   const band = mesh(new THREE.TorusGeometry(0.49, 0.025, 6, 20), gold, 0, 0.95, 0); band.rotation.x = Math.PI / 2; urnG.add(band);
   const paper = mesh(new THREE.BoxGeometry(0.4, 0.02, 0.28), std(0xf0e0b4), 0.05, 1.46, 0.02); paper.rotation.set(0.12, 0.4, 0.15); urnG.add(paper); urnG.userData.paper = paper;
   const hit = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.9; urnG.add(hit); urnG.userData.hit = hit;
+  const call = new THREE.Group(); call.visible = false; urnG.add(call); urnG.userData.call = call;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd36a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(7, 7, 1); glow.position.y = 1.2; call.add(glow); call.userData.glow = glow;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.7, 14, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); beam.position.y = 7.4; call.add(beam); call.userData.beam = beam;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.07, 8, 40), new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; call.add(ring); call.userData.ring = ring;
+  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 320; const sx = sc.getContext('2d');
+  sx.fillStyle = '#4a2f18'; sx.fillRect(0, 0, 512, 320); sx.strokeStyle = '#e8b04a'; sx.lineWidth = 10; sx.strokeRect(10, 10, 492, 300);
+  sx.fillStyle = '#ffd36a'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.font = '800 62px system-ui, sans-serif'; sx.fillText('START THE', 256, 78); sx.fillText('FINALE!', 256, 152);
+  sx.fillStyle = '#fff5d6'; sx.font = '700 38px system-ui, sans-serif'; sx.fillText('Click me, then the urn', 256, 232); sx.font = '60px system-ui'; sx.fillText('🔥', 256, 282);
+  const stx = new THREE.CanvasTexture(sc); stx.colorSpace = THREE.SRGBColorSpace; stx.anisotropy = 4;
+  const sign = new THREE.Group(); sign.position.set(-1.6, 0, 1.5); sign.rotation.y = -0.35; call.add(sign);
+  sign.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.5, 8), std(0x5a3a1e), 0, 0.75, 0));
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.19), new THREE.MeshBasicMaterial({ map: stx, fog: false })); board.position.set(0, 1.75, 0.06); sign.add(board);
+  sign.add(mesh(new THREE.BoxGeometry(2.0, 1.29, 0.08), std(0x3a230f), 0, 1.75, 0)); call.userData.sign = sign; urnG.userData.board = board;
 }
 function tapBooth() {
   if (!S || !S.season) return toast('Join a vote first.');
@@ -1441,8 +1454,9 @@ const finale = createFinale({
     preCine = { mode: ctl.mode, view };
     cineOn = true; ctl.mode = 'cine'; showLabels = false; labelBox.style.display = 'none'; $('#dock').classList.add('hide'); $('#hint').style.display = 'none';
     cine.pos.copy(camera.position); cine.look.copy(look); cine.fov = camera.fov; rendered = false;
+    try { window.RYO && window.RYO.musicTo('epic'); } catch (e) { /* no sound */ }
   },
-  endCine: () => { cineOn = false; renderScene = scene; labelBox.style.display = ''; $('#hint').style.display = ''; $('#dock').classList.remove('hide'); },
+  endCine: () => { try { window.RYO && window.RYO.musicBack(); } catch (e) { /* no sound */ } cineOn = false; renderScene = scene; labelBox.style.display = ''; $('#hint').style.display = ''; $('#dock').classList.remove('hide'); },
   restoreCamp: () => {
     const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look); ctl.mode = 'orbit'; ctl.fov = 50; view = 'orbit'; showLabels = true;
     hotAvatars.forEach(a => { a.visible = true; }); hostMan.visible = true; syncTorches(); renderDock(); rendered = false;
@@ -1657,7 +1671,7 @@ function pick(e) {
   { const sh = ray.intersectObjects(sandMeshes, false)[0]; if (sh && (!ray.intersectObject(hostMan, true).length)) { const d = sh.distance; const front = ray.intersectObjects(pickables, true)[0]; if (!front || front.distance > d) return toast(`Written in the sand by ${sh.object.userData.sandName}`); } }
   if (ray.intersectObject(courseGate.userData.hit, false).length) return openCourse();
   if (ray.intersectObject(confHut.userData.hit, false).length) return openConfessional();
-  if (ray.intersectObject(urnG.userData.hit, false).length) return tapUrn();
+  if (ray.intersectObject(urnG.userData.hit, false).length || (urnG.userData.call.visible && ray.intersectObject(urnG.userData.call.userData.sign, true).length)) return tapUrn();
   if (boothHit && ray.intersectObject(boothHit, false).length) return tapBooth();
   if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
   if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
@@ -1703,7 +1717,9 @@ function animate(t, dt) {
     wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
   if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
   tickMoon(dt, t); tickWeather(dt, t); tickWalkers(dt, t);
-  urnG.userData.paper.position.y = 1.46 + (S && S.season && S.season.endedAt && !seenResults() ? 0.12 + Math.sin(t * 3) * 0.06 : 0);
+  { const need = !!(S && S.season && S.season.endedAt && !seenResults()) && !cineOn, cl = urnG.userData.call;
+    urnG.userData.paper.position.y = 1.46 + (need ? 0.12 + Math.sin(t * 3) * 0.06 : 0); cl.visible = need;
+    if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
   confHut.userData.rec.material.opacity = Math.sin(t * 4) > 0 ? 0.95 : 0.15;
   for (const f of FINDS) {
     if (!f.g.visible) continue;
@@ -1824,7 +1840,7 @@ function renderBar() {
   sel.innerHTML = S.seasons.map(x => `<option value="${esc(x.id)}" ${S.season && x.id === S.season.id ? 'selected' : ''}>${esc(x.name)}${x.status === 'ended' ? ' (ended)' : ''}</option>`).join('');
   const RJ = S.jurors.filter(j => !j.bot), voted = RJ.filter(j => j.voted).length, allIn = RJ.length > 0 && voted === RJ.length;
   $('#status').innerHTML = !S.season ? ''
-    : S.season.endedAt ? '<i></i>Vote ended · results are in'
+    : S.season.endedAt ? (seenResults() ? '<i></i>Vote ended · results are in' : '<i></i>Vote ended · tap the glowing urn to start the finale!')
       : S.revealed ? '<i></i>The votes have been read'
         : !S.votingOpen && S.season.stage === 'writing' ? '<i style="background:#c9a46a;box-shadow:none"></i>Writing stage · cases hidden'
         : !S.votingOpen && S.season.stage === 'cases' ? '<i style="background:#7fb3ff;box-shadow:none"></i>Cases open · voting soon'
@@ -1872,7 +1888,7 @@ function renderDock() {
   if (me && S.season && me.role && !me.isHost) b.push(['Message the host', 'talk', 'ghost']);
   if (me && me.idol) b.push(['Your idol', 'idol', 'ghost']);
   if (S.revealed) b.push(['Read the votes', 'reveal', 'gold']);
-  if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['Open the urn', 'reveal', 'gold']);
+  if (S.season && S.season.endedAt) b.unshift(seenResults() ? ['Season highlights', 'highlights', 'gold'] : ['🔥 Start the finale!', 'reveal', 'gold']);
   b.push(['Leaderboards', 'board', 'ghost']);
   b.push(['Fire challenge', 'challenge', 'ghost']);
   if (me && me.isHost && S.season) b.push(['Copy texts for players', 'announce', 'gold']);
@@ -2063,7 +2079,7 @@ function openHostMenu() {
       <button class="btn ghost" data-h="challenge">Play the fire challenge</button>
       <button class="btn ghost" data-h="course">Run the obstacle course</button>
       <button class="btn ghost" data-h="conf">Confessional</button>
-      ${S.season && S.revealed && !S.season.endedAt ? '<button class="btn gold" data-h="urn">Read the votes</button>' : ''}${S.season && S.season.endedAt ? `<button class="btn gold" data-h="${seenResults() ? 'hl' : 'urn'}">${seenResults() ? 'Season highlights' : 'Open the urn'}</button>${seenResults() ? '<button class="btn ghost" data-h="urn">Watch the urn reading again</button>' : ''}` : ''}${S.me && S.season && S.me.isHost ? '<button class="btn ghost" data-h="hostc">Host controls</button><button class="btn ghost" data-h="announce">Copy texts for players</button>' : S.me && S.season && S.me.role ? '<button class="btn ghost" data-h="talk">Message the vote host</button>' : ''}
+      ${S.season && S.revealed && !S.season.endedAt ? '<button class="btn gold" data-h="urn">Read the votes</button>' : ''}${S.season && S.season.endedAt ? `<button class="btn gold" data-h="${seenResults() ? 'hl' : 'urn'}">${seenResults() ? 'Season highlights' : '🔥 Start the finale!'}</button>${seenResults() ? '<button class="btn ghost" data-h="urn">Watch the urn reading again</button>' : ''}` : ''}${S.me && S.season && S.me.isHost ? '<button class="btn ghost" data-h="hostc">Host controls</button><button class="btn ghost" data-h="announce">Copy texts for players</button>' : S.me && S.season && S.me.role ? '<button class="btn ghost" data-h="talk">Message the vote host</button>' : ''}
       ${S.me && S.season && !S.me.role ? '<button class="btn ghost" data-h="seat">Choose my seat</button>' : ''}
       ${S.season ? '<button class="btn ghost" data-h="cases">Read the cases</button>' : ''}
     </div><p id="hostOut" class="note" style="min-height:3.2em;margin-top:12px"></p>`);
@@ -2496,25 +2512,30 @@ async function fallbackParchment(name) {
 function openFinaleIntro() {
   const R = S.results || [];
   if (!R.length || !S.finalists.length) return openReveal({ quick: true });
+  const seen = seenResults() || !S.season.endedAt;
   openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
     <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
-    <button class="btn gold big" id="finGo">Start the finale</button>
-    <button class="btn ghost" id="finQ">Quick reading instead</button>
-    <p class="note">Takes about five minutes. You can skip any time.</p></div>`);
+    <button class="btn gold big" id="finGo">${seen ? 'Watch the finale' : 'Start the finale'}</button>
+    ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
   $('#finGo', sheet).onclick = () => { closeModal(); playFinale(); };
-  $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
+  if (seen) {
+    $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
+    $('#finR', sheet).onclick = () => { closeModal(); if (S.season.endedAt) openHighlights(); else openReveal({ quick: true }); };
+    $('#finC', sheet).onclick = () => { closeModal(); if (S.finalists.length && S.season.casesShown) caseTour(); else openCases(); };
+  }
 }
 function playFinale(opts = {}) {
   const R = S.results || [], ended = !!S.season.endedAt;
+  const must = ended && !seenResults() && !opts.from;
   finale.start({
     seed: S.season.id, name: S.season.name, results: R, finalists: S.finalists, jurors: S.jurors, ended,
     onDone: res => {
-      if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); }
+      if (ended && res !== 'skipped') { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); }
       render();
-      if (ended) { toast(res === 'skipped' ? 'Skipped. Here are the results.' : 'The jury has spoken.'); setTimeout(openHighlights, 700); }
+      if (ended && seenResults()) { toast(res === 'skipped' ? 'Skipped. Here are the results.' : 'The jury has spoken.'); setTimeout(openHighlights, 700); }
       else toast('The jury has spoken.');
     }
-  }, opts);
+  }, { ...opts, noSkip: must });
 }
 if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed) => playFinale({ from, speed }); window.__finDbg = () => finale.debug(); }
 function openReveal(opts = {}) {
@@ -2673,17 +2694,17 @@ const SITE = () => (api.demo ? 'https://runyourownfinaltribal.onrender.com' : lo
 function phaseMsgs(s) {
   const n = S.seats, site = SITE(), left = (s.pending || []).length;
   return {
-    invite: `🔥 You're invited to ${s.name}, our Survivor-style final vote!\n\n1. Go to ${site} and make a free account (or log in).\n2. Join with the code ${s.code}.\n\nHow it works, in four phases:\n1) Writing: the finalists write their cases and the jury sends questions.\n2) Cases open: everyone reads the cases, questions and answers.\n3) Voting: jurors cast their vote on their own time.\n4) Results: we all watch the votes get read from the urn, just like the show.\n\nI'll text you at each step.`,
-    writing: `🔥 ${s.name}: the Final ${n} are set!\n\nJurors: go to ${site}, log in and enter your question for the finalists.\nFinalists: go to ${site} and write your case for why you should win.\n\nEverything stays hidden until I unlock it, so take your time and make it good. I'll message you when the cases open.`,
-    cases: `📜 The cases are open! Go to ${site}, log in, and read what each finalist wrote, plus the jury questions and their answers. Read them on your own time. I'll message you when voting opens.`,
+    invite: `🔥 You're invited to ${s.name}, our Survivor-style final vote!\n\n1. Go to ${site} and make a free account (or log in).\n2. Join with the code ${s.code}.\n\nHow it works, in four phases:\n1) Writing: the finalists write their case (links to slides or videos work) plus parting and victory words, and the jury sends questions.\n2) Cases open: everyone reads the cases, questions and answers.\n3) Voting: jurors cast their vote on their own time.\n4) Results: we all watch the full finale together, just like the show.\n\nI'll text you at each step.`,
+    writing: `🔥 ${s.name}: the Final ${n} are set!\n\nJurors: go to ${site}, log in and enter your question for the finalists.\nFinalists: go to ${site} and write your case for why you should win. You can paste links to Google Slides, Drive or YouTube. Also write your parting words (if you are voted out) and your victory words (if you win).\n\nEverything stays hidden until I unlock it, so take your time and make it good. I'll message you when the cases open.`,
+    cases: `📜 The cases are open! Go to ${site}, log in, and tap the urn, the booth or a finalist to read the cases one at a time, with their links, plus the jury questions and answers. Read them on your own time. I'll message you when voting opens.`,
     voting: `🗳️ Voting is open for ${s.name}! Go to ${site}, log in, walk to the booth, write on your parchment and pick who you think should win. You can change your vote until I close it.`,
     nudge: `⏰ Friendly reminder: ${left ? left + (left === 1 ? ' juror has' : ' jurors have') + ' not voted yet' : 'voting is still open'} for ${s.name}. Go to ${site}, log in and cast your vote before I close it.`,
-    results: `🏆 Voting is closed and the results are in! Go to ${site}, log in, then tap the urn at Tribal Council and watch the votes get read one by one, just like the show. Who is the Sole Survivor? 🔥`
+    results: `🏆 Voting is closed and the results are in! Go to ${site}, log in, then tap the urn at Tribal Council and watch the full finale: every scroll, every snuffed torch, and a surprise or two. You need to watch it all the way through once to unlock the results, after that you can skip. Who is the Sole Survivor? 🔥`
   };
 }
 function phaseHtml(s, ended) {
   const st = s.stage, M = phaseMsgs(s), order = ['writing', 'cases', 'voting', 'results'];
-  const names = { writing: ['1', 'Writing', 'Finalists write cases and jurors send questions. Nobody can read them yet.'], cases: ['2', 'Cases unlocked', 'Everyone can read the cases, questions and answers. Voting is still closed.'], voting: ['3', 'Voting open', 'Jurors cast and change votes. Cases stay readable.'], results: ['4', 'Results', 'Close the vote. Everyone can then open the urn and watch the reading.'] };
+  const names = { writing: ['1', 'Writing', 'Finalists write cases and jurors send questions. Nobody can read them yet.'], cases: ['2', 'Cases unlocked', 'Everyone can read the cases, questions and answers. Voting is still closed.'], voting: ['3', 'Voting open', 'Jurors cast and change votes. Cases stay readable.'], results: ['4', 'Results', 'Close the vote. Everyone watches the full finale once, then can skip and see the results.'] };
   const p = s.prog || {};
   const msgBtns = k => `<div class="acts"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div>`;
   return `<div class="phases"><div class="ph"><div class="phh"><span class="pn">✉</span><span><b>Invite everyone</b><br><small>Send this first: the link, the join code and the four phases.</small></span></div><div class="phs">${msgBtns('invite')}</div></div>${order.map(k => {
@@ -2802,7 +2823,7 @@ const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBt
 const chatRoom = (r, l) => { try { window.RYO_CHAT && window.RYO_CHAT.setRoom(r, l); } catch (e) { /* chat not ready */ } };
 function showHub() { if (!HUB_ON) return; chatRoom('hub', 'Lobby'); sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); rangeGame.stop(); polishGame.stop(); chessGame.stop(); wordsGame.stop(); opsGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
 const tribalRoom = () => (S && S.season && S.season.id ? 'tribal:' + S.season.id : 'tribal');
-function enterTribal() { chatRoom(tribalRoom(), 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
+function enterTribal() { setTimeout(() => { if (S && S.season && S.season.endedAt && !seenResults()) toast('🔥 The votes are in! Tap the glowing urn (or the sign in the sand) to start the finale.'); }, 3500); chatRoom(tribalRoom(), 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { chatRoom('steps', 'Steps'); hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
   THREE, makeAvatar, toast, getMe: () => (S && S.me) || null,
