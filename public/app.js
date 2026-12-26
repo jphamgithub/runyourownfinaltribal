@@ -13,6 +13,7 @@ import { createKit } from './kit.mjs';
 import { createWords } from './words.mjs';
 import { createLiveChat } from './livechat.mjs';
 import { createFinale } from './finale.mjs';
+import { makePost } from './post.mjs';
 import { MemoryStore, stateFor, validateSignup, register, recordRun, createSeason, joinSeason, joinByCode, savePitch, castVote, askQuestion, answerQuestion, claimIdol, giveIdol, setBanner, setMySeat, igniteMe, biteMoon, addSand, recordCourse, sendEmote, saveConfession, sendHostNote, replyHostNote, allianceView, createAlliance, sayInAlliance, beat, simSave, simView, stepsView, stepsBoard, setStepPrefs, hostAction, resultsEmail, updateLook, cleanLook, COLORS, CHALLENGE_LIMIT_MS, GameError } from './engine.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -210,6 +211,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
+const post = makePost(THREE, renderer);
+let gfx = 1; try { const g0 = localStorage.getItem('ryo-gfx'); if (g0 != null) gfx = Math.max(0, Math.min(2, +g0 || 0)); } catch (e) { /* storage blocked */ }
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0d1526, 0.0085);
@@ -1475,18 +1478,24 @@ let S = null, view = 'intro';
 const hotAvatars = [], juryAvatars = new Map();
 const sfxF = n => { try { if (window.RYO) window.RYO.sfx(n); } catch (e) { /* ignore */ } };
 let preCine = null;
+function prepScene(sc) {
+  if (!sc || sc.userData.gfxPrep === gfx) return; sc.userData.gfxPrep = gfx; const mx = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const ultra = cineOn && post.tier >= 2; if (ultra && !renderer.shadowMap.enabled) renderer.shadowMap.enabled = true;
+  sc.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) { if (m.map && m.map.anisotropy < mx) { m.map.anisotropy = mx; m.map.needsUpdate = true; } if (ultra) m.needsUpdate = true; } });
+}
 const finale = createFinale({
   scene, camera, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, esc,
   isHost: () => !!(S && S.me && S.me.isHost),
   mood: n => { try { window.RYO && window.RYO.musicMood(n); } catch (e) { /* no sound */ } }, hit: k => { try { window.RYO && window.RYO.musicHit(k); } catch (e) { /* no sound */ } },
-  getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; }, sfx: sfxF,
+  getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; prepScene(renderScene); }, sfx: sfxF, quality: () => (cineOn && post.active ? post.tier : 0), makeEnvMap: sc => { try { const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(sc, 0.04).texture; pm.dispose(); return t; } catch (e) { return null; } }, shadowsOn: () => renderer.shadowMap.enabled,
   beginCine: () => {
     preCine = { mode: ctl.mode, view };
+    post.setTier(gfx); if (gfx >= 2) renderer.shadowMap.enabled = true; post.onDemote(t => { gfx = t; if (t < 2) renderer.shadowMap.enabled = !MOBILE; toast(t ? 'Easing the graphics a notch so it stays smooth.' : 'Graphics set to Standard so it stays smooth.'); });
     cineOn = true; ctl.mode = 'cine'; showLabels = false; labelBox.style.display = 'none'; $('#dock').classList.add('hide'); $('#hint').style.display = 'none';
     cine.pos.copy(camera.position); cine.look.copy(look); cine.fov = camera.fov; rendered = false;
     try { window.RYO && window.RYO.musicTo('epic'); } catch (e) { /* no sound */ }
   },
-  endCine: () => { try { window.RYO && window.RYO.musicBack(); } catch (e) { /* no sound */ } cineOn = false; renderScene = scene; labelBox.style.display = ''; $('#hint').style.display = ''; $('#dock').classList.remove('hide'); },
+  endCine: () => { post.setTier(0); renderer.shadowMap.enabled = !MOBILE; try { window.RYO && window.RYO.musicBack(); } catch (e) { /* no sound */ } cineOn = false; renderScene = scene; labelBox.style.display = ''; $('#hint').style.display = ''; $('#dock').classList.remove('hide'); },
   restoreCamp: () => {
     const p = orbitPose(); camera.position.copy(p.pos); look.copy(p.look); ctl.mode = 'orbit'; ctl.fov = 50; view = 'orbit'; showLabels = true;
     hotAvatars.forEach(a => { a.visible = true; }); hostMan.visible = true; syncTorches(); renderDock(); rendered = false;
@@ -1729,7 +1738,7 @@ async function tapIdol() {
 let idolClaiming = false;
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setSize(innerWidth, innerHeight, false); post.resize();
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -1805,7 +1814,7 @@ function tick() {
   const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   updateCam(Math.min(raw, 0.25)); animate(clock.elapsedTime, dt);
   // a panel covers the scene: skip the expensive 3D frame (the blurred backdrop just holds still)
-  if (!modal.classList.contains('open') || !rendered) { renderer.render(renderScene, camera); if (!cineOn) placeLabels(); rendered = true; }
+  if (!modal.classList.contains('open') || !rendered) { if (cineOn && post.active) { post.setFocus(Math.max(2, camera.position.distanceTo(cine.look))); post.render(renderScene, camera, raw); } else renderer.render(renderScene, camera); if (!cineOn) placeLabels(); rendered = true; }
   if (ctl.mode === 'move' || ctl.mode === 'fly') rendered = false;
   requestAnimationFrame(tick);
 }
@@ -2559,8 +2568,10 @@ function openFinaleIntro() {
   openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
     <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
     <button class="btn gold big" id="finGo">${seen ? 'Watch the finale' : 'Start the finale'}</button>
+    <label class="finrec">Graphics <select id="finGfx"><option value="0">Standard</option><option value="1">Cinematic: bloom, HDR, grade</option><option value="2">Ultra: + shadows, AO, depth of field, motion blur</option></select></label>
     ${canRecord() ? '<label class="finrec"><input type="checkbox" id="finRec"> 🎥 Record it so I can save the video to my phone</label>' : ''}
     ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
+  { const gs = $('#finGfx', sheet); if (gs) { gs.value = String(gfx); gs.onchange = () => { gfx = +gs.value; try { localStorage.setItem('ryo-gfx', String(gfx)); } catch (e) { /* storage blocked */ } }; } }
   $('#finGo', sheet).onclick = () => { const rec = !!($('#finRec', sheet) || {}).checked; closeModal(); playFinale({ record: rec }); };
   if (seen) {
     $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
@@ -2624,6 +2635,7 @@ function startRecording() {
     const orig = renderer.render; let lastT = 0;
     renderer.render = function (...a) {
       orig.apply(this, a);
+      if (renderer.getRenderTarget()) return;
       const now = performance.now(); if (now - lastT < 30) return; lastT = now;
       try { g.drawImage(canvas, 0, 0, comp.width, comp.height); paintOverlay(g, css, cr.left, cr.top); } catch (e) { /* skip frame */ }
     };
