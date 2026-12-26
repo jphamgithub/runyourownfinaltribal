@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EARTH } from './earth.mjs';
 
 /* =====================================================================================
    THE FINAL TRIBAL FINALE
@@ -210,21 +211,17 @@ export function createFinale(env) {
 
   /* ------------ the globe ------------ */
   function makeEarthTexture() {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
-    const sea = g.createLinearGradient(0, 0, 0, 512); sea.addColorStop(0, '#1d4f8f'); sea.addColorStop(0.5, '#1f6fb5'); sea.addColorStop(1, '#1d4f8f'); g.fillStyle = sea; g.fillRect(0, 0, 1024, 512);
-    const P = (lon, lat) => [(lon + 180) / 360 * 1024, (90 - lat) / 180 * 512];
-    const poly = (pts, fill) => { g.beginPath(); pts.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = 'rgba(20,50,20,.5)'; g.lineWidth = 1.5; g.stroke(); };
-    const land = '#4f9a54', dry = '#b9a266';
-    poly([[-168, 66], [-156, 71], [-140, 70], [-125, 70], [-95, 72], [-82, 68], [-62, 60], [-55, 50], [-66, 44], [-70, 41], [-76, 35], [-81, 25], [-85, 29], [-97, 26], [-97, 20], [-87, 21], [-83, 10], [-78, 8], [-90, 14], [-105, 20], [-112, 30], [-118, 34], [-124, 40], [-124, 48], [-135, 58], [-150, 60], [-165, 60]], land);
-    poly([[-55, 60], [-45, 60], [-20, 70], [-20, 82], [-60, 82], [-70, 76]], '#e8f0f4');
-    poly([[-78, 8], [-60, 10], [-50, 0], [-35, -6], [-40, -22], [-58, -38], [-65, -55], [-72, -50], [-72, -30], [-70, -18], [-81, -5]], '#3f8a4a');
-    poly([[-10, 36], [-9, 43], [-2, 48], [5, 52], [10, 56], [20, 60], [28, 70], [40, 67], [40, 48], [28, 41], [20, 38], [12, 38], [5, 43]], land);
-    poly([[-17, 21], [-10, 35], [10, 37], [32, 31], [43, 12], [51, 12], [40, -5], [40, -15], [33, -27], [20, -35], [12, -18], [9, -1], [-8, 4], [-17, 14]], dry);
-    poly([[28, 41], [40, 48], [40, 67], [70, 73], [110, 77], [150, 70], [180, 67], [170, 60], [140, 52], [142, 45], [122, 38], [122, 30], [110, 20], [105, 10], [100, 2], [95, 16], [80, 8], [73, 20], [60, 25], [50, 30], [36, 36]], '#6a9a52');
-    poly([[113, -22], [122, -17], [131, -12], [142, -11], [153, -26], [147, -38], [135, -35], [115, -34]], '#c28a4a');
-    g.fillStyle = '#eef6fa'; g.fillRect(0, 0, 1024, 22); g.fillRect(0, 478, 1024, 34);
-    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; for (let lo = -180; lo <= 180; lo += 30) { const [x] = P(lo, 0); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 512); g.stroke(); } for (let la = -60; la <= 60; la += 30) { const [, y] = P(0, la); g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+    const W = 3072, H = 1536, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+    const P = (lon, lat) => [(lon + 180) / 360 * W, (90 - lat) / 180 * H];
+    const sea = g.createLinearGradient(0, 0, 0, H); sea.addColorStop(0, '#0f3566'); sea.addColorStop(0.5, '#1566a8'); sea.addColorStop(1, '#0f3566'); g.fillStyle = sea; g.fillRect(0, 0, W, H);
+    const trace = (arr, close) => { g.beginPath(); for (const d of arr) { let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; const [px, py] = P(x / 20, y / 20); i ? g.lineTo(px, py) : g.moveTo(px, py); } if (close) g.closePath(); } };
+    // shallow-water glow, then the land itself shaded by latitude
+    trace(EARTH.land, true); g.lineJoin = 'round'; g.strokeStyle = 'rgba(90,200,230,.2)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = 'rgba(120,225,240,.3)'; g.lineWidth = 4; g.stroke();
+    const land = g.createLinearGradient(0, 0, 0, H); [[0, '#f4f8fb'], [0.1, '#e6eef0'], [0.16, '#7aa56a'], [0.27, '#4d8d4e'], [0.36, '#8aa05a'], [0.42, '#c2ae6a'], [0.5, '#3f8a45'], [0.58, '#c0ab68'], [0.66, '#79a05a'], [0.78, '#d9dde0'], [0.86, '#f4f8fb'], [1, '#ffffff']].forEach(([o, col]) => land.addColorStop(o, col));
+    trace(EARTH.land, true); g.fillStyle = land; g.fill('evenodd'); g.strokeStyle = 'rgba(25,55,30,.6)'; g.lineWidth = 2; g.stroke();
+    trace(EARTH.borders, false); g.strokeStyle = 'rgba(255,245,210,.32)'; g.lineWidth = 1; g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 1; for (let lo = -180; lo <= 180; lo += 30) { const [x] = P(lo, 0); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let la = -60; la <= 60; la += 30) { const [, y] = P(0, la); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   }
   const dirOf = (lon, lat) => { const lo = lon * Math.PI / 180, la = lat * Math.PI / 180; return V(Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)); };
 
@@ -391,6 +388,16 @@ export function createFinale(env) {
     g.scale.setScalar(1.3); return g;
   }
 
+  function makeUfo() {
+    const ufo = new THREE.Group(); ufo.add(mesh(new THREE.SphereGeometry(0.34, 14, 8), std(0xb8c2d0, { metalness: 0.7, roughness: 0.3 }), 0, 0, 0, false)); ufo.children[0].scale.set(1, 0.28, 1); ufo.add(mesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshStandardMaterial({ color: 0x9be8ff, emissive: 0x2a8cff, transparent: true, opacity: 0.85 }), 0, 0.08, 0, false));
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x7dffb0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); g.scale.set(1.2, 0.7, 1); ufo.add(g); ufo.userData.glow = g; return ufo;
+  }
+  function makeLlama() {
+    const g = new THREE.Group(), fur = std(0xf0e6cf, { roughness: 1 }); g.add(mesh(new THREE.BoxGeometry(1.7, 1.0, 0.7), fur, 0, 1.3, 0, false));
+    for (const [x, z] of [[-0.6, 0.22], [0.6, 0.22], [-0.6, -0.22], [0.6, -0.22]]) g.add(mesh(new THREE.BoxGeometry(0.18, 0.95, 0.18), fur, x, 0.47, z, false));
+    g.add(mesh(new THREE.BoxGeometry(0.3, 1.1, 0.3), fur, 0.95, 2.0, 0, false), mesh(new THREE.BoxGeometry(0.62, 0.34, 0.34), fur, 1.2, 2.65, 0, false), mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), fur, 1.0, 2.95, 0.1, false), mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), fur, 1.0, 2.95, -0.1, false));
+    const sun = mesh(new THREE.BoxGeometry(0.3, 0.1, 0.4), std(0x111111), 1.45, 2.72, 0, false); g.add(sun); return g;
+  }
   /* ------------ the Jim in New York montage ------------ */
   const JIM_LOOK = { build: 'm', skin: 1, hair: 0, hairColor: 5 };
   function signMat(text, bg, fg, w = 512, h = 128, fpx = 64, border = null) {
@@ -434,7 +441,12 @@ export function createFinale(env) {
       say('Jim Post', 'New York City. Nobody here has heard of a torch snuffing.');
       frame(dt => { taxi.position.z -= dt * 22; if (taxi.position.z < -80) taxi.position.z = 60; if (Math.abs(taxi.position.z - jim.z) < 7 && Math.abs(taxi.position.z) < 40 && !caps.honk) { caps.honk = 1; sfx('bad'); } return curScene !== sc; });
       jim.walk(7.8, -18, 3.4).catch(() => {});
-      await sleep(2.6); say('Jim Post', 'I am walking here! I am WALKING here!'); sfx('hit'); jim.cheer = 0; await sleep(2.6); hush();
+      const pig = []; for (let i = 0; i < 12; i++) { const b = mesh(new THREE.SphereGeometry(0.16, 6, 5), std(0x666a72), 0, 0, 0, false); b.scale.set(1, 0.7, 1.4); sc.add(b); pig.push(b); }
+      const skate = new THREE.Group(); skate.add(mesh(new THREE.BoxGeometry(0.5, 0.08, 1.4), std(0x3b6fe0), 0, 0.2, 0, false)); const r2 = makeRat(); r2.scale.setScalar(0.42); r2.position.y = 0.25; r2.rotation.y = Math.PI / 2; skate.add(r2); skate.position.set(5.6, 0, 80); sc.add(skate);
+      frame(dt => { pig.forEach((b, i) => { const a = T * 1.8 + i * 0.55; b.position.set(jim.x + Math.cos(a) * (2 + i * 0.15), 3.2 + Math.sin(T * 3 + i) * 0.5 + i * 0.12, jim.z + Math.sin(a) * (2 + i * 0.15)); b.rotation.y = -a; }); if (skate.position.z < 79) skate.position.z -= dt * 16; return curScene !== sc; });
+      await sleep(2.0); say('Jim Post', 'Pigeons. They are following me. They KNOW.'); sfx('pop'); await sleep(2.0);
+      say('Jim Post', 'I am walking here! I am WALKING here!'); sfx('hit'); jim.cheer = 0; skate.position.z = jim.z + 26; await sleep(2.2);
+      say('Jim Post', 'A rat. On a skateboard. Eating a whole pizza. Sure.'); sfx('good'); await sleep(2.6); hush();
     }
     /* 2. the subway */
     {
@@ -450,12 +462,15 @@ export function createFinale(env) {
       const streaks = []; for (let i = 0; i < 26; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: [0xffd98a, 0xffffff, 0xff9a5a][i % 3], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); const sx = i % 2 ? 1 : -1; sp.scale.set(0.5, 0.18, 1); sp.position.set(sx * 2.4, 1.2 + rnd() * 1.2, -12 + rnd() * 24); sc.add(sp); streaks.push(sp); }
       frame(dt => { streaks.forEach(s => { s.position.z += dt * 26; if (s.position.z > 12) s.position.z = -12; }); return curScene !== sc; });
       const rat = makeRat(); rat.scale.setScalar(0.45); rat.position.set(-1.25, 0.8, 3.2); rat.rotation.y = Math.PI / 2; sc.add(rat);
-      for (let i = 0; i < 4; i++) { const p = mk('m-s' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9'][i], (i % 2 ? 0.6 : -0.6), -5 + i * 3.2, sc); p.yaw = Math.PI * (i % 2); }
+      const pax = []; for (let i = 0; i < 4; i++) { const p = mk('m-s' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9'][i], (i % 2 ? 0.6 : -0.6), -5 + i * 3.2, sc); p.yaw = Math.PI * (i % 2); pax.push(p); }
       const jim = mk('m-jim2', '#86a9d2', 0, -8.4, sc, JIM_LOOK); jim.yaw = 0;
       await fadeTo('#000', 0, 0.3); sfx('whoosh'); title('The Subway', '', 1.6).catch(() => {});
       let sway = 0; shot(() => { sway += 0.016; return { p: V(0.45 + Math.sin(T * 5) * 0.03, 1.8 + Math.sin(T * 9) * 0.02, jim.z - 4.6), l: V(0, 1.4, jim.z + 3), fov: 64 }; }, { cut: true, rate: 4, raw: true });
       say('Jim Post', 'Fares are a mystery. Mind the gap.'); jim.walk(0, -1.2, 2.6).catch(() => {}); await sleep(2.6);
-      say('Jim Post', 'That rat is eating my seat. And my pizza.'); sfx('pop'); await sleep(2.6);
+      say('Jim Post', 'That rat is eating my seat. And my pizza.'); sfx('pop'); await sleep(2.2);
+      frame(() => { tl.intensity = Math.random() < 0.08 ? 20 : 120; return curScene !== sc; });
+      flash('#ffffff', 0.7, 0.5); sfx('boom'); say('Conductor', 'Next stop: absolutely everywhere. Please enjoy the chaos.');
+      pax.forEach(p => { p.cheer = 1; }); await sleep(2.6);
       rat.visible = true; await sleep(0.5); hush();
     }
     /* 3. Madison Square Garden */
@@ -475,7 +490,12 @@ export function createFinale(env) {
       say('Jim Post', 'Madison Square Garden! The fans. The lights. The hot dogs.'); jim.walk(0, 8, 4.2).catch(() => {}); await sleep(3.2);
       say('Fans', 'JIM! JIM! JIM!'); sfx('win'); fans.forEach(f => { f.bounce = 0; });
       frame(() => { fans.forEach((f, i) => { f.bounce = Math.abs(Math.sin(T * 6 + i)) * 0.18; }); return curScene !== sc; });
-      shot(() => ({ p: V(0, 5.5, 36), l: V(0, 4.5, 0), fov: 60 }), { rate: 1.6, raw: true }); jim.cheer = 1; await sleep(2.8); hush();
+      shot(() => ({ p: V(0, 5.5, 36), l: V(0, 4.5, 0), fov: 60 }), { rate: 1.6, raw: true }); jim.cheer = 1;
+      const shirts = []; for (let i = 0; i < 12; i++) { const m = mesh(new THREE.BoxGeometry(0.4, 0.4, 0.1), std([0xe2574c, 0x4c9be2, 0xf2c230, 0x58b368][i % 4]), 0, 2, 6, false); m.userData = { vx: (rnd() - 0.5) * 14, vy: 9 + rnd() * 5, vz: -6 + rnd() * 20, t: i * 0.18 }; sc.add(m); shirts.push(m); }
+      frame(dt => { for (const m of shirts) { const u = m.userData; if ((u.t -= dt) > 0) { m.visible = false; continue; } m.visible = true; u.vy -= 14 * dt; m.position.x += u.vx * dt; m.position.y = Math.max(0.2, m.position.y + u.vy * dt); m.position.z += u.vz * dt; m.rotation.x += dt * 8; m.rotation.y += dt * 5; } return curScene !== sc; });
+      say('Jim Post', 'T-SHIRT CANNONS! And I am the T-shirt!'); sfx('hit');
+      for (let i = 0; i < 6; i++) setTimeout(() => { if (curScene === sc && live) { sparks(V(-16 + i * 6.4, 14, -12), 40, [0xffd966, 0xff5a8a, 0x66d9ff][i % 3], 14); sfx('boom'); } }, 350 * i / speed);
+      await tween(2.4, u => { jim.gy = Math.sin(u * Math.PI) * 6; jim.yaw = Math.PI + u * Math.PI * 6; }, u => u); jim.gy = 0; jim.yaw = Math.PI; sfx('win'); await sleep(0.8); hush();
     }
     /* 4. Radio City: the stage */
     {
@@ -511,9 +531,16 @@ export function createFinale(env) {
       jim.walk(0, 4.4, 3.4).then(() => { jim.turn(0, 0.4).catch(() => {}); }).catch(() => {});
       shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
       await sleep(3.0);
+      const llama = makeLlama(); llama.position.set(-30, 0, -3); llama.rotation.y = 0; sc.add(llama); let llamaGo = false; frame(dt => { if (llamaGo && llama.position.x < 30) { llama.position.x += dt * 5; llama.rotation.z = Math.sin(T * 9) * 0.03; } return curScene !== sc; });
       const lines = ['Good evening, New York! I have been awake since the island.', 'I was hit by a coconut tonight, and I forgive the coconut.', 'I am announcing my run for Mayor of Pizza.', 'I would like to thank the shark. The shark knows why.', 'Now follow me, everyone. Lady Liberty has news!'];
-      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { say('Jim Post', lines[i]); if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 40; n++) spawn(V((rnd() - 0.5) * 20, 18, 4 + rnd() * 6), { color: [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n % 4], life: 2.4, a: 0.5, b: 0.5, v: V((rnd() - 0.5) * 2, -3, (rnd() - 0.5)), g: -1 }); }
-      hush(); mood(3); hit('riser'); flash('#ffffff', 0.9, 1); sfx('magic');
+      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 4; n++) sparks(V((n - 1.5) * 6, 16, 6), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n], 9); }
+      say('Jim Post', 'MIC DROP.'); mic.rotation.z = 1.5; mic.position.y = 0.1; sparks(V(0, 0.5, 4.4), 50, 0xffe08a, 6); sfx('boom'); hit('impact'); await sleep(1.4);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 3.4, 24, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xaaffcc, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.position.set(jim.x, 12, jim.z); sc.add(beam);
+      const sauc = makeUfo(); sauc.scale.setScalar(3.2); sauc.position.set(jim.x, 24, jim.z); sc.add(sauc); frame(() => { sauc.rotation.y += 0.05; return curScene !== sc; });
+      shot(() => ({ p: V(0, 5, 22), l: V(jim.x, jim.gy + 4, jim.z), fov: 62 }), { rate: 2, raw: true });
+      say('Jim Post', 'Oh no. Not again. Take me to the HARBOR!'); sfx('magic'); await tween(0.8, u => { beam.material.opacity = u * 0.5; }, u => u);
+      await tween(2.6, u => { jim.gy = u * u * 17; jim.yaw += 0.35; }, u => u);
+      hush(); mood(3); hit('riser'); flash('#ffffff', 0.9, 1);
     }
   }
 
@@ -828,7 +855,14 @@ export function createFinale(env) {
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x66aaff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.scale.set(17, 17, 1); halo.position.z = -1; gs.add(halo);
       const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })); marker.scale.set(0.9, 0.9, 1); marker.position.set(0, 0, 5.25); gs.add(marker);
       const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); mk.rotation.x = Math.PI / 2; mk.position.set(0, 0, 5.12); gs.add(mk);
-      const route = []; const N = 90; for (let i = 0; i <= N; i++) { const u = i / N; route.push([lerp(100, -74, u), lerp(2, 40.7, easeOut(u)) + Math.sin(u * 5) * 6 * (1 - u)]); }
+      // a true great-circle flight from the island to New York City (40.7 N, 74.0 W)
+      const route = [], N = 120, A0 = dirOf(100, 2), A1 = dirOf(-74.0, 40.7), om = Math.acos(clamp(A0.dot(A1), -1, 1));
+      for (let i = 0; i <= N; i++) { const u = easeOut(i / N), v = A0.clone().multiplyScalar(Math.sin((1 - u) * om)).addScaledVector(A1, Math.sin(u * om)).divideScalar(Math.sin(om)); route.push([Math.atan2(-v.z, v.x) * 180 / Math.PI, Math.asin(clamp(v.y, -1, 1)) * 180 / Math.PI]); }
+      // for the fun of it: a flying saucer circling the planet, and a comet
+      const ufo = makeUfo(), ufoGlow = ufo.userData.glow; gs.add(ufo);
+      const comet = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); comet.scale.set(1.6, 0.35, 1); gs.add(comet);
+      const nyc = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d'); g.font = '800 52px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.shadowColor = '#000'; g.shadowBlur = 10; g.fillText('NEW YORK CITY', 256, 48); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })(), transparent: true, depthTest: false, opacity: 0 })); nyc.scale.set(4.6, 0.86, 1); nyc.position.set(0, 1.05, 5.4); gs.add(nyc);
+      frame(() => { ufo.position.set(Math.cos(T * 0.9) * 7.2, Math.sin(T * 0.6) * 2.4, Math.sin(T * 0.9) * 6.2 + 1); ufo.rotation.z = Math.sin(T * 2) * 0.2; ufoGlow.material.opacity = 0.5 + Math.sin(T * 8) * 0.3; const k = (T * 0.35) % 1; comet.position.set(lerp(-30, 30, k), lerp(18, 4, k), -12); comet.material.opacity = Math.sin(k * Math.PI); return curScene !== gs; });
       const trailGeo = new THREE.BufferGeometry(), trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffe08a })); globe.add(trail);
       await fadeTo('#000', 1, 0.8);
       setScene(gs); curScene = gs; hostMan.visible = false;
@@ -840,11 +874,11 @@ export function createFinale(env) {
       const orient = (lon, lat) => { qy.setFromAxisAngle(V(0, 1, 0), -Math.PI / 2 - lon * Math.PI / 180); qx.setFromAxisAngle(V(1, 0, 0), lat * Math.PI / 180); globe.quaternion.copy(qx).multiply(qy); };
       await tween(9.5, u => {
         const f = u * N, i = Math.min(N - 1, Math.floor(f)), k = f - i, a = route[i], b = route[i + 1], lon = lerp(a[0], b[0], k), lat = lerp(a[1], b[1], k);
-        orient(lon, lat); gCam.d = u < 0.7 ? lerp(18, 13, u / 0.7) : lerp(13, 6.4, ease((u - 0.7) / 0.3));
+        orient(lon, lat); mk.scale.setScalar(clamp(gCam.d / 18, 0.3, 1)); marker.scale.setScalar(0.9 * clamp(gCam.d / 14, 0.4, 1)); gCam.d = u < 0.7 ? lerp(18, 13, u / 0.7) : lerp(13, 6.4, ease((u - 0.7) / 0.3));
         const pp = []; for (let j = 0; j <= i; j++) { const d = dirOf(route[j][0], route[j][1]).multiplyScalar(5.03); pp.push(d.x, d.y, d.z); } const d = dirOf(lon, lat).multiplyScalar(5.03); pp.push(d.x, d.y, d.z);
         trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); marker.material.opacity = 0.7 + Math.sin(T * 9) * 0.3;
       }, u => u);
-      say('Jim Post', 'New York City.'); await sleep(0.9); hush();
+      nyc.material.opacity = 1; sfx('hit'); say('Jim Post', 'New York City. Pizza, bagels, and one extremely brave rat.'); await sleep(1.6); hush();
       await fadeTo('#fff', 1, 0.7);
     }
 
