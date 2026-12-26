@@ -2567,16 +2567,65 @@ function openFinaleIntro() {
 }
 const canRecord = () => !!(window.MediaRecorder && canvas.captureStream);
 // Records the 3D picture plus the music while the finale plays, then offers it to the phone's share sheet (Save Video puts it in the camera roll).
+// Paints the finale's text overlay (captions, ballot cards, credits, fades) onto a 2D canvas so it lands in the video too.
+function paintOverlay(g, k, ox, oy) {
+  const root = document.getElementById('fin'); if (!root) return;
+  const col = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] == null || isNaN(p[3]) ? 1 : p[3] }; };
+  const rgba = (c, m = 1) => `rgba(${c.r},${c.g},${c.b},${c.a * m})`;
+  const op = el => { let o = 1; for (let e = el; e && e !== document.body; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
+  const els = [root, ...root.querySelectorAll('*')];
+  for (const el of els) {
+    if (el.id === 'fS' || el.id === 'fX' || el.classList.contains('fskip')) continue;
+    const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const o = op(el); if (o < 0.01) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+    const x = (r.left - ox) * k, y = (r.top - oy) * k, w = r.width * k, h = r.height * k, rad = Math.min((parseFloat(cs.borderTopLeftRadius) || 0) * k, w / 2, h / 2);
+    g.save(); g.globalAlpha = o; g.shadowColor = 'transparent';
+    const bg = col(cs.backgroundColor), grad = /linear-gradient/.test(cs.backgroundImage) ? (cs.backgroundImage.match(/rgba?\([^)]+\)/g) || []).map(col) : [];
+    if (bg && bg.a > 0 || grad.length > 1) {
+      if (grad.length > 1) { const lg = g.createLinearGradient(0, y, 0, y + h); lg.addColorStop(0, rgba(grad[0])); lg.addColorStop(1, rgba(grad[grad.length - 1])); g.fillStyle = lg; } else g.fillStyle = rgba(bg);
+      g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, rad) : g.rect(x, y, w, h); g.fill();
+    }
+    const bw = parseFloat(cs.borderTopWidth) || 0, bc = col(cs.borderTopColor);
+    if (bw > 0 && bc && bc.a > 0 && cs.borderTopStyle === 'solid') { g.lineWidth = bw * k; g.strokeStyle = rgba(bc); g.beginPath(); g.roundRect ? g.roundRect(x + bw * k / 2, y + bw * k / 2, w - bw * k, h - bw * k, rad) : g.rect(x, y, w, h); g.stroke(); }
+    if (el.tagName === 'IMG' && el.complete && el.naturalWidth) { const f = Math.min(w / el.naturalWidth, h / el.naturalHeight); try { g.drawImage(el, x + (w - el.naturalWidth * f) / 2, y + (h - el.naturalHeight * f) / 2, el.naturalWidth * f, el.naturalHeight * f); } catch (e) { /* tainted */ } }
+    const tc = col(cs.color) || { r: 255, g: 255, b: 255, a: 1 }, fs = (parseFloat(cs.fontSize) || 14) * k;
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.nodeValue.trim()) continue;
+      g.font = `${cs.fontStyle} ${cs.fontWeight} ${fs}px ${cs.fontFamily}`; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = rgba(tc);
+      if ('letterSpacing' in g) g.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : (parseFloat(cs.letterSpacing) * k) + 'px';
+      const sh = /(rgba?\([^)]+\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/.exec(cs.textShadow || '');
+      if (sh) { g.shadowColor = sh[1]; g.shadowOffsetX = +sh[2] * k; g.shadowOffsetY = +sh[3] * k; g.shadowBlur = +sh[4] * k; }
+      const re = /\S+/g; let m, rg = document.createRange(), t = n.nodeValue;
+      while ((m = re.exec(t))) {
+        rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length); const wr = rg.getBoundingClientRect(); if (!wr.width) continue;
+        const word = cs.textTransform === 'uppercase' ? m[0].toUpperCase() : m[0];
+        g.fillText(word, (wr.left - ox) * k, (wr.top + wr.height / 2 - oy) * k + fs * 0.04);
+      }
+    }
+    g.restore();
+  }
+}
 function startRecording() {
   try {
-    const vs = canvas.captureStream(30), as = window.RYO.audioTap && window.RYO.audioTap();
+    const cr = canvas.getBoundingClientRect(), k = Math.min(1, 1280 / canvas.height, 720 / canvas.width * 1.0) || 1;
+    const comp = document.createElement('canvas'); comp.width = Math.max(2, Math.round(canvas.width * k) & ~1); comp.height = Math.max(2, Math.round(canvas.height * k) & ~1);
+    const g = comp.getContext('2d'), css = comp.width / cr.width;
+    const vs = comp.captureStream(30), as = window.RYO.audioTap && window.RYO.audioTap();
     if (as) as.getAudioTracks().forEach(t => vs.addTrack(t));
     const mime = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
     const rec = new MediaRecorder(vs, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 2500000 }), chunks = [];
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     const done = new Promise(res => { rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' })); });
+    // Grab each frame right after the game renders it (the drawing buffer is only valid then), then lay the text on top.
+    const orig = renderer.render; let lastT = 0;
+    renderer.render = function (...a) {
+      orig.apply(this, a);
+      const now = performance.now(); if (now - lastT < 30) return; lastT = now;
+      try { g.drawImage(canvas, 0, 0, comp.width, comp.height); paintOverlay(g, css, cr.left, cr.top); } catch (e) { /* skip frame */ }
+    };
     rec.start(1000);
-    return { stop: () => { try { rec.state !== 'inactive' && rec.stop(); } catch (e) { /* ignore */ } return done; } };
+    return { stop: () => { renderer.render = orig; try { rec.state !== 'inactive' && rec.stop(); } catch (e) { /* ignore */ } return done; } };
   } catch (e) { return null; }
 }
 function openSaveVideo(blob, then) {
@@ -2585,7 +2634,7 @@ function openSaveVideo(blob, then) {
   openModal(`<div class="finintro"><div class="fi-em">🎬</div><h2>Your finale video</h2><p class="sub">${mb} MB. Tap Save, then choose Save Video to put it in your camera roll.</p>
     <video src="${url}" controls playsinline style="width:100%;max-height:34vh;border-radius:12px;background:#000"></video>
     <button class="btn gold big" id="svGo">Save to my phone</button><a class="btn ghost" id="svDl" href="${url}" download="${name}">Download file instead</a><button class="btn ghost" id="svNext">Continue</button>
-    <p class="note">It captures the 3D scene and the music. The text cards are not in the video.</p></div>`);
+    <p class="note">It captures the 3D scene and the music. It records exactly what you see, cards and all.</p></div>`);
   $('#svGo', sheet).onclick = async () => { try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: S.season.name || 'Final Tribal' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } $('#svDl', sheet).click(); };
   $('#svNext', sheet).onclick = () => { closeModal(); then && then(); };
 }
@@ -2604,7 +2653,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
