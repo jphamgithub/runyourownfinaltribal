@@ -727,11 +727,11 @@ export class MemoryStore {
     this.d.answers = this.d.answers.filter(a => !gone.has(a.questionId) && !(a.seasonId === sid && a.finalistId === uid));
   }
   insertCourse(uid, ms, sid) { (this.d.course = this.d.course || []).push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
-  courseBoard(n, sid) { const best = new Map(); for (const r of (this.d.course || [])) if ((r.sid || '') === (sid || '-') && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
+  courseBoard(n, sid) { const best = new Map(); for (const r of (this.d.course || [])) if (((r.sid || '') === (sid || '-') || !r.sid) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
   insertRun(uid, ms, sid) { this.d.runs.push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
   leaderboard(n, sid) {
     const best = new Map();
-    for (const r of this.d.runs) if ((r.sid || '') === (sid || '-') && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms);
+    for (const r of this.d.runs) if (((r.sid || '') === (sid || '-') || !r.sid) && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms);
     return [...best].sort((a, b) => a[1] - b[1]).slice(0, n).map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms }));
   }
 }
