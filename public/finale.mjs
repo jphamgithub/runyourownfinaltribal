@@ -451,27 +451,27 @@ export function createFinale(env) {
         const s = seat(lo.id), fd = D.finalists.find(f => f.id === lo.id), col = lo.color;
         shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.8 });
         const votes = total[lo.id] || 0;
-        await jim(`${lo.name}, you received ${votes} vote${votes === 1 ? '' : 's'}.`, 2.2);
+        await jim(`${lo.name}, you received ${votes} vote${votes === 1 ? '' : 's'}.`, 1.8);
         // a moment of recognition
         if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false;
         const a = makeActor('lose-' + lo.id, col, fd && fd.look, s.x, 5, 0.35, Math.PI); bye[lo.id] = a;
         a.hx = 0.35; sfx('hit');
         await tween(0.35, u => { a.bounce = Math.sin(u * Math.PI) * 0.18; });
-        a.pose({ rx: -1.0, rz: -0.7 }); a.hx = -0.25; say(lo.name, '…'); await sleep(1.1);
+        a.pose({ rx: -1.0, rz: -0.7 }); a.hx = -0.25; say(lo.name, '…'); await sleep(0.7);
         // the 360
         sfx('magic'); a.pose({ lz: -0.9, rz: 0.9 }); a.hx = -0.15;
-        const y0 = a.yaw; await tween(2.2, u => { a.yaw = y0 + u * Math.PI * 2; a.bounce = Math.sin(u * Math.PI) * 0.1; }, ease);
+        const y0 = a.yaw; await tween(1.6, u => { a.yaw = y0 + u * Math.PI * 2; a.bounce = Math.sin(u * Math.PI) * 0.1; }, ease);
         a.pose(null); a.hx = 0;
         hush(); await card(lo.name, col, fd && fd.parting ? fd.parting : PARTING[Math.abs(hash(lo.id)) % PARTING.length]);
         // pick up the torch and walk it to Jim
         const tc = a.hold(col); a.pose({ rx: -1.25, rz: -0.05 });
         sfx('blip');
         shot(() => ({ p: V(a.x + 3.4, 2.1, a.z - 2.6), l: V(a.x, 1.4, a.z), fov: 55 }), { rate: 2.4 });
-        await a.walk(s.x * 0.5, 3.9, 1.9); await a.walk(L.x, L.z, 1.9);
+        await a.walk(s.x * 0.5, 3.9, 2.6); await a.walk(L.x, L.z, 2.6);
         await a.turn(Math.PI / 2, 0.5);
         await jimA.turn(-Math.PI / 2, 0.5);
         shot(() => ({ p: V((L.x + J.x) / 2, 1.95, L.z - 3.5), l: V((L.x + J.x) / 2, 1.75, L.z), fov: 46 }), { rate: 2.2 });
-        say('Jim Post', `${lo.name}, the tribe has spoken.`); sfx('boom'); await sleep(1.8);
+        say('Jim Post', `${lo.name}, the tribe has spoken.`); sfx('boom'); await sleep(1.3);
         // the snuffer
         const sn = new THREE.Group(); sn.add(mesh(new THREE.ConeGeometry(0.2, 0.34, 10, 1, true), std(0xd4a63a, { metalness: 0.7, roughness: 0.3 }), 0, 0, 0, false)); sn.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 6), std(0x4a3320), 0, 0.5, 0, false)); add(sn);
         const hand0 = jimA.av.localToWorld(V(-0.35, 0.15, 0.2)); sn.position.copy(hand0); sn.rotation.z = Math.PI;
@@ -483,15 +483,15 @@ export function createFinale(env) {
         await tween(0.5, u => { sn.position.y = tip.y - 0.2 + u * 0.8; sn.scale.setScalar(1 - u * 0.6); }); dropObj(sn);
         jimA.pose(null); jimA.swingR = true;
         a.hx = 0.5; await sleep(0.9);
-        await jim(PARTING_JIM[Math.abs(hash(lo.id + 'j')) % PARTING_JIM.length].replace('{n}', lo.name), 2.6);
+        await jim(PARTING_JIM[Math.abs(hash(lo.id + 'j')) % PARTING_JIM.length].replace('{n}', lo.name), 2.2);
         // wave to the jury, and walk off
         await a.turn(Math.PI, 0.7); a.hx = 0; dropObj(tc); a.torch = null; a.pose({ rx: 0, rz: 0 }); a.wave = 1; a.swingR = false; a.swingL = true;
         shot(() => ({ p: V(a.x + 0.6, 1.8, a.z - 3.4), l: V(a.x, 1.5, a.z), fov: 46 }), { rate: 2.4 });
-        say(lo.name, 'Thank you, jury.'); sfx('good'); await sleep(2.0);
+        say(lo.name, 'Thank you, jury.'); sfx('good'); await sleep(1.5);
         a.wave = 0; a.pose(null); hush();
         const side = s.x < 0 ? -1 : 1;
         shot(() => ({ p: V(a.x * 0.5 + 6, 3.0, a.z - 6.5), l: V(a.x, 1.4, a.z), fov: 55 }), { rate: 1.8 });
-        a.walk(side * 38, 14, 2.9).catch(() => {}); await sleep(3.4);
+        a.walk(side * 38, 14, 3.4).catch(() => {}); await sleep(2.5);
         a.av.visible = false;
         await jimA.turn(Math.PI, 0.5);
         shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.8 });
@@ -826,7 +826,7 @@ export function createFinale(env) {
       if (vA) vA.wave = 0;
       mood(3); hit('riser'); sfx('win'); say('Jim Post', 'Thank you for playing Final Tribal.');
       shot(() => ({ p: V(0, 26, 96), l: V(0, 34, 0), fov: 58 }), { rate: 0.8, raw: true });
-      await sleep(4.2); hush();
+      await sleep(3.2); hush();
       shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
       await sleep(2.0);
       hit('impact'); await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 3.6).catch(() => {});

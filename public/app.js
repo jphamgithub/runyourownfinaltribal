@@ -1422,13 +1422,37 @@ function syncEmotes() {
 }
 
 /* ---- season highlights, once the host has finalized ---- */
+function openShareCard() {
+  const se = S.season, f = se && se.final; if (!f) return;
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1b1440'); g.addColorStop(0.55, '#7a3d6e'); g.addColorStop(1, '#f0a05a'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.6})`; x.fillRect(Math.random() * W, Math.random() * H * 0.55, 3, 3); }
+  const fit = (t, size, max, wt = 800, fam = 'Georgia, serif') => { let s = size; do { x.font = `${wt} ${s}px ${fam}`; s -= 2; } while (x.measureText(t).width > max && s > 20); };
+  x.textAlign = 'center'; x.fillStyle = '#ffe9b8'; x.font = '700 38px system-ui, sans-serif'; x.fillText('🔥  FINAL TRIBAL COUNCIL  🔥', W / 2, 110);
+  fit(se.name, 92, 940); x.fillStyle = '#fff'; x.fillText(se.name, W / 2, 230);
+  const tie = f.winners.length !== 1; x.fillStyle = '#ffd36a'; x.font = '700 40px system-ui, sans-serif'; x.fillText(tie ? 'THE TRIBE HAS SPOKEN' : 'SOLE SURVIVOR', W / 2, 340);
+  const wn = tie ? (f.top ? f.winners.join(' & ') : 'No votes') : f.winners[0]; fit(wn, 130, 960); x.fillStyle = '#fff'; x.shadowColor = '#000a'; x.shadowBlur = 24; x.fillText(wn, W / 2, 480); x.shadowBlur = 0;
+  const top = Math.max(1, ...f.rows.map(r => r.n)); f.rows.slice(0, 6).forEach((r, i) => { const y = 600 + i * 84; x.textAlign = 'left'; x.fillStyle = '#fff'; fit(r.name, 38, 330, 700, 'system-ui, sans-serif'); x.fillText(r.name, 90, y); x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(440, y - 34, 430, 42); x.fillStyle = i === 0 && !tie ? '#ffd36a' : '#ff9d5c'; x.fillRect(440, y - 34, 430 * r.n / top, 42); x.fillStyle = '#fff'; x.font = '700 36px system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(`${r.n} vote${r.n === 1 ? '' : 's'}`, 990, y); });
+  const fx = finale.facts(se.id, S.jurors, S.finalists, S.results || []), lines = [];
+  if (fx) { if (fx.victim) lines.push(`🦈 ${fx.victim} survived a shark attack`); if (fx.arrested.length) lines.push(`🚔 ${fx.arrested.length} snuffed torches arrested in NYC`); }
+  lines.push(`🧀 Moon bites: ${(se.story && se.story.moonBites) || 0}   ✍ Messages in the sand: ${(se.story && se.story.sandCount) || 0}`);
+  x.textAlign = 'center'; x.fillStyle = '#fff4dc'; lines.slice(0, 3).forEach((t, i) => { fit(t, 36, 940, 600, 'system-ui, sans-serif'); x.fillText(t, W / 2, 1120 + i * 54); });
+  x.fillStyle = '#ffe9b8'; x.font = '600 30px system-ui, sans-serif'; x.fillText('runyourownfinaltribal.onrender.com', W / 2, 1300);
+  const url = c.toDataURL('image/png');
+  openModal(`<h2>Share card</h2><p class="sub">Screenshot it, or tap Share.</p><img src="${url}" alt="Season share card" style="width:100%;border-radius:12px;display:block"><div style="display:flex;gap:8px;margin-top:10px"><button class="btn gold" id="scShare" type="button">Share / save</button><button class="btn ghost" id="scBack" type="button">Back</button></div><p class="note">Long-press the picture to save it if Share is not offered.</p>`);
+  $('#scBack', sheet).onclick = () => { closeModal(); openHighlights(); };
+  $('#scShare', sheet).onclick = () => c.toBlob(async blob => {
+    try { const file = new File([blob], 'final-tribal.png', { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: se.name, text: `${wn} is the Sole Survivor of ${se.name}!` }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const l = document.createElement('a'); l.href = url; l.download = 'final-tribal.png'; document.body.appendChild(l); l.click(); l.remove(); toast('If nothing saved, long-press the picture.');
+  }, 'image/png');
+}
 function openHighlights() {
   const se = S.season; if (!se || !se.endedAt || !se.final) return toast('Highlights appear once the host finalizes the vote.');
   if (!seenResults()) return toast('Read every parchment at the urn first.');
   const f = se.final, st = se.story || {};
   const headline = f.winners.length === 1 ? `${esc(f.winners[0])} is the Sole Survivor!` : f.top ? `It's a tie: ${f.winners.map(esc).join(' &amp; ')}` : 'No votes were cast.';
   const qa = (se.questions || []).filter(q => q.answers.length);
-  openModal(`<h2>Season highlights</h2><p class="sub">${esc(se.name)} <button class="btn ghost sm" id="finAgain" type="button">🎬 Watch the finale again</button></p>
+  openModal(`<h2>Season highlights</h2><p class="sub">${esc(se.name)} <button class="btn ghost sm" id="finAgain" type="button">🎬 Watch the finale again</button> <button class="btn ghost sm" id="scOpen" type="button">📸 Share card</button></p>
     <div class="hl"><h3>${headline}</h3><ol class="lb">${f.rows.map(r => `<li><span>${esc(r.name)}</span><b>${r.n} vote${r.n === 1 ? '' : 's'}</b></li>`).join('')}</ol></div>
     <h3>Tribal trivia</h3><ul class="hlist">
       <li>🗿 Hidden idol: ${st.idolHolder ? `found by <b>${esc(st.idolFoundBy || st.idolHolder)}</b>${st.idolHolder !== st.idolFoundBy && st.idolFoundBy ? `, held by <b>${esc(st.idolHolder)}</b>` : ''}${st.idolPlayed ? ' and <b>played</b> for an extra vote' : ', never played'}` : 'nobody ever found it'}</li>
@@ -1439,6 +1463,7 @@ function openHighlights() {
     ${qa.length ? `<h3>The jury asked…</h3>${qa.map(q => `<div class="conf"><b>${esc(q.jurorName)}${q.toName ? ' → ' + esc(q.toName) : ''}:</b> ${linkify(q.text)}${q.answers.map(a => `<p><i>${esc(a.name)}:</i> ${linkify(a.text)}</p>`).join('')}</div>`).join('')}` : ''}
     ${(se.confessions || []).length ? `<h3>Confessionals</h3>${se.confessions.map(c => `<div class="conf"><b>${esc(c.name)}</b><p>${esc(c.text)}</p></div>`).join('')}` : ''}`, 'wide');
   const fa = sheet.querySelector('#finAgain'); if (fa) fa.onclick = () => { closeModal(); playFinale(); };
+  const so = sheet.querySelector('#scOpen'); if (so) so.onclick = () => { closeModal(); openShareCard(); };
 }
 /* =========================================================
    SYNC SCENE WITH STATE
