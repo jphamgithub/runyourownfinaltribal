@@ -121,8 +121,8 @@ function demoApi() {
     }),
     logout: run(async () => { session = null; }),
     setLook: run(async l => await updateLook(store, me(), l)),
-    challenge: run(async ms => await recordRun(store, me(), ms)),
-    course: run(async ms => await recordCourse(store, me(), ms)),
+    challenge: run(async ms => await recordRun(store, me(), ms, S && S.season && S.season.id)),
+    course: run(async ms => await recordCourse(store, me(), ms, S && S.season && S.season.id)),
     emote: run(async e => await sendEmote(store, me(), api.seasonId, e)),
     confession: run(async t => await saveConfession(store, me(), api.seasonId, t)),
     note: run(async t => await sendHostNote(store, me(), api.seasonId, t)),
@@ -2862,7 +2862,7 @@ const stepsPg = document.createElement('div'); stepsPg.id = 'stepsPg'; stepsPg.h
 const menuBtn = document.createElement('button'); menuBtn.id = 'menuBtn'; menuBtn.type = 'button'; menuBtn.textContent = '☰ Menu'; menuBtn.hidden = true; if (HUB_ON) document.body.appendChild(menuBtn);
 const chatRoom = (r, l) => { try { window.RYO_CHAT && window.RYO_CHAT.setRoom(r, l); } catch (e) { /* chat not ready */ } };
 function showHub() { if (!HUB_ON) return; chatRoom('hub', 'Lobby'); sim.stop(); shaveGame.stop(); clipGame.stop(); romeoGame.stop(); zoneGame.stop(); bagGame.stop(); rangeGame.stop(); polishGame.stop(); chessGame.stop(); wordsGame.stop(); opsGame.stop(); kit.detach(); hubOpen = true; stepsOpen = false; stepsPg.hidden = true; hub.classList.remove('gone'); menuBtn.hidden = true; }
-const tribalRoom = () => (S && S.season && S.season.id ? 'tribal:' + S.season.id : 'tribal');
+const tribalRoom = () => (S && S.season && S.season.id ? 'tribal:' + S.season.id + (S.season.round ? '-r' + S.season.round : '') : 'tribal');
 function enterTribal() { setTimeout(() => { if (S && S.season && S.season.endedAt && !seenResults()) toast('🔥 The votes are in! Tap the glowing urn (or the sign in the sand) to start the finale.'); }, 3500); chatRoom(tribalRoom(), 'Tribal'); kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; stepsOpen = false; stepsPg.hidden = true; hub.classList.add('gone'); menuBtn.hidden = false; setTimeout(startFly, 150); }
 function enterSteps() { chatRoom('steps', 'Steps'); hubOpen = false; stepsOpen = true; hub.classList.add('gone'); stepsPg.hidden = false; menuBtn.hidden = true; renderSteps(); }
 const sim = createSim({
@@ -3010,7 +3010,7 @@ function openHistory() {
   const past = S.seasons.filter(x => x.history).sort((a, b) => b.history.endedAt - a.history.endedAt);
   const roleName = { jury: 'Juror', finalist: 'Finalist', spectator: 'Spectator', host: 'Host' };
   openModal(`<h2>Season history</h2><p class="sub">Every finished vote you were part of. Winners stay sealed until you have read that vote's parchments at the urn.</p>
-    ${past.length ? past.map(x => { const h = x.history, seen = !!pref.get('ryoft-seen-' + x.id), top = h.rows.length ? h.rows[0].n : 0;
+    ${past.length ? past.map(x => { const h = x.history, seen = !!pref.get('ryoft-seen-' + x.id + '-' + (h.endedAt || '')), top = h.rows.length ? h.rows[0].n : 0;
       return `<div class="hcard"><div class="hrowtop"><b>${esc(x.name)}</b><small>${esc(fmtDate(h.endedAt))}${h.role ? ' · you: ' + esc(roleName[h.role] || h.role) : ''}</small></div>
         ${seen ? `<p class="winner sm">${h.winners.length === 1 ? '🏆 ' + esc(h.winners[0]) : h.winners.length ? 'A tie: ' + h.winners.map(esc).join(' &amp; ') : 'No votes were cast'}</p>
           <div class="tally">${h.rows.map(r => `<div class="trow"><span>${esc(r.name)}</span><span class="meter"><i style="width:${top ? r.n / top * 100 : 0}%"></i></span><b>${r.n}</b></div>`).join('')}</div>` : '<p class="note">🔒 Sealed — open the urn in this season to read the votes.</p>'}

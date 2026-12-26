@@ -64,7 +64,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['wordplays', "found TEXT NOT NULL DEFAULT ''"], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', "parting TEXT NOT NULL DEFAULT ''"], ['members', "victory TEXT NOT NULL DEFAULT ''"], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT'], ['seasons', 'cases_open INTEGER NOT NULL DEFAULT 0'], ['seasons', "cohosts TEXT NOT NULL DEFAULT '[]'"]]) {
+  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['wordplays', "found TEXT NOT NULL DEFAULT ''"], ['runs', "season_id TEXT NOT NULL DEFAULT ''"], ['course', "season_id TEXT NOT NULL DEFAULT ''"], ['seasons', 'round INTEGER NOT NULL DEFAULT 0'], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', "parting TEXT NOT NULL DEFAULT ''"], ['members', "victory TEXT NOT NULL DEFAULT ''"], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT'], ['seasons', 'cases_open INTEGER NOT NULL DEFAULT 0'], ['seasons', "cohosts TEXT NOT NULL DEFAULT '[]'"]]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -78,11 +78,11 @@ const nodemailer = require('nodemailer');
   const newId = p => p + crypto.randomBytes(6).toString('hex');
   const user = r => r && { id: r.id, username: r.username, displayName: r.display_name, email: r.email, hash: r.hash, isAdmin: !!r.is_admin, bestMs: r.best_ms, look: r.look ? JSON.parse(r.look) : null, createdAt: r.created_at, stepGoal: r.step_goal || 10000, shareSteps: !!r.share_steps, syncHash: r.sync_hash || null };
   const season = r => r && { id: r.id, name: r.name, code: r.code, hostId: r.host_id, votingOpen: !!r.voting_open, revealed: !!r.revealed, revealOrder: JSON.parse(r.reveal_order), createdAt: r.created_at, endedAt: r.ended_at, emailedAt: r.emailed_at, emailNote: r.email_note,
-    idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null, banner: r.banner || '', finalSeats: r.final_seats || 4, moon: r.moon ? JSON.parse(r.moon) : null, weather: r.weather || 'clear', casesOpen: !!r.cases_open, coHosts: (() => { try { return JSON.parse(r.cohosts || '[]'); } catch (e) { return []; } })() };
+    round: r.round || 0, idolActive: r.idol_active == null ? true : !!r.idol_active, idolHolder: r.idol_holder || null, idolFoundBy: r.idol_found_by || null, idolFoundAt: r.idol_found_at || null, banner: r.banner || '', finalSeats: r.final_seats || 4, moon: r.moon ? JSON.parse(r.moon) : null, weather: r.weather || 'clear', casesOpen: !!r.cases_open, coHosts: (() => { try { return JSON.parse(r.cohosts || '[]'); } catch (e) { return []; } })() };
   const member = r => r && { seasonId: r.season_id, userId: r.user_id, role: r.role, roleAt: r.role_at, pitch: r.pitch, pitchAt: r.pitch_at, color: r.color, flameUntil: r.flame_until || 0, emote: r.emote || '', emoteAt: r.emote_at || 0, parting: r.parting || '', victory: r.victory || '', name: r.display_name, username: r.username, email: r.email, look: E.cleanLook(r.look ? JSON.parse(r.look) : null) };
   const vote = r => ({ id: r.id, seasonId: r.season_id, jurorId: r.juror_id, finalistId: r.finalist_id, finalistName: r.finalist_name, drawing: r.drawing, at: r.at, idol: !!r.idol });
   const MEMBER_SQL = 'SELECT m.*, u.display_name, u.username, u.email, u.look, u.flame_until FROM members m JOIN users u ON u.id = m.user_id';
-  const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats', moon: 'moon', weather: 'weather', casesOpen: 'cases_open', coHosts: 'cohosts' };
+  const SEASON_COLS = { name: 'name', code: 'code', votingOpen: 'voting_open', revealed: 'revealed', revealOrder: 'reveal_order', endedAt: 'ended_at', emailedAt: 'emailed_at', emailNote: 'email_note', round: 'round', idolActive: 'idol_active', idolHolder: 'idol_holder', idolFoundBy: 'idol_found_by', idolFoundAt: 'idol_found_at', banner: 'banner', finalSeats: 'final_seats', moon: 'moon', weather: 'weather', casesOpen: 'cases_open', coHosts: 'cohosts' };
   const USER_COLS = { bestMs: 'best_ms', look: 'look', flameUntil: 'flame_until', stepGoal: 'step_goal', shareSteps: 'share_steps', syncHash: 'sync_hash', hash: 'hash' };
   const toCol = v => typeof v === 'boolean' ? +v : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v === undefined ? null : v;
   const patch = async (table, cols, id, p) => {
@@ -165,10 +165,10 @@ const nodemailer = require('nodemailer');
     getConfession: async (sid, uid) => { const r = await one('SELECT * FROM confessions WHERE season_id = ? AND user_id = ?', sid, uid); return r && { seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at }; },
     upsertConfession: c => run('INSERT INTO confessions (season_id, user_id, text, at) VALUES (?,?,?,?) ON CONFLICT(season_id, user_id) DO UPDATE SET text = excluded.text, at = excluded.at', c.seasonId, c.userId, c.text, c.at),
     listConfessions: async sid => (await all('SELECT c.*, u.display_name FROM confessions c JOIN users u ON u.id = c.user_id WHERE c.season_id = ? ORDER BY c.at', sid)).map(r => ({ seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at, name: r.display_name })),
-    insertCourse: (uid, ms) => run('INSERT INTO course (user_id, ms, at) VALUES (?,?,?)', uid, ms, Date.now()),
-    courseBoard: async n => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM course r JOIN users u ON u.id = r.user_id GROUP BY r.user_id ORDER BY ms LIMIT ?', n)),
-    insertRun: (uid, ms) => run('INSERT INTO runs (user_id, ms, at) VALUES (?,?,?)', uid, ms, Date.now()),
-    leaderboard: async n => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id GROUP BY r.user_id ORDER BY ms LIMIT ?', n))
+    insertCourse: (uid, ms, sid) => run('INSERT INTO course (user_id, ms, at, season_id) VALUES (?,?,?,?)', uid, ms, Date.now(), sid || ''),
+    courseBoard: async (n, sid) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM course r JOIN users u ON u.id = r.user_id WHERE r.season_id = ? GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', n)),
+    insertRun: (uid, ms, sid) => run('INSERT INTO runs (user_id, ms, at, season_id) VALUES (?,?,?,?)', uid, ms, Date.now(), sid || ''),
+    leaderboard: async (n, sid) => (await all('SELECT u.display_name name, MIN(r.ms) ms FROM runs r JOIN users u ON u.id = r.user_id WHERE r.season_id = ? GROUP BY r.user_id ORDER BY ms LIMIT ?', sid || '-', n))
       .map(r => ({ name: r.name, ms: r.ms }))
   };
 
@@ -450,8 +450,8 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/notes', handle(async (req, res, me, b) => { await E.sendHostNote(store, me, req.params.id, b.text); }));
   app.post('/api/seasons/:id/notes/:nid/reply', handle(async (req, res, me, b) => { await E.replyHostNote(store, me, req.params.id, req.params.nid, b.text); }));
   app.post('/api/seasons/:id/confession', handle(async (req, res, me, b) => { await E.saveConfession(store, me, req.params.id, b.text); }));
-  app.post('/api/course', handle(async (req, res, me, b) => { await E.recordCourse(store, me, b.ms); }));
-  app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms); }));
+  app.post('/api/course', handle(async (req, res, me, b) => { await E.recordCourse(store, me, b.ms, req.query.season || b.season); }));
+  app.post('/api/challenge', handle(async (req, res, me, b) => { await E.recordRun(store, me, b.ms, req.query.season || b.season); }));
   app.post('/api/seasons', handle(async (req, res, me, b) => { req.query.season = (await E.createSeason(store, me, b.name, b.seats, !!b.bots)).id; }));
   app.post('/api/join', handle(async (req, res, me, b) => { req.query.season = await E.joinByCode(store, me, b.code, b.watch ? 'spectator' : 'jury'); }));
   app.post('/api/seasons/:id/join', handle(async (req, res, me, b) => { await E.joinSeason(store, me, req.params.id, b.code); }));

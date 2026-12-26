@@ -236,10 +236,12 @@ export async function replyHostNote(store, me, seasonId, noteId, text) {
   if (text.length > 600) fail('Keep your reply under 600 characters.');
   await store.replyNote(n.id, text, Date.now());
 }
-export async function recordCourse(store, me, ms) {
+export const roundKey = s => s.id + (s.round ? '-r' + s.round : '');
+async function boardKey(store, me, sid) { if (!sid) return ''; const s = await store.getSeason(sid); if (!s) return ''; if (!(await store.getMember(s.id, me.id)) && s.hostId !== me.id) return ''; return roundKey(s); }
+export async function recordCourse(store, me, ms, sid) {
   need(me); ms = Math.round(Number(ms));
   if (!Number.isFinite(ms) || ms < 15000 || ms > 900000) fail('That course time did not look right — run it again.');
-  await store.insertCourse(me.id, ms);
+  await store.insertCourse(me.id, ms, await boardKey(store, me, sid));
 }
 
 export async function igniteMe(store, me) { need(me); await store.updateUser(me.id, { flameUntil: Date.now() + 2 * 3600e3 }); }
@@ -273,9 +275,9 @@ export async function register(store, v, hash, challengeMs, opts = {}) {
   return u;
 }
 
-export async function recordRun(store, me, ms) {
+export async function recordRun(store, me, ms, sid) {
   need(me); ms = validMs(ms);
-  (await store.insertRun(me.id, ms));
+  (await store.insertRun(me.id, ms, await boardKey(store, me, sid)));
   if (!me.bestMs || ms < me.bestMs) (await store.updateUser(me.id, { bestMs: ms }));
 }
 
@@ -527,7 +529,7 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       up({ votingOpen: false, revealed: true, endedAt: Date.now(), revealOrder: s.revealed && s.revealOrder.length ? s.revealOrder : shuffle((await store.listVotes(s.id)).map(v => v.id)) });
       return { email: true };
     case 'email': if (!s.endedAt) fail('End the vote first.'); return { email: true };
-    case 'reset-votes': (await store.deleteVotes(s.id)); up({ revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true, casesOpen: true }); return {};
+    case 'reset-votes': (await store.deleteVotes(s.id)); up({ round: (s.round || 0) + 1, revealed: false, revealOrder: [], endedAt: null, emailedAt: null, emailNote: '', votingOpen: true, casesOpen: true }); return {};
     case 'cohost': {
       if (!isOwner(s, me)) fail('Only the main host can add or remove co-hosts.', 403);
       const m = await store.getMember(s.id, body.userId);
@@ -591,16 +593,17 @@ export async function stateFor(store, me, seasonId, watchCode) {
       }
       return o;
     })),
-    leaderboard: (await store.leaderboard(10)), courseBoard: (await store.courseBoard(10)),
+    leaderboard: [], courseBoard: [],
     season: null
   };
   if (!s) return out;
+  out.leaderboard = await store.leaderboard(10, roundKey(s)); out.courseBoard = await store.courseBoard(10, roundKey(s));
   const members = (await store.listMembers(s.id)), allVotes = (await store.listVotes(s.id)), votes = countable(s, allVotes);
   const voted = new Set(votes.map(v => v.jurorId)), host = isHost(s, me), mine = me && members.find(m => m.userId === me.id);
   const season = {
     id: s.id, name: s.name, status: seasonStatus(s), seats: seatsOf(s), guest: !me,
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
-    stage: stageOf(s), casesOpen: !!s.casesOpen, casesShown: casesShown(s, host),
+    round: s.round || 0, stage: stageOf(s), casesOpen: !!s.casesOpen, casesShown: casesShown(s, host),
     finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, hasPitch: !!(m.pitch && m.pitch.trim()), pitch: (casesShown(s, host) || (me && m.userId === me.id)) ? (m.pitch || '') : '', pitchAt: (casesShown(s, host) || (me && m.userId === me.id)) ? m.pitchAt : null, flame: flameOf(m), emote: emoteOf(m), parting: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.parting || '') : '', victory: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.victory || '') : '' })),
     jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
     isHost: host,
@@ -723,12 +726,12 @@ export class MemoryStore {
     this.d.questions = this.d.questions.filter(q => !gone.has(q.id));
     this.d.answers = this.d.answers.filter(a => !gone.has(a.questionId) && !(a.seasonId === sid && a.finalistId === uid));
   }
-  insertCourse(uid, ms) { (this.d.course = this.d.course || []).push({ userId: uid, ms, at: Date.now() }); }
-  courseBoard(n) { const best = new Map(); for (const r of (this.d.course || [])) if (!best.has(r.userId) || r.ms < best.get(r.userId)) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
-  insertRun(uid, ms) { this.d.runs.push({ userId: uid, ms, at: Date.now() }); }
-  leaderboard(n) {
+  insertCourse(uid, ms, sid) { (this.d.course = this.d.course || []).push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
+  courseBoard(n, sid) { const best = new Map(); for (const r of (this.d.course || [])) if ((r.sid || '') === (sid || '-') && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms); return [...best].map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms })).sort((a, b) => a.ms - b.ms).slice(0, n); }
+  insertRun(uid, ms, sid) { this.d.runs.push({ userId: uid, ms, at: Date.now(), sid: sid || '' }); }
+  leaderboard(n, sid) {
     const best = new Map();
-    for (const r of this.d.runs) if (!best.has(r.userId) || r.ms < best.get(r.userId)) best.set(r.userId, r.ms);
+    for (const r of this.d.runs) if ((r.sid || '') === (sid || '-') && (!best.has(r.userId) || r.ms < best.get(r.userId))) best.set(r.userId, r.ms);
     return [...best].sort((a, b) => a[1] - b[1]).slice(0, n).map(([id, ms]) => ({ name: (this.getUserById(id) || {}).displayName || '?', ms }));
   }
 }
