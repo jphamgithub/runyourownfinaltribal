@@ -2577,7 +2577,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed) => playFinale({ from, speed }); window.__finDbg = () => finale.debug(); }
+if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed) => playFinale({ from, speed }); window.__finDbg = () => finale.debug(); window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
@@ -2618,8 +2618,8 @@ function openReveal(opts = {}) {
     say(win ? `${leaders[0]}, you are the Sole Survivor!` : leaders.length > 1 ? `We have a tie between ${leaders.join(' and ')}. The host will break it.` : 'No votes were cast.');
     g('rvC').textContent = win ? 'Sole Survivor' : '';
     if (win) { sfx('win'); confetti(); setTimeout(() => sfx('good'), 900); }
-    btns(`<button class="btn gold" id="fin">${ended ? 'See the results' : 'Close'}</button><button class="btn ghost" id="again">Watch again</button>`);
-    g('fin').onclick = () => { if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); } closeModal(); render(); if (ended) { toast('The jury has spoken. Look at the banner.'); setTimeout(openHighlights, 900); } };
+    btns(`<button class="btn gold" id="rvDone">${ended ? 'See the results' : 'Close'}</button><button class="btn ghost" id="again">Watch again</button>`);
+    g("rvDone").onclick = () => { if (ended) { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); } closeModal(); render(); if (ended) { toast('The jury has spoken. Look at the banner.'); setTimeout(openHighlights, 900); } };
     g('again').onclick = () => { openReveal(); };
   };
   const intro = () => {
