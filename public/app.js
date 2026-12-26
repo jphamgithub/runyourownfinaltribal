@@ -2556,28 +2556,55 @@ function openFinaleIntro() {
   openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
     <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
     <button class="btn gold big" id="finGo">${seen ? 'Watch the finale' : 'Start the finale'}</button>
+    ${canRecord() ? '<label class="finrec"><input type="checkbox" id="finRec"> 🎥 Record it so I can save the video to my phone</label>' : ''}
     ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
-  $('#finGo', sheet).onclick = () => { closeModal(); playFinale(); };
+  $('#finGo', sheet).onclick = () => { const rec = !!($('#finRec', sheet) || {}).checked; closeModal(); playFinale({ record: rec }); };
   if (seen) {
     $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
     $('#finR', sheet).onclick = () => { closeModal(); if (S.season.endedAt) openHighlights(); else openReveal({ quick: true }); };
     $('#finC', sheet).onclick = () => { closeModal(); if (S.finalists.length && S.season.casesShown) caseTour(); else openCases(); };
   }
 }
+const canRecord = () => !!(window.MediaRecorder && canvas.captureStream);
+// Records the 3D picture plus the music while the finale plays, then offers it to the phone's share sheet (Save Video puts it in the camera roll).
+function startRecording() {
+  try {
+    const vs = canvas.captureStream(30), as = window.RYO.audioTap && window.RYO.audioTap();
+    if (as) as.getAudioTracks().forEach(t => vs.addTrack(t));
+    const mime = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+    const rec = new MediaRecorder(vs, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 2500000 }), chunks = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const done = new Promise(res => { rec.onstop = () => res(new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' })); });
+    rec.start(1000);
+    return { stop: () => { try { rec.state !== 'inactive' && rec.stop(); } catch (e) { /* ignore */ } return done; } };
+  } catch (e) { return null; }
+}
+function openSaveVideo(blob, then) {
+  const ext = /mp4/.test(blob.type) ? 'mp4' : 'webm', name = 'finale-' + (S.season.name || 'tribal').replace(/[^A-Za-z0-9]+/g, '-') + '.' + ext, file = new File([blob], name, { type: blob.type });
+  const url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(0);
+  openModal(`<div class="finintro"><div class="fi-em">🎬</div><h2>Your finale video</h2><p class="sub">${mb} MB. Tap Save, then choose Save Video to put it in your camera roll.</p>
+    <video src="${url}" controls playsinline style="width:100%;max-height:34vh;border-radius:12px;background:#000"></video>
+    <button class="btn gold big" id="svGo">Save to my phone</button><a class="btn ghost" id="svDl" href="${url}" download="${name}">Download file instead</a><button class="btn ghost" id="svNext">Continue</button>
+    <p class="note">It captures the 3D scene and the music. The text cards are not in the video.</p></div>`);
+  $('#svGo', sheet).onclick = async () => { try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: S.season.name || 'Final Tribal' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } $('#svDl', sheet).click(); };
+  $('#svNext', sheet).onclick = () => { closeModal(); then && then(); };
+}
 function playFinale(opts = {}) {
   const R = S.results || [], ended = !!S.season.endedAt;
   const must = ended && !seenResults() && !opts.from;
+  const recorder = opts.record ? startRecording() : null;
   finale.start({
     seed: S.season.id, name: S.season.name, results: R, finalists: S.finalists, jurors: S.jurors, ended,
-    onDone: res => {
+    onDone: async res => {
       if (ended && res !== 'skipped') { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); }
       render();
+      if (recorder && res !== 'skipped') { const blob = await recorder.stop(); if (blob && blob.size > 5000) { const after = () => { if (ended && seenResults()) setTimeout(openHighlights, 300); }; setTimeout(() => openSaveVideo(blob, after), 600); return; } } else if (recorder) recorder.stop();
       if (ended && seenResults()) { toast(res === 'skipped' ? 'Skipped. Here are the results.' : 'The jury has spoken.'); setTimeout(openHighlights, 700); }
       else toast('The jury has spoken.');
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed) => playFinale({ from, speed }); window.__finDbg = () => finale.debug(); window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;

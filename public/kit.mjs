@@ -253,6 +253,8 @@ export function createKit() {
   const musicHit = k => { try { hitFx(k); } catch (e) { /* ignore */ } };
   const musicTo = name => { if (!STYLES[name]) return; if (!prevStyle) prevStyle = musStyle || ''; mood = 1; musStop(); musStyle = name; musSync(); };
   const musicBack = () => { if (prevStyle == null) return; musStop(); musStyle = prevStyle || null; prevStyle = null; musSync(); };
+  let tap = null;
+  const audioTap = () => { const a = audio(); if (!a || !master || !a.createMediaStreamDestination) return null; if (!tap) { tap = a.createMediaStreamDestination(); master.connect(tap); } return tap.stream; };
   const debug = () => ({ state: ac && ac.state, style: musStyle, playing: !!musT, mood, sound: S.sound, music: S.music, keep: !!keep });
-  return { debug, attach, detach, sfx, musicTo, musicBack, musicMood, musicHit, get calm() { return !!S.calm; }, get settings() { return S; } };
+  return { audioTap, debug, attach, detach, sfx, musicTo, musicBack, musicMood, musicHit, get calm() { return !!S.calm; }, get settings() { return S; } };
 }
