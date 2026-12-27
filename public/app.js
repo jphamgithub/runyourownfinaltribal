@@ -214,7 +214,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 const post = makePost(THREE, renderer);
-let gfx = 1; try { const g0 = localStorage.getItem('ryo-gfx'); if (g0 != null) gfx = Math.max(0, Math.min(2, +g0 || 0)); } catch (e) { /* storage blocked */ }
+let gfx = matchMedia('(pointer: coarse)').matches ? 0 : 1; try { const g0 = localStorage.getItem('ryo-gfx'); if (g0 != null) gfx = Math.max(0, Math.min(2, +g0 || 0)); } catch (e) { /* storage blocked */ }
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0d1526, 0.0085);
@@ -2588,7 +2588,7 @@ function openFinaleIntro() {
     ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
   { const vo = $('#finVo', sheet); if (vo) { try { vo.checked = localStorage.getItem('ryo-vo') !== '0'; } catch (e) { /* default on */ } vo.onchange = () => { try { localStorage.setItem('ryo-vo', vo.checked ? '1' : '0'); } catch (e) { /* storage blocked */ } }; } }
   { const gs = $('#finGfx', sheet); if (gs) { gs.value = String(gfx); gs.onchange = () => { gfx = +gs.value; try { localStorage.setItem('ryo-gfx', String(gfx)); } catch (e) { /* storage blocked */ } }; } }
-  $('#finGo', sheet).onclick = () => { const rec = !!($('#finRec', sheet) || {}).checked; closeModal(); playFinale({ record: rec }); };
+  $('#finGo', sheet).onclick = () => { try { const ss = window.speechSynthesis; if (ss) { ss.cancel(); const u = new SpeechSynthesisUtterance('Welcome.'); u.volume = 0.01; u.rate = 2; ss.speak(u); if (ss.paused) ss.resume(); } } catch (e) { /* no speech */ } const rec = !!($('#finRec', sheet) || {}).checked; closeModal(); playFinale({ record: rec }); };
   if (seen) {
     $('#finQ', sheet).onclick = () => { closeModal(); openReveal({ quick: true }); };
     $('#finR', sheet).onclick = () => { closeModal(); if (S.season.endedAt) openHighlights(); else openReveal({ quick: true }); };

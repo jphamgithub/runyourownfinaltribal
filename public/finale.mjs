@@ -99,7 +99,7 @@ export function createFinale(env) {
       const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', g = guessGender(who), v = pickVoice(who), h7 = Math.abs(hash(String(who) + 'p')) % 7; if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
       u.rate = jim ? 1.08 : 0.97 + (h7 % 4) * 0.04; u.pitch = jim ? 0.82 : g === 'f' ? 1.05 + h7 * 0.035 : 0.74 + h7 * 0.04; u.volume = 1;
       if (jim && /!/.test(clean)) { u.rate = 1.14; u.pitch = 0.9; }
-      window.speechSynthesis.speak(u);
+      const ss = window.speechSynthesis; clearTimeout(speak.t); speak.t = setTimeout(() => { try { if (ss.paused) ss.resume(); ss.speak(u); } catch (e) { /* no voice */ } }, 80);
     } catch (e) { /* no voice */ }
   };
   const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); speak(who, text); };
@@ -1080,7 +1080,7 @@ export function createFinale(env) {
         const clean = a2 => { props.splice(0).forEach(dropObj); (a2 || []).forEach(x => { x.av.visible = false; x.av.scale.set(1, 1, 1); x.pitch = 0; x.roll = 0; x.gy = 0.01; x.bounce = 0; x.cheer = 0; x.pose(null); }); };
         const bx = (w, h, d, col, x, y, z) => P(mesh(new THREE.BoxGeometry(w, h, d), std(col), WP(x, 0, z).x, y, WP(x, 0, z).z, false));
         const flameAt = (pos, col = 0xff8a30, until = () => false) => frame(() => { if (Math.random() < 0.8) spawn(pos().clone(), { color: col, add: true, life: 0.55, a: 0.55, b: 0.08, v: V((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4) }); return until(); });
-        const lamps = []; { const sl = new THREE.PointLight(0xfff0d0, 420, 50); sl.position.copy(WP(1, 7, -5)); add(sl); const sl2 = new THREE.PointLight(0xffe0b0, 180, 34); sl2.position.copy(WP(-2, 4, 3)); add(sl2); const am = add(new THREE.AmbientLight(0x9fb4e0, 1.5)); lamps.push(sl, sl2, am); }
+        const lamps = [], lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.6 + 0.6; } });
         await title('Greatest finale moments', 'Jim Post presents', 2.4);
         let n = 0;
         // 1. the fire-making duel
@@ -1142,7 +1142,7 @@ export function createFinale(env) {
         { const a1 = mk(19, 0, 0, Math.PI); a1.gy = -2.4; const pit = P(mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.04, 20), std(0x000000), WP(0, 0, 0).x, 0.03, WP(0, 0, 0).z, false)); cam(3, 1.6, -5, 0, 1.2, 0, 54); say('Jim Post', 'Wait. Someone is coming back from Extinction.'); sfx('boom'); flash('#ffffff', 0.35, 0.3);
           a1.pose({ lz: -1.5, rz: 1.5 }); a1.av.visible = true; await tween(2.4, u => { a1.gy = -2.4 + 2.41 * easeOut(u); if (Math.random() < 0.5) spawn(WP((Math.random() - 0.5) * 1.5, 0.2, (Math.random() - 0.5) * 1.5), { color: 0x8a6a40, life: 0.7, a: 0.15, b: 0.1, v: V(0, 3, 0), g: -8 }); }, u => u);
           sfx('win'); a1.cheer = 1; smoke(WP(0, 0.4, 0), 14); sparks(WP(0, 1.4, 0), 30, 0xffe9b0, 4); say('Returnee', 'Did I miss anything?'); await sleep(1.8); clean([a1]); }
-        lamps.forEach(dropObj); hush();
+        lit.forEach(([o, v]) => { o.intensity = v; }); hush();
       })();
       // Jim calls everybody to the boat
       shot(() => ({ p: V(4, 3.4, 8), l: V(shore.x * 0.5, 1.5, shore.z * 0.5), fov: 60 }), { cut: true });
