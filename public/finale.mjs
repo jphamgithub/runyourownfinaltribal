@@ -76,11 +76,32 @@ export function createFinale(env) {
   const q = id => root && root.querySelector('#' + id);
   const ballot = (k, n, r) => { const b = q('fB'); if (!b) return; b.innerHTML = `<div class="bk">Vote ${k} of ${n}</div>${r.drawing ? `<img alt="The juror's handwritten parchment" src="${r.drawing}">` : ''}<div class="bn">${esc(r.finalistName)}</div><div class="bs">Ballot choice: <b>${esc(r.finalistName)}</b></div>`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); };
   const unballot = () => { const b = q('fB'); if (b) b.classList.remove('on'); };
-  const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); };
+  /* ---- the voice-over: Jim narrates in an energetic, motivating host voice (the browser's own speech, so it works offline and costs nothing) ---- */
+  const voOn = () => { try { if (localStorage.getItem('ryo-vo') === '0') return false; if (window.RYO && window.RYO.settings && window.RYO.settings.sound === false) return false; } catch (e) { /* default on */ } return !!window.speechSynthesis; };
+  const voStop = () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+  const pickVoice = (who) => {
+    let vs = []; try { vs = window.speechSynthesis.getVoices() || []; } catch (e) { return null; }
+    const en = vs.filter(v => /^en(-|_|$)/i.test(v.lang));
+    const rank = (v, list) => { const k = list.findIndex(n => v.name.toLowerCase().includes(n)); return k < 0 ? 99 : k; };
+    const male = ['daniel', 'aaron', 'fred', 'alex', 'google uk english male', 'david', 'mark', 'guy', 'james', 'george', 'rishi', 'microsoft'], fem = ['samantha', 'karen', 'moira', 'tessa', 'google us english', 'zira', 'susan', 'aria', 'jenny', 'serena', 'victoria'];
+    const list = who === 'Jim Post' ? male : (Math.abs(hash(who)) % 2 ? fem : male);
+    return en.slice().sort((a, b) => rank(a, list) - rank(b, list))[0] || en[0] || null;
+  };
+  const speak = (who, text) => {
+    if (!voOn()) return; voStop();
+    try {
+      const clean = String(text || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s*[…]+\s*/g, ', ').replace(/^[,\s]+/, '').replace(/\s+/g, ' ').trim(); if (!clean) return;
+      const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', v = pickVoice(who); if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
+      u.rate = jim ? 1.08 : 1.0; u.pitch = jim ? 0.82 : 0.8 + (Math.abs(hash(who)) % 7) * 0.1; u.volume = 1;
+      if (jim && /!/.test(clean)) { u.rate = 1.14; u.pitch = 0.9; }
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* no voice */ }
+  };
+  const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); speak(who, text); };
   const hush = () => { const c = q('fC'); if (c) c.classList.remove('on'); };
   const jim = (text, hold = 2.4) => { say('Jim Post', text); return sleep(hold); };
-  const credit = async (big, sub = '', dur = 2.2, msg = '') => { const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>${msg ? `<div class="cm">“${esc(msg)}”</div>` : ''}`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
-  const title = (big, sub = '', hold = 2.6) => { const h = q('fH'); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
+  const credit = async (big, sub = '', dur = 2.2, msg = '') => { const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>${msg ? `<div class="cm">“${esc(msg)}”</div>` : ''}`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); if (msg) speak(big, msg); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
+  const title = (big, sub = '', hold = 2.6) => { const h = q('fH'); speak('Jim Post', big + (sub ? '. ' + sub : '')); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
   const flash = (col = '#fff', dur = 0.5, peak = 1) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = 'none'; f.style.opacity = String(peak); void f.offsetWidth; f.style.transition = `opacity ${dur}s ease-out`; f.style.opacity = '0'; };
   const fadeTo = (col, op, dur) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = `opacity ${dur}s ease`; f.style.opacity = String(op); return sleep(dur); };
   const drawTally = (counts, out = new Set()) => {
@@ -89,7 +110,7 @@ export function createFinale(env) {
   };
   async function card(name, color, text, hold = 1.6) {
     const k = q('fK'); if (!k) return;
-    k.style.setProperty('--c', color); k.innerHTML = `<small>${esc(name)}</small><p></p>`; k.classList.add('on');
+    k.style.setProperty('--c', color); k.innerHTML = `<small>${esc(name)}</small><p></p>`; k.classList.add('on'); speak(name, text);
     const p = k.querySelector('p'), full = text;
     await tween(Math.max(1.2, full.length / 34), u => { p.textContent = full.slice(0, Math.floor(u * full.length)); }, u => u);
     await sleep(hold + Math.min(2.5, full.length / 60)); k.classList.remove('on'); await sleep(0.3);
@@ -177,7 +198,7 @@ export function createFinale(env) {
   }
 
   const abort = () => {
-    if (aborted) return; aborted = true;
+    if (aborted) return; aborted = true; voStop();
     for (const w of waits.splice(0)) w.rej(ABORT); for (const o of tweens.splice(0)) o.rej(ABORT);
     for (const a of actors) if (a.pend) { a.pend.rej(ABORT); a.pend = null; }
   };
@@ -1590,7 +1611,7 @@ export function createFinale(env) {
         if (e !== ABORT) { console.error(e); res = 'error'; } else res = 'skipped'; break;
       }
     }
-    cleanup(); live = false;
+    cleanup(); live = false; voStop();
     if (d.onDone) d.onDone(res);
     return res;
   }

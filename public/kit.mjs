@@ -46,7 +46,7 @@ export function createKit() {
     // A bouncy oom-pah fairground tune of our own: bass on the beat, chord stabs on the off-beat, a little tune on top.
     fair: { bpm: 128, root: 55, fair: true, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], tune: [[12, null, 16, null, 19, 16, null, 12], [17, null, 21, null, 17, null, 14, null], [19, null, 23, 19, null, 14, 17, null], [16, 14, 12, null, 7, null, 12, null]] },
     // The finale: fast, driving and triumphant. Four on the floor, a saw bass, a racing arpeggio and brassy power-chord stabs, in minor.
-    epic: { bpm: 158, root: 52, epic: true, chords: [[0, 7, 12], [-4, 3, 8], [-9, -2, 3], [-5, 2, 7]], arp: [0, 7, 12, 15, 19, 15, 12, 7] },
+    epic: { bpm: 124, root: 55, epic: true, chords: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12], [0, 4, 7], [7, 11, 14], [5, 9, 12], [7, 11, 14]], arp: [0, 4, 7, 12, 7, 4, 0, 4], hook: [[7, null, 9, 7, 12, null, 11, null], [9, null, 11, 9, 14, null, 12, null], [12, null, 11, 9, 7, null, 9, null], [9, 7, 4, null, 7, null, 12, null], [7, null, 9, 7, 12, null, 14, null], [14, null, 16, 14, 11, null, 9, null], [12, null, 14, 12, 9, null, 7, null], [11, null, 14, null, 11, null, 14, null]] },
     tribal: { bpm: 62, root: 45, chords: [[0, 7, 12], [-2, 5, 10], [-4, 3, 8], [-2, 5, 10]], mel: [0, 3, 5, 7, 10, 12, 15], drum: true },
   };
   function mnote(f, d, type, g, t) {
@@ -84,31 +84,33 @@ export function createKit() {
     const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = b; fl.type = type; fl.frequency.value = f; v.gain.value = g; s.connect(fl); fl.connect(v); v.connect(mus); s.start(t);
   }
   let mood = 2;   // 0 tense and sparse, 1 driving, 2 big, 3 all out
-  function estep(st, i, t) {   // the finale, one eighth note at a time
-    const e = 30 / st.bpm, bar = Math.floor(i / 16) % st.chords.length, ch = st.chords[bar], k = i % 16, r = st.root, M = mood;
-    if (M >= 4) {   // the walk home: soft pads, a slow bass and a music-box line
-      if (k === 0) ch.forEach(c => mnote(MIDI(r + c + 12), e * 15, 'triangle', 0.05, t));
-      if (k % 8 === 0) mnote(MIDI(r + ch[0] - 12), e * 7, 'sine', 0.13, t);
-      if (k % 2 === 0) mnote(MIDI(r + ch[0] + 24 + st.arp[(k >> 1) % 8]), e * 2.2, 'sine', 0.05, t);
+  function estep(st, i, t) {   // the finale, one eighth note at a time: an upbeat pop-rock anthem in a major key
+    const e = 30 / st.bpm, bar = Math.floor(i / 8) % st.chords.length, ch = st.chords[bar], k = i % 8, r = st.root, M = mood, hook = st.hook[bar][k];
+    if (M >= 4) {   // the walk home: warm pads, a gentle bass and a bright music-box hook
+      if (k === 0) ch.forEach(c => mnote(MIDI(r + c + 12), e * 7.6, 'triangle', 0.045, t));
+      if (k === 0 || k === 4) mnote(MIDI(r + ch[0] - 12), e * 3.6, 'sine', 0.12, t);
+      if (hook != null) mnote(MIDI(r + 12 + hook), e * 2.4, 'sine', 0.07, t);
+      if (k % 2 === 1) mnote(MIDI(r + ch[0] + 24 + st.arp[k]), e * 1.2, 'sine', 0.025, t);
       return;
     }
-    if (M === 0) {   // tension: a heartbeat, a low pulse and a dark ringing note
-      if (k % 4 === 0) mdrum(t, 0.7, 48); if (k === 0) mnote(MIDI(r + ch[0] - 24), e * 14, 'sawtooth', 0.07, t);
-      if (k % 8 === 6) mnote(MIDI(r + ch[1] + 12), e * 2.5, 'triangle', 0.05, t); if (k % 4 === 2) mnoise(t, 0.03, 0.05, 6500);
+    if (M === 0) {   // hopeful and building: a soft kick, shimmering plucks and a warm pad
+      if (k === 0 || k === 4) mdrum(t, 0.5, 52); if (k === 0) ch.forEach(c => mnote(MIDI(r + c), e * 7.5, 'triangle', 0.05, t));
+      if (k % 2 === 1) mnote(MIDI(r + ch[0] + 24 + st.arp[k]), e * 1.3, 'sine', 0.045, t); if (k % 2 === 0) mnoise(t, 0.03, 0.05, 7000);
+      if (k === 0) mnote(MIDI(r + ch[0] - 12), e * 7, 'sine', 0.12, t);
       return;
     }
-    if (k % 2 === 0 || (M >= 3 && k % 4 === 3)) mdrum(t, 0.85, 52);                              // kick, with a stutter at the top level
-    if (k % 8 === 4 || (M >= 2 && k % 8 === 7)) { mnoise(t, 0.16, 0.5, 1800); mnote(MIDI(r + 12), 0.1, 'triangle', 0.1, t); }   // snare / clap
-    mnoise(t, 0.04, k % 2 ? 0.11 : 0.06, 7000);                                                  // hats
-    mnote(MIDI(r + ch[0] - 24 + (k % 4 === 3 ? 12 : 0)), e * 0.9, 'sawtooth', M >= 3 ? 0.2 : 0.15, t);   // driving bass
-    if (M >= 3) mnote(MIDI(r + ch[0] - 12), e * 0.9, 'sawtooth', 0.07, t);
-    mnote(MIDI(r + ch[0] + 12 + st.arp[k % 8] + (M >= 3 && bar % 2 ? 12 : 0)), e * 0.8, 'square', M >= 2 ? 0.04 : 0.025, t);   // arpeggio
-    if (M >= 2 && k % 2 === 1) mnote(MIDI(r + ch[0] + 24 + st.arp[(k + 3) % 8]), e * 0.5, 'square', 0.02, t);
-    if (k === 0 || k === 3 || k === 6 || k === 8 || k === 11 || k === 14) ch.forEach(c => mnote(MIDI(r + c), e * 1.6, 'sawtooth', M >= 2 ? 0.05 : 0.03, t));   // brass stabs
-    if (k === 0 && (bar === 0 || M >= 3)) { mnoise(t, 1.4, 0.3, 5000); mdrum(t, 1, 40); }          // crashes
-    if (bar === 3 && k >= 12) mnoise(t, 0.05, 0.12, 3000);                                       // fill into the turn
-    if (M >= 2 && k % 4 === 0) mnote(MIDI(r + ch[2] + 24 + (bar % 2 ? 0 : 5)), e * 3.4, 'triangle', 0.05, t);   // a ringing lead line
-    if (M >= 3 && k % 2 === 0) mnote(MIDI(r + ch[1] + 36), e * 1.2, 'triangle', 0.045, t);        // a high shimmer
+    if (k === 0 || k === 4 || (M >= 2 && k === 3 && bar % 2)) mdrum(t, 0.85, 52);                  // kick on one and three, with a pickup
+    if (k === 2 || k === 6) { mnoise(t, 0.15, 0.42, 1900); mnote(MIDI(r + 12), 0.09, 'triangle', 0.09, t); }   // backbeat snare
+    if (M >= 3 && (k === 2 || k === 6)) mnoise(t, 0.05, 0.3, 2600);                                // handclaps on top
+    mnoise(t, 0.035, k % 2 ? 0.1 : 0.06, 7500);                                                   // eighth-note hats
+    mnote(MIDI(r + ch[0] - 24 + (k === 3 || k === 7 ? 12 : 0)), e * 0.95, 'triangle', M >= 3 ? 0.26 : 0.2, t);   // rolling bass
+    if (k % 2 === 1 || k === 0) ch.forEach(c => mnote(MIDI(r + c + 12), e * 0.85, 'sawtooth', M >= 2 ? 0.026 : 0.018, t));   // bright strummed chords
+    if (k === 0) ch.forEach(c => mnote(MIDI(r + c), e * 7.5, 'triangle', 0.035, t));                // sustained pad underneath
+    if (M >= 2 && hook != null) { mnote(MIDI(r + 12 + hook), e * 1.9, 'triangle', 0.085, t); mnote(MIDI(r + 24 + hook), e * 1.9, 'square', 0.014, t); }   // the hook
+    if (M >= 3 && hook != null) mnote(MIDI(r + 24 + hook), e * 1.6, 'triangle', 0.05, t);
+    if (M >= 3 && k % 2 === 1) mnote(MIDI(r + ch[0] + 24 + st.arp[k]), e * 0.8, 'sine', 0.035, t);   // sparkle
+    if (k === 0 && (bar === 0 || (M >= 3 && bar === 4))) { mnoise(t, 1.2, 0.26, 5000); mdrum(t, 1, 40); }   // crash
+    if (bar === 7 && k >= 5) { mnoise(t, 0.05, 0.14, 3000); mdrum(t, 0.35, 60); }                  // fill into the top
   }
   function hitFx(kind) {   // one-off cues over the music: a rising riser, or a huge impact
     if (!ac || !mus) return; const t = ac.currentTime + 0.02;
