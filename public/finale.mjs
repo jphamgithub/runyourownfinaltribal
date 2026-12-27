@@ -168,7 +168,7 @@ export function createFinale(env) {
     } else a.mv += (0 - a.mv) * Math.min(1, dt * 7);
     if (a.drive) { a.mv = 1; a.step += dt * a.drive; }
     const u = a.av.userData, sw = Math.sin(a.step) * 0.7 * a.mv;
-    u.legsG[0].rotation.x = sw; u.legsG[1].rotation.x = -sw;
+    u.legsG[0].rotation.x = a.leg ? a.leg[0] : sw; u.legsG[1].rotation.x = a.leg ? a.leg[1] : -sw;
     const w = a.w, c = a.c, k = Math.min(1, dt * 10);
     let wl = w.lx, wr = w.rx, zl = w.lz, zr = w.rz;
     if (a.wave) { zr = 2.7 + Math.sin(t * 10 + a.ph) * 0.28; wr = 0; }
@@ -1144,6 +1144,56 @@ export function createFinale(env) {
         { const a1 = mk(19, 0, 0, Math.PI); a1.gy = -2.4; const pit = P(mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.04, 20), std(0x000000), WP(0, 0, 0).x, 0.03, WP(0, 0, 0).z, false)); cam(3, 1.6, -5, 0, 1.2, 0, 54); say('Jim Post', 'Wait. Someone is coming back from Extinction.'); sfx('boom'); flash('#ffffff', 0.35, 0.3);
           a1.pose({ lz: -1.5, rz: 1.5 }); a1.av.visible = true; await tween(2.4, u => { a1.gy = -2.4 + 2.41 * easeOut(u); if (Math.random() < 0.5) spawn(WP((Math.random() - 0.5) * 1.5, 0.2, (Math.random() - 0.5) * 1.5), { color: 0x8a6a40, life: 0.7, a: 0.15, b: 0.1, v: V(0, 3, 0), g: -8 }); }, u => u);
           sfx('win'); a1.cheer = 1; smoke(WP(0, 0.4, 0), 14); sparks(WP(0, 1.4, 0), 30, 0xffe9b0, 4); say('Returnee', 'Did I miss anything?'); await sleep(1.8); clean([a1]); }
+        // 12. the foot race and the step challenge
+        { const lanes = [-2.0, -1.0, 0, 1.0, 2.0], rs = lanes.map((lx, i) => mk(20 + i, lx, 12, Math.PI)); const kk = [1.0, 1.22, 1.08, 0.94, 0.9];
+          [[6.6, 0.3], [5.4, 0.6], [4.2, 0.9]].forEach(([dz, h]) => bx(6.4, h, 1.2, [0xd9a441, 0xe0b04e, 0xe8bd5c][Math.round(h * 3.3) - 1], 0, h / 2, dz));
+          const sg = P(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.1), signMat('STEP CHALLENGE', '#1d6fb4', '#ffffff', 512, 120, 62))); sg.position.copy(WP(0, 3.4, 13.2)); sg.rotation.y = Math.PI;
+          const rib = bx(6.4, 0.06, 0.05, 0xe03030, 0, 1.0, -2.0); bx(0.1, 1.1, 0.1, 0xffffff, -3.3, 0.55, -2.0); bx(0.1, 1.1, 0.1, 0xffffff, 3.3, 0.55, -2.0);
+          cam(0.6, 2.3, -8.4, 0, 1.2, 2.5, 60); say('Jim Post', 'Foot race and step challenge! Sprint, climb the steps, and cross the line!'); sfx('blip'); await sleep(1.2);
+          const hOf = dz => dz < 7.2 && dz > 6.0 ? 0.3 : dz <= 6.0 && dz > 4.8 ? 0.6 : dz <= 4.8 && dz > 3.6 ? 0.9 : 0.01; let won = false;
+          rs.forEach(a => { a.drive = 16; });
+          await tween(4.4, u => { rs.forEach((a, i) => { const pr = Math.min(1, u * kk[i]), dz = 12 - 14.6 * pr; a.z = WP(0, 0, dz).z; a.gy = hOf(dz); a.bounce = Math.abs(Math.sin(u * 62 + i * 1.3)) * 0.08; a.roll = Math.sin(u * 31 + i) * 0.08; a.cheer = 0; if (pr >= 1 && !a.fin) { a.fin = true; a.drive = 0; a.cheer = 1; if (!won) { won = true; rib.visible = false; sfx('win'); sparks(WP(0, 1.2, -2), 40, 0xffe14d, 5); for (let q2 = 0; q2 < 40; q2++) spawn(WP(0, 1.5, -2), { color: [0xff4d6d, 0x4dd2ff, 0xffe14d, 0x7dff6b][q2 % 4], life: 1.6, a: 0.2, b: 0.15, v: V((Math.random() - 0.5) * 7, 3 + Math.random() * 5, (Math.random() - 0.5) * 5), g: -9 }); } } if (a.fin) { a.gy = 0.01; } }); if (Math.random() < 0.5) sparks(WP((Math.random() - 0.5) * 4, 0.15, rs[1].z - WP(0, 0, 0).z), 1, 0xe8d3a0, 1.5); }, u => u);
+          rs.forEach(a => { a.drive = 0; a.cheer = 1; }); say('Jim Post', 'Lane two takes it! That is a lot of steps.'); await sleep(1.8); clean(rs); }
+        // 13. the ball game: tackles, a lift, and a toss to the basket across the way
+        { const A = [mk(30, -1.2, -1, Math.PI / 2), mk(31, 0.3, 1.3, Math.PI / 2), mk(32, -1.9, 1.0, Math.PI / 2)], Bt = [mk(33, 1.2, -0.6, -Math.PI / 2), mk(34, -0.3, 2.0, -Math.PI / 2), mk(35, 1.9, 1.2, -Math.PI / 2)], all = [...A, ...Bt];
+          const bx0 = WP(0, 0, 0).x, bz0 = WP(0, 0, 0).z; bx(0.12, 3.6, 0.12, 0x555555, 4.8, 1.8, 0.2); bx(1.3, 0.9, 0.08, 0xffffff, 4.4, 3.5, 0.2); const hoop = P(mesh(new THREE.TorusGeometry(0.32, 0.03, 8, 24), std(0xff5a20), WP(3.8, 0, 0).x, 3.2, WP(0, 0, 0.2).z, false)); hoop.rotation.x = Math.PI / 2;
+          const ball = P(mesh(new THREE.SphereGeometry(0.17, 14, 10), std(0xe8742a), bx0, 0.2, bz0, false)); const B = (x, y, z) => ball.position.set(WP(x, 0, z).x, y, WP(x, 0, z).z);
+          cam(1.3, 3.0, -11.0, 1.3, 1.9, 0, 62); say('Jim Post', 'Ball game! Everybody wants it. Nobody is playing fair.'); sfx('blip'); B(0, 0.2, 0.2);
+          all.forEach(a => { a.drive = 14; });
+          await tween(1.5, u => { all.forEach((a, i) => { a.bounce = Math.abs(Math.sin(u * 40 + i)) * 0.08; a.x = a.x + (WP(0, 0, 0).x - a.x) * 0.03; a.z = a.z + (WP(0, 0, 0.2).z - a.z) * 0.03; a.cheer = Math.sin(u * 22 + i * 2) > 0 ? 1 : 0; }); B(0, 0.2 + Math.abs(Math.sin(u * 14)) * 0.35, 0.2); }, u => u);   // the scramble, everyone cackling
+          // two tackles
+          sfx('hit'); smoke(WP(0, 0.3, 0), 10); const tk = [[A[0], Bt[0]], [A[1], Bt[1]]];
+          await tween(0.9, u => { tk.forEach(([t1, t2], j) => { t1.x += (t2.x - t1.x) * 0.2; t1.z += (t2.z - t1.z) * 0.2; t1.pitch = u * 1.0; t2.pitch = -u * 1.45; t2.gy = 0.01 + 0.16 * u; t2.x += 0.02; t1.drive = 0; t2.drive = 0; }); }, easeIn);
+          sfx('hurt'); tk.forEach(([t1, t2]) => { t1.pitch = 0; t2.drive = 0; });
+          // lift: a teammate hoists A[2] onto his shoulders, while Bt[2] holds the ball up and laughs
+          const up = A[1], lifter = A[0]; up.pitch = 0; up.x = lifter.x + 0.1; up.z = lifter.z; say('Jim Post', 'Somebody just got lifted!'); lifter.drive = 0; lifter.cheer = 0;
+          await tween(0.8, u => { up.gy = 0.01 + 1.55 * u; up.x = lifter.x; up.z = lifter.z - 0.02; up.roll = 0; }, easeOut);
+          const holder = Bt[2]; holder.cheer = 1; holder.drive = 0; await tween(0.5, u => { B(1.9, 2.2 + Math.sin(u * 12) * 0.08, 1.2); }, u => u); holder.cheer = 1;
+          up.pose({ rx: -2.9, lx: -2.9 }); const hx = holder.x, hz = holder.z;   // the raised player snatches the ball out of the cackling holder's hands
+          await tween(0.7, u => { ball.position.set(hx + (up.x - hx) * easeOut(u), 2.2 + (up.gy + 2.0 - 2.2) * easeOut(u), hz + (up.z - hz) * easeOut(u)); }, u => u); sfx('good'); holder.cheer = 0; holder.roll = 0.4;
+          // pass down to the thrower, then the shot toward the basket
+          const th = A[2]; th.x = WP(0.9, 0, 0).x; th.z = WP(0, 0, -0.6).z; th.yaw = Math.PI / 2; th.cheer = 0; th.drive = 0;
+          await tween(0.6, u => { ball.position.set(up.x + (th.x - up.x) * u, up.gy + 2.0 - (up.gy + 2.0 - 1.9) * u + Math.sin(u * Math.PI) * 0.6, up.z + (th.z - up.z) * u); }, u => u);
+          th.pose({ rx: -2.7, lx: -2.7 }); await sleep(0.25); sfx('whoosh'); const bp0 = ball.position.clone(), hp = V(hoop.position.x, 3.2, hoop.position.z);
+          await tween(1.2, u => { ball.position.lerpVectors(bp0, hp, u); ball.position.y += Math.sin(u * Math.PI) * 2.6; }, u => u);
+          sfx('win'); sparks(hp, 30, 0xffa040, 4); say('Jim Post', 'And it is good! Take that, other team!'); [...A, th].forEach(a => { a.cheer = 1; });
+          await tween(0.5, u => { ball.position.y = hp.y - u * 3.0; ball.position.x = hp.x - u * 0.1; }, easeIn); await sleep(1.5); clean(all); }
+        // 14. karate on the beach: a bow, the one-legged balance, kicks, punches and a big finish
+        { const K = [mk(40, -1.7, 0, Math.PI), mk(41, 0, 0, Math.PI), mk(42, 1.7, 0, Math.PI), mk(43, -0.9, 1.9, Math.PI), mk(44, 0.9, 1.9, Math.PI)]; const late = mk(45, 2.6, 1.9, Math.PI); const all = [...K, late];
+          cam(0.2, 1.9, -8.2, 0, 1.15, 1, 56); say('Jim Post', 'Karate on the beach! Focus. Balance. Breathe.'); sfx('blip'); all.forEach(a => { a.leg = [0, 0]; a.pose({ rx: -1.0, lx: -1.0, rz: -0.5, lz: 0.5 }); a.swingL = a.swingR = false; });
+          await tween(0.8, u => { all.forEach(a => { a.pitch = Math.sin(u * Math.PI) * 0.5; }); }, u => u);   // the bow
+          // the crane stance: one leg up, arms spread, a little wobble
+          all.forEach(a => a.pose({ lz: -2.1, rz: 2.1, lx: 0, rx: 0 }));
+          await tween(1.6, u => { all.forEach((a, i) => { const lg = Math.min(1, u * 3); a.leg = [0, -1.45 * lg + 1.2 * lg * 0 ]; a.leg[1] = -0.2 - 1.2 * lg; a.roll = Math.sin(u * 14 + i) * 0.06 * (a === late ? 3 : 1); a.gy = 0.01; }); }, u => u);
+          // front kicks and punches on the beat; the last student is always one beat behind
+          const beat = async (n, kick) => { all.forEach(a => a.pose({ rx: -1.57, lx: 0, rz: 0, lz: 0.2 })); sfx('hit'); if (n % 2 === 0) say('Everyone', n === 0 ? 'HIYAH!' : n === 2 ? 'HAH!' : 'HIYAAAH!');
+            await tween(0.28, u => { all.forEach(a => { const d = a === late ? Math.max(0, u * 2 - 1) : Math.min(1, u * 2); if (kick) a.leg = [-1.5 * d, 0]; else a.leg = [0, 0]; a.pitch = d * (kick ? -0.15 : 0.12); }); }, u => u); await sleep(0.22); all.forEach(a => { a.leg = [0, 0]; a.pitch = 0; }); };
+          all.forEach(a => { a.pose(null); a.swingL = a.swingR = false; a.pose({ rx: 0, lx: -1.1, lz: 0.3, rz: -0.3 }); });
+          await beat(0, false); await beat(1, true); await beat(2, false); await beat(3, true);
+          // the big finish: everyone leaps and spins
+          say('Jim Post', 'And the crowd goes wild. Somebody tell the last guy.'); sfx('win'); all.forEach(a => { a.pose(null); a.cheer = 1; });
+          await tween(1.2, u => { all.forEach((a, i) => { a.gy = 0.01 + Math.abs(Math.sin(u * Math.PI * 2)) * 0.9; a.yaw = Math.PI + u * 6.28 * (i % 2 ? 1 : -1); a.leg = [-0.9 * Math.sin(u * 12), 0.9 * Math.sin(u * 12)]; }); sparks(WP((Math.random() - 0.5) * 4, 0.2, 1), 1, 0xe8d3a0, 2); }, u => u);
+          all.forEach(a => { a.leg = null; a.swingL = a.swingR = true; }); await sleep(0.8); clean(all); }
         lit.forEach(([o, v]) => { o.intensity = v; }); hush();
       })();
       // Jim calls everybody to the boat
