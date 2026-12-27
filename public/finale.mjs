@@ -877,16 +877,18 @@ export function createFinale(env) {
       };
       // the line-up: Jim grills a random player, a producer steps in
       const lineup = async () => {
-        const cast = (data.cast || []).slice(0, 8); if (cast.length < 2) return;
+        const cast = (data.cast || []).slice(0, 7); if (cast.length < 2) return;
         dancers.forEach(d => { d.av.visible = false; });
         const lookOf = id => (data.finalists.find(f => f.id === id) || {}).look || null;
-        cast.forEach((c, i) => { const a = mk('m-lu' + i, c.color, -7 + i * (14 / Math.max(1, cast.length - 1)), 1.4, sc, lookOf(c.id)); a.yaw = 0; a.cheer = 1; a.name = c.name; lu.push(a); });
-        const pick = cast[Math.floor(rnd() * cast.length)], pa = lu[cast.indexOf(pick)];
+        // a made-up stand-in joins the line (never a real player) and gets the awkward question
+        const standIn = { id: 'stand-in', name: 'Stan D. Inn', color: '#9aa3b0' }, all8 = [...cast.slice(0, 3), standIn, ...cast.slice(3)];
+        all8.forEach((c, i) => { const a = mk('m-lu' + i, c.color, -7 + i * (14 / Math.max(1, all8.length - 1)), 1.4, sc, c === standIn ? { build: 's', skin: 3, hair: 2, hairColor: 2 } : lookOf(c.id)); a.yaw = 0; a.cheer = 1; a.name = c.name; lu.push(a); });
+        const pick = standIn, pa = lu[3];
         say('Announcer', 'Tonight, the jury and the finalists, live on stage!'); sfx('win'); shot(() => ({ p: V(0, 3.2, 17), l: V(0, 2.2, 1.4), fov: 60 }), { rate: 2, raw: true }); await sleep(2.4);
         lu.forEach(a => { a.cheer = 0; }); jim.walk(pa.x, 5.2, 3.0).catch(() => {}); shot(() => ({ p: V(pa.x * 0.6, 2.6, 12), l: V(pa.x, 2.0, 2.5), fov: 48 }), { rate: 2.4, raw: true }); await sleep(3.2);
-        say('Jim Post', pick.name + '. Is it true you hid the idol in your sock? What is the deal?'); sfx('blip'); await sleep(3.4);
+        say('Jim Post', 'Stan. Are you anorexic? What is the deal?'); sfx('blip'); await sleep(3.4);
         const prod = mk('m-prod', '#222831', 14, 7, sc, { build: 'm', skin: 2, hair: 1, hairColor: 1 }); prod.yaw = -Math.PI / 2; prod.walk(pa.x + 2.2, 6.2, 2.4).catch(() => {}); await sleep(2.6);
-        say('Producer', 'Cut! Jim, we cannot ask questions like that.'); sfx('hit'); prod.wave = 1; await sleep(2.6);
+        say('Producer', 'Cut! Jim, we cannot ask those kinds of questions.'); sfx('hit'); prod.wave = 1; await sleep(2.6);
         say('Jim Post', 'Fine. Different question. Who wants to see the Statue of Liberty?'); lu.forEach(a => { a.cheer = 1; }); sfx('good'); await sleep(2.6);
         say('Producer', 'Nobody is going anywhere. Wait, what is that light?'); sfx('magic'); await sleep(1.6); prod.av.visible = false;
       };
