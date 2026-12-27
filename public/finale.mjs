@@ -79,7 +79,7 @@ export function createFinale(env) {
   const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); };
   const hush = () => { const c = q('fC'); if (c) c.classList.remove('on'); };
   const jim = (text, hold = 2.4) => { say('Jim Post', text); return sleep(hold); };
-  const credit = async (big, sub = '', dur = 2.2) => { const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
+  const credit = async (big, sub = '', dur = 2.2, msg = '') => { const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>${msg ? `<div class="cm">“${esc(msg)}”</div>` : ''}`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
   const title = (big, sub = '', hold = 2.6) => { const h = q('fH'); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
   const flash = (col = '#fff', dur = 0.5, peak = 1) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = 'none'; f.style.opacity = String(peak); void f.offsetWidth; f.style.transition = `opacity ${dur}s ease-out`; f.style.opacity = '0'; };
   const fadeTo = (col, op, dur) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = `opacity ${dur}s ease`; f.style.opacity = String(op); return sleep(dur); };
@@ -1535,10 +1535,10 @@ export function createFinale(env) {
         let vi = 0; shot(views[0], { cut: true, rate: 1.1, raw: true });
         await fadeTo('#1b6fb4', 0, 2.6);
         const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
-        const jr = jurors.map(j => ({ n: j.name, s: 'Thank you' })), fn = D.cast.filter(c => c.id !== win.id).map(c => ({ n: c.name, s: 'Thank you' }));
+        const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() })), fn = D.cast.filter(c => c.id !== win.id).map(c => ({ n: c.name, s: 'Thank you' }));
         const cards = [...names, ...jr, ...fn, { n: win.name, s: 'Your Sole Survivor' }, { n: 'Jim Post', s: 'Hosted by' }];
-        const dur = cards.length > 14 ? 1.5 : 2.1;
-        for (let i = 0; i < cards.length; i++) { if (i % 2 === 0 && i) { vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.1, raw: true }); } await credit(cards[i].n, cards[i].s, dur); if (!live) break; }
+        const dur = cards.length > 14 ? 1.5 : 2.1, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
+        for (let i = 0; i < cards.length; i++) { if (i % 2 === 0 && i) { vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.1, raw: true }); } await credit(cards[i].n, cards[i].s, durOf(cards[i]), cards[i].m || ''); if (!live) break; }
         // the long pull-back
         mood(4); hush();
         const endLine = credit('…and the steps will keep on coming.', '', 4.4);

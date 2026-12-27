@@ -388,6 +388,15 @@ export async function savePitch(store, me, seasonId, text, parting, victory) {
   if (parting !== undefined || victory !== undefined) await store.saveWords(s.id, me.id, clip(parting), clip(victory));
 }
 
+export async function saveJurorWords(store, me, seasonId, text) {
+  need(me);
+  const s = await getSeason(store, seasonId), m = (await store.getMember(s.id, me.id));
+  if (!m || m.role !== 'jury') fail('Only jurors leave parting words for the park walk.');
+  if (s.revealed || s.endedAt) fail('The votes have been read, so parting words are closed.');
+  const t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 240);
+  await store.saveWords(s.id, me.id, t, '');
+}
+
 /* ---------- the hidden immunity idol ----------
    Every vote hides one idol outside the council circle. Whoever finds it can keep it
    (one extra vote) or secretly hand it to another player. The host can switch it off at
@@ -605,7 +614,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     votingOpen: s.votingOpen, revealed: s.revealed, endedAt: s.endedAt, votesCast: votes.length,
     round: s.round || 0, stage: stageOf(s), casesOpen: !!s.casesOpen, casesShown: casesShown(s, host),
     finalists: members.filter(m => m.role === 'finalist').map(m => ({ bot: isBot(m), id: m.userId, name: m.name, color: m.color, look: m.look, hasPitch: !!(m.pitch && m.pitch.trim()), pitch: (casesShown(s, host) || (me && m.userId === me.id)) ? (m.pitch || '') : '', pitchAt: (casesShown(s, host) || (me && m.userId === me.id)) ? m.pitchAt : null, flame: flameOf(m), emote: emoteOf(m), parting: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.parting || '') : '', victory: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.victory || '') : '' })),
-    jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId) })),
+    jurors: members.filter(m => m.role === 'jury').map(m => ({ bot: isBot(m), emote: emoteOf(m), flame: flameOf(m), id: m.userId, name: m.name, color: m.color, look: m.look, voted: voted.has(m.userId), words: ((s.revealed || s.endedAt) || (me && m.userId === me.id)) ? (m.parting || '') : '' })),
     isHost: host,
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       canChange: voted.has(me.id) && s.votingOpen && !s.revealed && !s.endedAt && mine.role === 'jury',
@@ -648,6 +657,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     const byId = new Map(votes.map(v => [v.id, v]));
     season.results = s.revealOrder.map(id => byId.get(id)).filter(Boolean).map(v => ({ finalistId: v.finalistId, finalistName: v.finalistName, drawing: v.drawing || null }));
   }
+  if (mine && !host) season.code = s.code;   // any seated player can share the join code and the phase texts
   if (host) {
     Object.assign(season, { code: s.code, emailedAt: s.emailedAt, emailNote: s.emailNote || '' });
     const nm = id => (members.find(m => m.userId === id) || {}).name || null;

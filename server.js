@@ -457,6 +457,7 @@ const nodemailer = require('nodemailer');
   app.post('/api/seasons/:id/join', handle(async (req, res, me, b) => { await E.joinSeason(store, me, req.params.id, b.code); }));
   app.post('/api/seasons/:id/pitch', handle(async (req, res, me, b) => { await E.savePitch(store, me, req.params.id, b.text, b.parting, b.victory); }));
   app.post('/api/seasons/:id/question', handle(async (req, res, me, b) => { await E.askQuestion(store, me, req.params.id, b.text, b.toId); }));
+  app.post('/api/seasons/:id/jurorwords', handle(async (req, res, me, b) => { await E.saveJurorWords(store, me, req.params.id, b.text); }));
   app.post('/api/seasons/:id/answer', handle(async (req, res, me, b) => { await E.answerQuestion(store, me, req.params.id, b.questionId, b.text); }));
   app.post('/api/seasons/:id/myseat', handle(async (req, res, me, b) => { await E.setMySeat(store, me, req.params.id, b.role); }));
   app.post('/api/seasons/:id/banner', handle(async (req, res, me) => { await E.setBanner(store, me, req.params.id, (req.body || {}).text); }));
