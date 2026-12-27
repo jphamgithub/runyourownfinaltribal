@@ -79,20 +79,25 @@ export function createFinale(env) {
   /* ---- the voice-over: Jim narrates in an energetic, motivating host voice (the browser's own speech, so it works offline and costs nothing) ---- */
   const voOn = () => { try { if (localStorage.getItem('ryo-vo') === '0') return false; if (window.RYO && window.RYO.settings && window.RYO.settings.sound === false) return false; } catch (e) { /* default on */ } return !!window.speechSynthesis; };
   const voStop = () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+  const FEM_N = new Set('sandra parvati amanda ashley kate katie jenny jennifer jessica sarah sara emma olivia mia sophia isabella ava emily abby abigail anna annie ann amy alice alicia lisa laura linda maria mary megan melissa michelle nicole rachel rebecca samantha stephanie susan tiffany tina victoria wendy zoe lucy lily grace hannah julia julie karen kim kelly kayla lauren natalie nancy nina paula penny rose ruby sam sky tori tasha erika erin eva fiona gina holly jane jill joy june kara leah lena molly nora pam pat riley sasha tara vicky yvonne'.split(' '));
+  const MAL_N = new Set('rob rupert jim john james mike michael david chris matt matthew mark dan daniel joe joey tom tim tony bob bill ben brian bruce carl charlie cody dave dean drew ed eric evan frank gary greg henry ian jack jacob jake jeff jeremy jesse josh justin keith ken kevin kyle larry luke marcus nick noah pete peter phil ray rich rick ryan sam scott sean steve ted todd tyler vince will zach'.split(' '));
+  const guessGender = who => { const f = String(who || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(Boolean)[0] || ''; if (FEM_N.has(f)) return 'f'; if (MAL_N.has(f)) return 'm'; return Math.abs(hash(String(who))) % 2 ? 'f' : 'm'; };
   const pickVoice = (who) => {
     let vs = []; try { vs = window.speechSynthesis.getVoices() || []; } catch (e) { return null; }
-    const en = vs.filter(v => /^en(-|_|$)/i.test(v.lang));
-    const rank = (v, list) => { const k = list.findIndex(n => v.name.toLowerCase().includes(n)); return k < 0 ? 99 : k; };
-    const male = ['daniel', 'aaron', 'fred', 'alex', 'google uk english male', 'david', 'mark', 'guy', 'james', 'george', 'rishi', 'microsoft'], fem = ['samantha', 'karen', 'moira', 'tessa', 'google us english', 'zira', 'susan', 'aria', 'jenny', 'serena', 'victoria'];
-    const list = who === 'Jim Post' ? male : (Math.abs(hash(who)) % 2 ? fem : male);
-    return en.slice().sort((a, b) => rank(a, list) - rank(b, list))[0] || en[0] || null;
+    const en = vs.filter(v => /^en(-|_|$)/i.test(v.lang)); if (!en.length) return null;
+    const FEM_V = ['samantha', 'karen', 'moira', 'tessa', 'victoria', 'zira', 'susan', 'aria', 'jenny', 'serena', 'fiona', 'allison', 'ava', 'kate', 'hazel', 'catherine', 'sonia', 'libby', 'female', 'google us english'], MAL_V = ['daniel', 'aaron', 'fred', 'alex', 'david', 'mark', 'guy', 'james', 'george', 'rishi', 'oliver', 'arthur', 'ryan', 'male', 'google uk english male', 'microsoft'];
+    const has = (v, l) => l.some(n => v.name.toLowerCase().includes(n));
+    const females = en.filter(v => has(v, FEM_V) && !has(v, ['male']) || /female/i.test(v.name)), males = en.filter(v => has(v, MAL_V) && !females.includes(v));
+    const pool = (who === 'Jim Post' || guessGender(who) === 'm') ? (males.length ? males : en) : (females.length ? females : en);
+    if (who === 'Jim Post') return pool.slice().sort((x, y) => MAL_V.findIndex(n => x.name.toLowerCase().includes(n)) - MAL_V.findIndex(n => y.name.toLowerCase().includes(n)))[0];
+    return pool[Math.abs(hash(String(who) + 'v')) % pool.length];
   };
   const speak = (who, text) => {
     if (!voOn()) return; voStop();
     try {
       const clean = String(text || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s*[…]+\s*/g, ', ').replace(/^[,\s]+/, '').replace(/\s+/g, ' ').trim(); if (!clean) return;
-      const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', v = pickVoice(who); if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
-      u.rate = jim ? 1.08 : 1.0; u.pitch = jim ? 0.82 : 0.8 + (Math.abs(hash(who)) % 7) * 0.1; u.volume = 1;
+      const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', g = guessGender(who), v = pickVoice(who), h7 = Math.abs(hash(String(who) + 'p')) % 7; if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
+      u.rate = jim ? 1.08 : 0.97 + (h7 % 4) * 0.04; u.pitch = jim ? 0.82 : g === 'f' ? 1.05 + h7 * 0.035 : 0.74 + h7 * 0.04; u.volume = 1;
       if (jim && /!/.test(clean)) { u.rate = 1.14; u.pitch = 0.9; }
       window.speechSynthesis.speak(u);
     } catch (e) { /* no voice */ }

@@ -2582,9 +2582,9 @@ function openFinaleIntro() {
   openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
     <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
     <button class="btn gold big" id="finGo">${seen ? 'Watch the finale' : 'Start the finale'}</button>
-    <label class="finrec"><input type="checkbox" id="finVo" checked> 🎙 Voice-over: Jim narrates in an energetic host voice</label>
+    <label class="finrec"><input type="checkbox" id="finVo" checked> 🎙 Voice-over: Jim and everyone else, in male and female voices</label>
     <label class="finrec">Graphics <select id="finGfx"><option value="0">Standard</option><option value="1">Cinematic: bloom, HDR, grade</option><option value="2">Ultra: + shadows, AO, depth of field, motion blur</option></select></label>
-    ${canRecord() ? '<label class="finrec"><input type="checkbox" id="finRec"> 🎥 Record it so I can save the video to my phone</label>' : ''}
+    ${canRecord() ? '<label class="finrec"><input type="checkbox" id="finRec"> 🎥 Record it so I can save the video to my phone (music and sound effects only, not the voice-over)</label>' : ''}
     ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
   { const vo = $('#finVo', sheet); if (vo) { try { vo.checked = localStorage.getItem('ryo-vo') !== '0'; } catch (e) { /* default on */ } vo.onchange = () => { try { localStorage.setItem('ryo-vo', vo.checked ? '1' : '0'); } catch (e) { /* storage blocked */ } }; } }
   { const gs = $('#finGfx', sheet); if (gs) { gs.value = String(gfx); gs.onchange = () => { gfx = +gs.value; try { localStorage.setItem('ryo-gfx', String(gfx)); } catch (e) { /* storage blocked */ } }; } }
