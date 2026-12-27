@@ -896,6 +896,14 @@ export function createFinale(env) {
       const sauc = makeUfo(); sauc.scale.setScalar(3.2); sauc.position.set(jim.x, 24, jim.z); sc.add(sauc); frame(() => { sauc.rotation.y += 0.05; return curScene !== sc && curScene !== MAIN; });
       shot(() => ({ p: V(0, 5, 22), l: V(jim.x, jim.gy + 4, jim.z), fov: 62 }), { rate: 2, raw: true });
       say('Jim Post', 'Oh no. Not again. Everybody, to the HARBOR!'); sfx('magic'); await tween(0.8, u => { beam.material.opacity = u * 0.5; }, u => u);
+      // one random contestant confesses, mid-teleport
+      let candice = null, lover = null;
+      if (lu.length > 1) {
+        lover = lu[Math.floor(rnd() * lu.length)];
+        candice = new THREE.Group(); candice.add(mesh(new THREE.SphereGeometry(0.34, 14, 10), std(0x6b4423), 0, 0, 0, false), mesh(new THREE.SphereGeometry(0.05, 6, 6), std(0x111111), -0.12, 0.08, 0.31, false), mesh(new THREE.SphereGeometry(0.05, 6, 6), std(0x111111), 0.12, 0.08, 0.31, false), mesh(new THREE.BoxGeometry(0.16, 0.04, 0.04), std(0xc0394b), 0, -0.1, 0.33, false));
+        sc.add(candice); say(lover.name || 'Contestant', 'I have to say it. Out there, I fell in love… with Candice!'); sfx('magic');
+        frame(() => { if (Math.random() < 0.25) sparks(V(lover.x, lover.gy + 2.6, lover.z + 0.3), 1, 0xff4f7a, 1.2); candice.position.set(lover.x + 0.55, lover.gy + 1.25, lover.z + 0.5); candice.rotation.y = Math.sin(T * 3) * 0.3; return curScene !== sc && curScene !== MAIN; });
+      }
       await tween(2.6, u => { jim.gy = u * u * 17; jim.yaw += 0.35; lu.forEach((a, i) => { a.gy = u * u * (15 + i * 0.4); a.yaw += 0.3; a.cheer = 1; }); }, u => u);
       hush(); mood(3); hit('riser'); flash('#ffffff', 0.9, 1);
     }
