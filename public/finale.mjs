@@ -99,6 +99,7 @@ export function createFinale(env) {
       const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', g = guessGender(who), v = pickVoice(who), h7 = Math.abs(hash(String(who) + 'p')) % 7; if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
       u.rate = jim ? 1.08 : 0.97 + (h7 % 4) * 0.04; u.pitch = jim ? 0.82 : g === 'f' ? 1.05 + h7 * 0.035 : 0.74 + h7 * 0.04; u.volume = 1;
       if (jim && /!/.test(clean)) { u.rate = 1.14; u.pitch = 0.9; }
+      u.onerror = ev => { window.__voErr = ev && ev.error || 'error'; }; u.onstart = () => { window.__voOk = (window.__voOk || 0) + 1; };
       const ss = window.speechSynthesis; clearTimeout(speak.t); speak.t = setTimeout(() => { try { if (ss.paused) ss.resume(); ss.speak(u); } catch (e) { /* no voice */ } }, 80);
     } catch (e) { /* no voice */ }
   };

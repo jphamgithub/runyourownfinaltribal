@@ -2582,10 +2582,20 @@ function openFinaleIntro() {
   openModal(`<div class="finintro"><div class="fi-em">🏺🔥</div><h2>The Final Tribal Council</h2>
     <p class="sub">Jim Post reads every scroll. Each finalist gets a send-off and a snuffed torch. One torch is left burning, and then, well, you will see.</p>
     <button class="btn gold big" id="finGo">${seen ? 'Watch the finale' : 'Start the finale'}</button>
+    <p class="note" style="margin:6px 0"><button class="btn ghost sm" id="finVt" type="button">🔊 Test the voice</button> <span id="finVs"></span></p>
     <label class="finrec"><input type="checkbox" id="finVo" checked> 🎙 Voice-over: Jim and everyone else, in male and female voices</label>
     <label class="finrec">Graphics <select id="finGfx"><option value="0">Standard</option><option value="1">Cinematic: bloom, HDR, grade</option><option value="2">Ultra: + shadows, AO, depth of field, motion blur</option></select></label>
     ${canRecord() ? '<label class="finrec"><input type="checkbox" id="finRec"> 🎥 Record it so I can save the video to my phone (music and sound effects only, not the voice-over)</label>' : ''}
     ${seen ? '<button class="btn ghost" id="finQ">Quick reading instead</button><button class="btn ghost" id="finR">Skip to the results</button><button class="btn ghost" id="finC">Review all the cases</button><p class="note">You have seen the full finale for this vote, so you can skip any time.</p>' : '<p class="note">Takes about five minutes. Watch it all the way through once and the results unlock. After that you can skip, read the quick version and review the cases whenever you like.</p>'}</div>`);
+  { const vt = $('#finVt', sheet); if (vt) vt.onclick = () => {
+    const out = $('#finVs', sheet), ss = window.speechSynthesis;
+    if (!ss) { out.textContent = 'This browser has no speech. The finale still plays without it.'; return; }
+    const vs = ss.getVoices() || [], en = vs.filter(v => /^en/i.test(v.lang));
+    out.textContent = `${vs.length} voices (${en.length} English). Listening…`; window.__voErr = ''; window.__voOk = 0;
+    try { ss.cancel(); const u = new SpeechSynthesisUtterance('Welcome to the final tribal council. The tribe has spoken!'); const m = en.find(v => /daniel|aaron|fred|alex|david|male/i.test(v.name)) || en[0]; if (m) u.voice = m; u.lang = (m && m.lang) || 'en-US'; u.rate = 1.08; u.pitch = 0.85; u.volume = 1; u.onerror = e => { out.textContent = 'Speech was blocked: ' + (e.error || 'unknown') + '. Try opening the game in Safari or Chrome directly, not inside another app.'; }; u.onstart = () => { out.textContent = 'Playing with ' + (m ? m.name : 'the default voice') + '. If you hear nothing, check the ring/silent switch and volume.'; }; ss.speak(u); if (ss.paused) ss.resume(); }
+    catch (e) { out.textContent = 'Speech failed: ' + e.message; }
+    setTimeout(() => { if (!window.__voOk && !window.__voErr && out.textContent.endsWith('Listening…')) out.textContent += ' Nothing started. This browser may block speech here: try Safari or Chrome directly.'; }, 2500);
+  }; }
   { const vo = $('#finVo', sheet); if (vo) { try { vo.checked = localStorage.getItem('ryo-vo') !== '0'; } catch (e) { /* default on */ } vo.onchange = () => { try { localStorage.setItem('ryo-vo', vo.checked ? '1' : '0'); } catch (e) { /* storage blocked */ } }; } }
   { const gs = $('#finGfx', sheet); if (gs) { gs.value = String(gfx); gs.onchange = () => { gfx = +gs.value; try { localStorage.setItem('ryo-gfx', String(gfx)); } catch (e) { /* storage blocked */ } }; } }
   $('#finGo', sheet).onclick = () => { try { const ss = window.speechSynthesis; if (ss) { ss.cancel(); const u = new SpeechSynthesisUtterance('Welcome.'); u.volume = 0.01; u.rate = 2; ss.speak(u); if (ss.paused) ss.resume(); } } catch (e) { /* no speech */ } const rec = !!($('#finRec', sheet) || {}).checked; closeModal(); playFinale({ record: rec }); };
