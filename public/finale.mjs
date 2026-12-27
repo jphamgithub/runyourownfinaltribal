@@ -78,7 +78,9 @@ export function createFinale(env) {
   const unballot = () => { const b = q('fB'); if (b) b.classList.remove('on'); };
   /* ---- the voice-over: Jim narrates in an energetic, motivating host voice (the browser's own speech, so it works offline and costs nothing) ---- */
   const voOn = () => { try { if (localStorage.getItem('ryo-vo') === '0') return false; if (window.RYO && window.RYO.settings && window.RYO.settings.sound === false) return false; } catch (e) { /* default on */ } return !!window.speechSynthesis; };
-  const voStop = () => { try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+  let voQ = null, voBusy = false, voDog = 0;
+  const voStop = () => { voQ = null; voBusy = false; clearTimeout(voDog); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
+  const voNext = () => { clearTimeout(voDog); const u = voQ; voQ = null; if (!u) { voBusy = false; return; } voBusy = true; const done = () => { clearTimeout(voDog); voBusy = false; voNext(); }; u.onend = done; u.onerror = ev => { window.__voErr = (ev && ev.error) || 'error'; done(); }; u.onstart = () => { window.__voOk = (window.__voOk || 0) + 1; }; voDog = setTimeout(done, 1500 + u.text.length * 85); try { const ss = window.speechSynthesis; if (ss.paused) ss.resume(); ss.speak(u); } catch (e) { done(); } };
   const FEM_N = new Set('sandra parvati amanda ashley kate katie jenny jennifer jessica sarah sara emma olivia mia sophia isabella ava emily abby abigail anna annie ann amy alice alicia lisa laura linda maria mary megan melissa michelle nicole rachel rebecca samantha stephanie susan tiffany tina victoria wendy zoe lucy lily grace hannah julia julie karen kim kelly kayla lauren natalie nancy nina paula penny rose ruby sam sky tori tasha erika erin eva fiona gina holly jane jill joy june kara leah lena molly nora pam pat riley sasha tara vicky yvonne'.split(' '));
   const MAL_N = new Set('rob rupert jim john james mike michael david chris matt matthew mark dan daniel joe joey tom tim tony bob bill ben brian bruce carl charlie cody dave dean drew ed eric evan frank gary greg henry ian jack jacob jake jeff jeremy jesse josh justin keith ken kevin kyle larry luke marcus nick noah pete peter phil ray rich rick ryan sam scott sean steve ted todd tyler vince will zach'.split(' '));
   const guessGender = who => { const f = String(who || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter(Boolean)[0] || ''; if (FEM_N.has(f)) return 'f'; if (MAL_N.has(f)) return 'm'; return Math.abs(hash(String(who))) % 2 ? 'f' : 'm'; };
@@ -93,14 +95,13 @@ export function createFinale(env) {
     return pool[Math.abs(hash(String(who) + 'v')) % pool.length];
   };
   const speak = (who, text) => {
-    if (!voOn()) return; voStop();
+    if (!voOn()) return;
     try {
       const clean = String(text || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/\s*[…]+\s*/g, ', ').replace(/^[,\s]+/, '').replace(/\s+/g, ' ').trim(); if (!clean) return;
       const u = new SpeechSynthesisUtterance(clean), jim = who === 'Jim Post', g = guessGender(who), v = pickVoice(who), h7 = Math.abs(hash(String(who) + 'p')) % 7; if (v) u.voice = v; u.lang = (v && v.lang) || 'en-US';
       u.rate = jim ? 1.08 : 0.97 + (h7 % 4) * 0.04; u.pitch = jim ? 0.82 : g === 'f' ? 1.05 + h7 * 0.035 : 0.74 + h7 * 0.04; u.volume = 1;
       if (jim && /!/.test(clean)) { u.rate = 1.14; u.pitch = 0.9; }
-      u.onerror = ev => { window.__voErr = ev && ev.error || 'error'; }; u.onstart = () => { window.__voOk = (window.__voOk || 0) + 1; };
-      const ss = window.speechSynthesis; clearTimeout(speak.t); speak.t = setTimeout(() => { try { if (ss.paused) ss.resume(); ss.speak(u); } catch (e) { /* no voice */ } }, 80);
+      voQ = u; if (!voBusy) voNext();   // lines wait their turn: a new line never cuts the one being spoken, and only the newest waits
     } catch (e) { /* no voice */ }
   };
   const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); speak(who, text); };
