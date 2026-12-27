@@ -452,6 +452,46 @@ export function createFinale(env) {
     for (const sd of [-1, 1]) { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.45, 6), wood, 0, 0.72, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.22, 0.04, 0.05), wood, 0, 1.43, 0, false)); g.add(mesh(new THREE.BoxGeometry(0.14, 0.04, 0.04), std(0x333333), 0, 0.85, 0, false)); g.position.set(sd * 0.5, -0.93, 0.18); g.rotation.z = sd * 0.12; a.av.add(g); }
     a.av.userData.legsG[0].add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.55, 10), std(0xffffff), 0, -0.62, 0.02, false));
   }
+
+  /* ---- the three exits after the torch is snuffed ---- */
+  const FATES = ['explode', 'angel', 'hole'];
+  let fateIds = [], fateSeed = 0;
+  const fateOf = id => { const i = fateIds.indexOf(id); return i < 0 ? null : FATES[(i + fateSeed) % 3]; };
+  async function doFate(a, fate, nm) {
+    const P0 = () => V(a.x, 1.2 + a.gy, a.z), H = V(a.x + 2.6, 3.0, a.z + 1.6);
+    shot(() => ({ p: V(a.x + 4.4, 2.6, a.z - 5.4), l: fate === 'hole' ? V(a.x + 1.2, 2.2, a.z + 0.8) : V(a.x, 1.9 + a.gy * 0.8, a.z), fov: 56 }), { rate: 2.2, cut: true });
+    if (fate === 'explode') {
+      say(nm, 'I feel strange. Why am I so… round?'); sfx('magic'); a.pose({ lz: -1.3, rz: 1.3 });
+      await tween(1.7, u => { const k = 1 + u * u * 1.7; a.av.scale.set(k, k * (1 + u * 0.2), k); a.roll = Math.sin(u * 70) * 0.14 * u; if (Math.random() < u) spawn(P0(), { color: 0xffb040, add: true, life: 0.4, a: 0.3, b: 0.05, v: V((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3) }); }, u => u);
+      const p = P0(); sfx('boom'); flash('#ffe2a0', 0.55, 0.45); a.av.visible = false; a.av.scale.set(1, 1, 1); a.roll = 0; a.pose(null);
+      sparks(p, 100, 0xffd27a, 10); sparks(p, 60, 0xff5a3a, 8); smoke(p, 26);
+      for (let i = 0; i < 70; i++) spawn(p, { color: [0xff4d6d, 0x4dd2ff, 0xffe14d, 0x7dff6b, 0xd36bff][i % 5], life: 1.6 + Math.random(), a: 0.28, b: 0.2, v: V((Math.random() - 0.5) * 11, 4 + Math.random() * 8, (Math.random() - 0.5) * 11), g: -9 });
+      say(nm, '…pop.'); await sleep(1.6);
+    } else if (fate === 'angel') {
+      const gold = new THREE.MeshBasicMaterial({ color: 0xffe9a0, fog: false }), wm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.6 });
+      const wings = new THREE.Group(), L2 = new THREE.Group(), R2 = new THREE.Group();
+      for (const [g2, sd] of [[L2, -1], [R2, 1]]) for (let i = 0; i < 3; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6), wm); f.scale.set(1.5 - i * 0.25, 0.07, 0.38); f.position.set(sd * (0.75 - i * 0.08), 0.18 - i * 0.2, 0); f.rotation.z = sd * (0.3 + i * 0.2); g2.add(f); }
+      wings.add(L2, R2); wings.position.set(0, 1.3, -0.22); wings.scale.setScalar(0.01); a.av.add(wings);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 28), gold); halo.rotation.x = Math.PI / 2; halo.position.set(0, 2.1, 0); halo.scale.setScalar(0.01); a.av.add(halo);
+      const ray = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 60, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff3c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); ray.position.set(a.x, 30, a.z); add(ray);
+      say(nm, 'Is that a light? I think I am a little bit dead.'); sfx('magic');
+      await tween(0.9, u => { wings.scale.setScalar(u); halo.scale.setScalar(u); ray.material.opacity = u * 0.35; a.pose({ lz: -0.6 * u, rz: 0.6 * u }); }, u => u);
+      sfx('good'); a.hx = 0;
+      await tween(3.4, u => { a.gy = 0.01 + easeIn(u) * 30; const fl = Math.sin(T * 13) * 0.55; L2.rotation.z = -fl; R2.rotation.z = fl; halo.rotation.z = T * 2; a.yaw += 0.01; if (Math.random() < 0.8) spawn(V(a.x + (Math.random() - 0.5), a.gy + 1 + Math.random(), a.z + (Math.random() - 0.5)), { color: 0xfff0b0, add: true, life: 1.0, a: 0.3, b: 0.05, v: V(0, -1.2, 0) }); }, u => u);
+      a.av.visible = false; a.av.remove(wings); a.av.remove(halo); dropObj(ray); a.gy = 0.01; a.pose(null);
+    } else {
+      const hole = new THREE.Group(), core = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false })), disc = new THREE.Mesh(new THREE.RingGeometry(1.25, 3.1, 56), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), disc2 = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.7, 56), new THREE.MeshBasicMaterial({ color: 0xc86bff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      disc.rotation.x = disc2.rotation.x = 1.15; hole.add(core, disc, disc2); hole.position.copy(H); hole.scale.setScalar(0.01); add(hole);
+      say(nm, 'Oh no. Is that a black hole? That is a black hole.'); sfx('whoosh');
+      const spin = frame(() => { disc.rotation.z = T * 3; disc2.rotation.z = -T * 5; return !hole.parent; });
+      await tween(1.0, u => { hole.scale.setScalar(u); }, easeOut);
+      const st = V(a.x, a.gy, a.z), y0 = a.yaw; a.pose({ lz: -1.4, rz: 1.4 }); sfx('magic');
+      await tween(2.8, u => { const k = u * u; a.x = lerp(st.x, H.x, k); a.z = lerp(st.z, H.z, k); a.gy = lerp(0.01, H.y - 1.0, k); const sc2 = 1 - 0.92 * k; a.av.scale.set(sc2, sc2, sc2); a.yaw = y0 + u * u * 24; a.pitch = u * 5; a.roll = u * 2.5; if (Math.random() < 0.7) { const an = Math.random() * 6.283; spawn(V(H.x + Math.cos(an) * 3, H.y, H.z + Math.sin(an) * 3), { color: 0xffa050, add: true, life: 0.7, a: 0.3, b: 0.05, v: V(-Math.cos(an) * 4, 0, -Math.sin(an) * 4) }); } }, u => u);
+      a.av.visible = false; a.av.scale.set(1, 1, 1); a.pitch = 0; a.roll = 0; a.gy = 0.01; a.pose(null);
+      sfx('boom'); flash('#d9b8ff', 0.45, 0.4);
+      await tween(0.7, u => { hole.scale.setScalar(1 - u); }, easeIn); dropObj(hole); sparks(H, 40, 0xc86bff, 6);
+    }
+  }
   function makePigeon() {
     const g = new THREE.Group(), gray = std(0x8d939e, { roughness: 0.9 }), dk = std(0x4d525c), neck = std(0x3f8f7a, { roughness: 0.3, metalness: 0.4 }), pink = std(0xd9728a), orange = std(0xe89a3a);
     const body = mesh(new THREE.SphereGeometry(0.17, 10, 8), gray, 0, 0, 0, false); body.scale.set(0.95, 0.85, 1.5); g.add(body);
@@ -777,6 +817,7 @@ export function createFinale(env) {
     const win = leaders.length === 1 ? leaders[0] : null;
     { const pl = plan(D.seed, D.jurors, D.cast, win && win.id); facts_.victim = pl.victim; facts_.hat = pl.hat; }
     const losers = D.cast.filter(c => !win || c.id !== win.id).filter(c => !(leaders.length > 1 && leaders.includes(c))).sort((a, b) => (total[a.id] || 0) - (total[b.id] || 0));
+    fateIds = losers.map(l => l.id); fateSeed = Math.abs(hash(String(D.seed)));
     const jimA = makeActor('jim-post', '#86a9d2', { build: 'm', skin: 1, hair: 0, hairColor: 5 }, J.x, J.z, 0.01, Math.PI);
     hostMan.visible = false;
     drawTally(counts, out);
@@ -869,8 +910,7 @@ export function createFinale(env) {
         a.wave = 0; a.pose(null); hush();
         const side = s.x < 0 ? -1 : 1;
         shot(() => ({ p: V(a.x * 0.5 + 6, 3.0, a.z - 6.5), l: V(a.x, 1.4, a.z), fov: 55 }), { rate: 1.8 });
-        a.walk(side * 38, 14, 3.4).catch(() => {}); await sleep(2.5);
-        a.av.visible = false;
+        await doFate(a, fateOf(lo.id), lo.name); a.av.visible = false;
         await jimA.turn(Math.PI, 0.5);
         shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.8 });
         await sleep(0.5);
@@ -1003,6 +1043,81 @@ export function createFinale(env) {
       const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V()]), new THREE.LineBasicMaterial({ color: 0xf0e0b0, fog: false })); rope.frustumCulled = false; add(rope);
       const ropeLen = 11, bow = () => boat.position.clone().addScaledVector(dirV, bl.len / 2 + 2.9);
       jimA.av.visible = false;
+      /* ---- a montage of legendary finale moments ---- */
+      await (async () => {
+        const C = dirV.clone().multiplyScalar(58).addScaledVector(V(dirV.z, 0, -dirV.x), 10), pal = crowd.map(c => c.color), colr = i => pal[i % pal.length] || '#ff8a3a';
+        const lookOf = i => (D.finalists.find(f => f.id === (crowd[i % crowd.length] || {}).id) || {}).look || null;
+        const mk = (i, dx, dz, yaw = 0) => { const a = makeActor('gg' + i + '-' + dx + dz, colr(i), lookOf(i), C.x + dx, C.z + dz, 0.01, yaw); return a; };
+        const WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
+        const cam = (px, py, pz, lx, ly, lz, fov = 55) => shot(() => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }), { cut: true, rate: 2.2 });
+        const props = [], P = o => { add(o); props.push(o); return o; };
+        const clean = a2 => { props.splice(0).forEach(dropObj); (a2 || []).forEach(x => { x.av.visible = false; x.av.scale.set(1, 1, 1); x.pitch = 0; x.roll = 0; x.gy = 0.01; x.bounce = 0; x.cheer = 0; x.pose(null); }); };
+        const bx = (w, h, d, col, x, y, z) => P(mesh(new THREE.BoxGeometry(w, h, d), std(col), WP(x, 0, z).x, y, WP(x, 0, z).z, false));
+        const flameAt = (pos, col = 0xff8a30, until = () => false) => frame(() => { if (Math.random() < 0.8) spawn(pos().clone(), { color: col, add: true, life: 0.55, a: 0.55, b: 0.08, v: V((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4) }); return until(); });
+        const lamps = []; { const sl = new THREE.PointLight(0xfff0d0, 420, 50); sl.position.copy(WP(1, 7, -5)); add(sl); const sl2 = new THREE.PointLight(0xffe0b0, 180, 34); sl2.position.copy(WP(-2, 4, 3)); add(sl2); const am = add(new THREE.AmbientLight(0x9fb4e0, 1.5)); lamps.push(sl, sl2, am); }
+        await title('Greatest finale moments', 'Jim Post presents', 2.4);
+        let n = 0;
+        // 1. the fire-making duel
+        { const a1 = mk(1, -1.5, 0, Math.PI / 2), a2 = mk(2, 1.5, 0, -Math.PI / 2); bx(0.8, 0.25, 0.5, 0x5a3d22, -0.7, 0.13, 0); bx(0.8, 0.25, 0.5, 0x5a3d22, 0.7, 0.13, 0);
+          cam(0, 1.8, -5.5, 0, 0.9, 0, 52); say('Jim Post', 'Final four. Fire-making duel. Burn the rope, take the seat.'); let done = false, fl1 = 0, fl2 = 0;
+          flameAt(() => WP(-0.7, 0.5 + fl1 * 0.5, 0), 0xff8a30, () => done); flameAt(() => WP(0.7, 0.4 + fl2 * 0.2, 0), 0xff8a30, () => done);
+          a1.pose({ rx: -1.2, lx: -1.0 }); a2.pose({ rx: -1.2, lx: -1.0 });
+          await tween(3.0, u => { a1.bounce = Math.abs(Math.sin(u * 60)) * 0.06; a2.bounce = Math.abs(Math.sin(u * 52)) * 0.06; fl1 = u; fl2 = u * 0.3; if (Math.random() < 0.4) sparks(WP(-0.7, 0.4, 0), 2, 0xffe9b0, 2); }, u => u);
+          sfx('good'); a1.cheer = 1; a1.pose(null); a1.cheer = 1; a2.pose({ rx: -0.2, rz: -0.2 }); a2.roll = 0.5; say('Jim Post', 'And the rope burns. Fire represents life. Yours is out.'); await sleep(1.6); done = true; clean([a1, a2]); }
+        // 2. rock draw
+        { const a1 = mk(3, -1.2, 0, Math.PI / 2), a2 = mk(4, 1.2, 0, -Math.PI / 2); cam(0, 1.7, -5, 0, 1.3, 0, 50); say('Jim Post', 'Tie. Rock draw. Black rock goes home.'); sfx('blip');
+          const rw = P(mesh(new THREE.SphereGeometry(0.16, 10, 8), std(0xf0f0f0), WP(-1.2, 0, 0).x, 3, WP(-1.2, 0, 0).z, false)), rb = P(mesh(new THREE.SphereGeometry(0.16, 10, 8), std(0x111111), WP(1.2, 0, 0).x, 3, WP(1.2, 0, 0).z, false));
+          a1.pose({ rx: -2.6 }); a2.pose({ rx: -2.6 }); await tween(1.2, u => { rw.position.y = rb.position.y = 1.2 + 1.4 * easeOut(u); }, u => u); await sleep(0.6);
+          a1.cheer = 1; a1.pose(null); a1.cheer = 1; sfx('win'); a2.pose({ rx: -0.5 }); await tween(0.9, u => { a2.pitch = -u * 1.45; a2.gy = 0.01 + 0.2 * u; }, easeIn); sfx('hit'); smoke(WP(1.2, 0.2, 0), 8); say('Jim Post', 'Ooh. Rough.'); await sleep(1.3); clean([a1, a2]); }
+        // 3. rats and snakes speech
+        { const a1 = mk(5, 0, 0, 0), a2 = mk(6, 2.6, 1.4, -Math.PI / 2), a3 = mk(7, -2.4, 1.2, Math.PI / 2); bx(1.1, 0.6, 1.1, 0x7a5a34, 0, 0.3, 0); a1.gy = 0.62; cam(1.5, 1.9, -6, 0, 1.3, 0.4, 52);
+          const sn = P(new THREE.Group()); for (let i = 0; i < 9; i++) sn.add(mesh(new THREE.SphereGeometry(0.1 - i * 0.004, 8, 6), std(i % 2 ? 0x2d8f3d : 0xc9d83a), -i * 0.15, 0, 0, false)); const rat = P(new THREE.Group()); rat.add(mesh(new THREE.SphereGeometry(0.15, 8, 6), std(0x777777), 0, 0.15, 0, false)); rat.children[0].scale.set(1, 0.8, 1.7); rat.add(mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.4, 5), std(0xd9a3a0), 0, 0.1, -0.35, false)); rat.children[1].rotation.x = Math.PI / 2;
+          say('Jim Post', 'The jury speech. Someone is about to say the S-word and the R-word.'); a1.cheer = 1; let ok = true; frame(() => { sn.position.set(WP(0, 0, 0).x + Math.cos(T * 2) * 2.2, 0.12, WP(0, 0, 0).z - 0.8 + Math.sin(T * 2) * 1.4); sn.rotation.y = -T * 2; sn.children.forEach((c2, i) => { c2.position.z = Math.sin(T * 9 - i) * 0.12; }); rat.position.set(WP(0, 0, 0).x + Math.cos(T * 2.7 + 2) * 1.6, 0, WP(0, 0, 0).z - 1 + Math.sin(T * 2.7 + 2) * 1.0); rat.rotation.y = -T * 2.7 + 2; return !ok; });
+          await sleep(1.4); say('Juror', 'SNAKES! RATS! A WHOLE ZOO OF YOU!'); sfx('hit'); a2.pitch = 0; a3.cheer = 1; await sleep(1.0); a2.walk(WP(6, 0, 5).x, WP(6, 0, 5).z, 5).catch(() => {}); a3.walk(WP(-6, 0, 5).x, WP(-6, 0, 5).z, 5).catch(() => {}); a2.cheer = a3.cheer = 0; await sleep(1.7); ok = false; clean([a1, a2, a3]); }
+        // 4. the eating challenge
+        { const a1 = mk(8, 0, 0, Math.PI), tb = bx(1.5, 0.8, 0.9, 0x8a6a40, 0, 0.4, -0.9); cam(2.6, 1.6, -4, 0, 1.0, -0.4, 52); say('Jim Post', 'Reward challenge. Whoever finishes the plate gets… a sandwich.'); a1.pose({ rx: -1.5, lx: -1.5 });
+          const bug = P(new THREE.Group()); for (let i = 0; i < 4; i++) bug.add(mesh(new THREE.SphereGeometry(0.15, 8, 6), std(i % 2 ? 0xbfd35a : 0x9bb23a), i * 0.2 - 0.3, 0, 0, false)); bug.position.set(WP(0, 0, 0).x, 0.95, WP(0, 0, -0.9).z);
+          await tween(1.8, u => { a1.bounce = Math.abs(Math.sin(u * 40)) * 0.1; a1.pitch = Math.sin(u * 20) * 0.25; bug.scale.setScalar(1 - u * 0.9); bug.rotation.y = u * 20; if (Math.random() < 0.3) spawn(WP(0, 1.5, -0.2), { color: 0x7ad03a, life: 0.9, a: 0.2, b: 0.9, v: V((Math.random() - 0.5), 0.8, (Math.random() - 0.5)), op: 0.7 }); }, u => u);
+          say('Jim Post', 'He looks fine. He looks green. He is green.'); sfx('hurt'); smoke(WP(0, 1.6, 0), 14); await tween(1.2, u => { a1.yaw = Math.PI + u * 12; a1.roll = u * 1.5; a1.gy = 0.01 + u * 0.25; }, easeOut); await sleep(0.6); clean([a1]); }
+        // 5. the endurance perch
+        { const a1 = mk(9, 0, 0, 0); P(mesh(new THREE.CylinderGeometry(0.2, 0.28, 3.2, 10), std(0x8a6a40), WP(0, 0, 0).x, 1.6, WP(0, 0, 0).z, false)); const a2 = mk(10, 2.4, 0.6, -Math.PI / 2); a1.gy = 3.3; cam(5.5, 3.0, -6, 0, 2.5, 0, 55); say('Jim Post', 'Final immunity. Last one standing. Hour nine of a four minute challenge.');
+          a1.pose({ lz: -0.9, rz: 0.9 }); await tween(2.6, u => { a1.roll = Math.sin(u * 22) * 0.05 * (1 + u * 6); a2.cheer = 0; if (Math.random() < 0.35) spawn(WP(-3, 3.2, 0), { color: 0xffffff, add: true, life: 0.7, a: 0.1, b: 0.05, v: V(8, 0, 0), op: 0.5 }); }, u => u);
+          say('Jim Post', 'And a gust of wind. Of course.'); sfx('whoosh'); await tween(1.1, u => { a1.roll = 0.5 + u * 2.2; a1.pitch = u * 3; a1.gy = Math.max(0.01, 3.3 - 12 * u * u); a1.x = WP(0, 0, 0).x + u * 1.6; }, u => u); sfx('hit'); sparks(WP(1.6, 0.2, 0), 20, 0xe8d3a0, 3); smoke(WP(1.6, 0.2, 0), 8); a2.cheer = 1; await sleep(1.3); clean([a1, a2]); }
+        // 6. the medical evacuation
+        { const a1 = mk(11, 0, 0, Math.PI), hel = P(new THREE.Group()); addCrutches(a1); a1.pose({ lz: -0.4, rz: 0.4 }); hel.add(mesh(new THREE.SphereGeometry(1.1, 12, 10), std(0xd24a3a), 0, 0, 0, false)); hel.children[0].scale.set(1.4, 0.9, 0.9); hel.add(mesh(new THREE.CylinderGeometry(0.1, 0.2, 2.6, 8), std(0xd24a3a), -2.2, 0.1, 0, false)); hel.children[1].rotation.z = Math.PI / 2; const rot = new THREE.Group(); rot.position.y = 1.0; for (let i = 0; i < 2; i++) { const bl = mesh(new THREE.BoxGeometry(4.6, 0.04, 0.22), std(0x222222), 0, 0, 0, false); bl.rotation.y = i * Math.PI / 2; rot.add(bl); } hel.add(rot);
+          const rp = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V()]), new THREE.LineBasicMaterial({ color: 0xffffff, fog: false })); rp.frustumCulled = false; P(rp);
+          hel.position.copy(WP(-30, 14, 10)); let hl = true; frame(dt => { rot.rotation.y += dt * 40; const pa = rp.geometry.attributes.position, hp = hel.position; pa.setXYZ(0, hp.x, hp.y - 0.4, hp.z); pa.setXYZ(1, a1.x, a1.gy + 1.7, a1.z); pa.needsUpdate = true; return !hl; });
+          cam(7, 2.4, -7, 0, 4, 0, 62); say('Jim Post', 'Medical! We have a medevac!'); sfx('whoosh'); await tween(2.2, u => { hel.position.lerpVectors(WP(-30, 14, 10), WP(0, 9, 0), easeOut(u)); }, u => u);
+          say('Contestant', 'I am fine! It is just a mosquito bite!'); a1.cheer = 1; await tween(1.8, u => { a1.gy = 0.01 + 6.5 * easeIn(u); hel.position.y = 9 + u * 1.5; a1.roll = Math.sin(u * 10) * 0.1; }, u => u); sfx('good');
+          await tween(1.2, u => { hel.position.copy(WP(0, 10.5, 0)).lerp(WP(30, 20, -12), easeIn(u)); a1.gy = 0.01 + 6.5 * 1 + u * 5; a1.x = hel.position.x; a1.z = hel.position.z; }, u => u); hl = false; clean([a1]); dropObj(hel); }
+        // 7. loved ones
+        { const a1 = mk(12, 0, 0, 0), k1 = mk(13, 6, 0, Math.PI / 2), k2 = mk(14, -6, 1, -Math.PI / 2); k1.av.scale.set(0.6, 0.6, 0.6); k2.av.scale.set(1.12, 1.12, 1.12); cam(0, 1.6, -6.6, 0, 1.2, 0, 56); say('Jim Post', 'Surprise! Loved ones are here.'); a1.cheer = 1; sfx('win'); k1.drive = k2.drive = 14;
+          await tween(1.6, u => { k1.x = WP(6 - 5.2 * u, 0, 0).x; k2.x = WP(-6 + 5.2 * u, 0, 0).x; k1.bounce = Math.abs(Math.sin(u * 30)) * 0.1; k2.bounce = Math.abs(Math.sin(u * 26)) * 0.1; }, u => u); k1.drive = k2.drive = 0; sfx('good');
+          const hh = () => { if (Math.random() < 0.7) spawn(WP((Math.random() - 0.5) * 3, 2.6, (Math.random() - 0.5) * 1.5), { color: 0xff5a8a, add: true, life: 1.4, a: 0.35, b: 0.2, v: V(0, 1.1, 0) }); };
+          await tween(2.4, u => { k1.gy = 0.01 + Math.abs(Math.sin(u * 12)) * 0.5; a1.yaw = u * 18; k2.yaw = Math.PI * 2 + u * 10; hh(); }, u => u); say('Contestant', 'You came all this way?! I am on a beach!'); await sleep(0.9); clean([a1, k1, k2]); }
+        // 8. the hidden immunity idol dig
+        { const a1 = mk(15, 0, 0, Math.PI), mound = P(mesh(new THREE.SphereGeometry(0.7, 10, 6), std(0x6b4a2a), WP(0, 0, 0).x, 0.05, WP(0, 0, -1.2).z, false)); mound.scale.set(1.2, 0.35, 1); cam(2.5, 1.7, -5, 0, 0.8, -0.6, 54); say('Jim Post', 'A hidden immunity idol! Someone found a clue!'); a1.pose({ rx: -0.7, lx: -0.7 }); a1.z = WP(0, 0, -0.4).z;
+          await tween(2.0, u => { a1.pitch = 0.5 + Math.abs(Math.sin(u * 30)) * 0.4; if (Math.random() < 0.5) spawn(WP((Math.random() - 0.5) * 0.8, 0.4, -1), { color: 0x8a6a40, life: 0.6, a: 0.12, b: 0.08, v: V((Math.random() - 0.5) * 2, 3, (Math.random() - 0.5)), g: -9 }); }, u => u);
+          a1.pitch = 0; const idol = P(mesh(new THREE.ConeGeometry(0.16, 0.5, 8), new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0xffa000, emissiveIntensity: 0.8, metalness: 0.9, roughness: 0.2 }), WP(0, 0, 0).x, 0.3, WP(0, 0, -1.2).z, false)); sfx('magic'); sparks(WP(0, 0.5, -1.2), 40, 0xffd24a, 3); a1.cheer = 1;
+          await tween(1.2, u => { idol.position.y = 0.3 + u * 1.5; idol.rotation.y = u * 14; }, easeOut);
+          const sg = P(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.5), signMat('FAKE', '#b00020', '#ffffff', 256, 90, 60))); sg.position.copy(WP(0, 2.5, -1.2)); sfx('hurt'); say('Jim Post', 'It is a painted rock. It has always been a painted rock.'); sparks(idol.position, 18, 0x999999, 2); await sleep(2.0); clean([a1]); }
+        // 9. the bitter juror
+        { const a1 = mk(16, 0, 0, Math.PI), a2 = mk(17, 0, 4.2, 0); bx(0.8, 1.1, 0.5, 0x6b4a2a, 0, 0.55, -0.6); cam(4.5, 1.9, -1.5, 0, 1.4, 2, 54); say('Jim Post', 'Jury questions. This one has been saving it up since day four.'); a1.cheer = 1; await tween(1.8, u => { a1.bounce = Math.abs(Math.sin(u * 30)) * 0.12; }, u => u);
+          say('Juror', 'YOU BETRAYED ME! AND YOU ATE MY GRANOLA!'); sfx('hit'); const shoe = P(mesh(new THREE.BoxGeometry(0.28, 0.14, 0.12), std(0x3a2a1a), WP(0, 0, 0).x, 1.8, WP(0, 0, -0.2).z, false)); a1.cheer = 0; a1.pose({ rx: -2.6 });
+          await tween(0.9, u => { shoe.position.lerpVectors(WP(0, 1.8, -0.2), WP(0, 1.7, 4.0), u); shoe.position.y += Math.sin(u * Math.PI) * 1.2; shoe.rotation.z = u * 30; }, u => u); sfx('hurt'); sparks(WP(0, 1.7, 4.0), 12, 0xffffff, 3);
+          await tween(1.0, u => { a2.pitch = -u * 1.4; a2.gy = 0.01 + 0.15 * u; a2.z = WP(0, 0, 4.2).z + u * 1.2; }, easeOut); await sleep(0.9); clean([a1, a2]); }
+        // 10. the puzzle that fights back
+        { const a1 = mk(18, 0, 0, Math.PI); const tb = bx(2.0, 0.7, 1.2, 0x8a6a40, 0, 0.35, -1.0); cam(-3.6, 1.8, -4.2, 0, 0.9, -0.5, 52); say('Jim Post', 'Final challenge. Sixty minutes. You have placed one piece. It is upside down.');
+          const pcs = []; for (let i = 0; i < 12; i++) pcs.push(P(mesh(new THREE.BoxGeometry(0.22, 0.04, 0.22), std([0xff4d6d, 0x4dd2ff, 0xffe14d, 0x7dff6b][i % 4]), WP(-0.7 + (i % 6) * 0.28, 0, 0).x, 0.74, WP(0, 0, -1.2 + Math.floor(i / 6) * 0.3).z, false))); a1.pose({ rx: -1.3, lx: -1.3 });
+          await tween(1.8, u => { a1.pitch = Math.sin(u * 18) * 0.15; }, u => u); sfx('whoosh'); say('Jim Post', 'Aaand there goes the wind.');
+          const vs = pcs.map(() => V((Math.random() - 0.3) * 7, 3 + Math.random() * 5, (Math.random() - 0.5) * 6)); await tween(1.6, u => { pcs.forEach((p3, i) => { p3.position.x += vs[i].x * 0.016; p3.position.z += vs[i].z * 0.016; p3.position.y = Math.max(0.1, 0.74 + vs[i].y * u - 9 * u * u); p3.rotation.set(u * 12 + i, u * 9, 0); }); }, u => u);
+          a1.pose(null); a1.pitch = 0; a1.roll = 0; sfx('hurt'); await tween(0.5, u => { a1.roll = -u * 0.5; }, u => u); await sleep(0.8); clean([a1]); }
+        // 11. back from Extinction
+        { const a1 = mk(19, 0, 0, Math.PI); a1.gy = -2.4; const pit = P(mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.04, 20), std(0x000000), WP(0, 0, 0).x, 0.03, WP(0, 0, 0).z, false)); cam(3, 1.6, -5, 0, 1.2, 0, 54); say('Jim Post', 'Wait. Someone is coming back from Extinction.'); sfx('boom'); flash('#ffffff', 0.35, 0.3);
+          a1.pose({ lz: -1.5, rz: 1.5 }); a1.av.visible = true; await tween(2.4, u => { a1.gy = -2.4 + 2.41 * easeOut(u); if (Math.random() < 0.5) spawn(WP((Math.random() - 0.5) * 1.5, 0.2, (Math.random() - 0.5) * 1.5), { color: 0x8a6a40, life: 0.7, a: 0.15, b: 0.1, v: V(0, 3, 0), g: -8 }); }, u => u);
+          sfx('win'); a1.cheer = 1; smoke(WP(0, 0.4, 0), 14); sparks(WP(0, 1.4, 0), 30, 0xffe9b0, 4); say('Returnee', 'Did I miss anything?'); await sleep(1.8); clean([a1]); }
+        lamps.forEach(dropObj); hush();
+      })();
       // Jim calls everybody to the boat
       shot(() => ({ p: V(4, 3.4, 8), l: V(shore.x * 0.5, 1.5, shore.z * 0.5), fov: 60 }), { cut: true });
       await title('Everybody to the boat!', '', 2.2);
@@ -1026,20 +1141,38 @@ export function createFinale(env) {
         for (const [r2, c2] of [[52, 0xfff2d0], [61, 0xfff2d0]]) { const L2 = new THREE.PointLight(c2, 60, 34); L2.position.set(q0, 7, r2); course.add(L2); }
         const people = [...crowd, win ? { id: win.id + '-c', color: win.color, look: (D.finalists.find(f => f.id === win.id) || {}).look, win: true } : null].filter(Boolean);
         const N = people.length, seatPos = i => { const sp = bl.seats[i]; return sp ? { q: sp[0], r: 74 + sp[2] } : { q: -0.8, r: 74 }; };
-        const heading = (s) => { const a = PT(s + 0.4, cq(s + 0.4)), b = PT(s - 0.4, cq(s - 0.4)); return Math.atan2(a.x - b.x, a.z - b.z); };
-        const cq = s => { const k = clamp((s - 30) / 14, 0, 1); return Math.sin(s * 0.3) * 4.5 * (1 - k) + q0 * k; };
+        // the Congo path: out through the real gate in the bamboo fence (east side), then round to the course entrance
+        const cpts = [V(-14, 0, 0), V(-4, 0, 0), V(5, 0, 0), V(12, 0, 0), V(18.5, 0, 0), V(24, 0, 4), V(25, 0, 12), V(23, 0, 22), PT(36, q0).clone().setY(0), PT(41, q0).clone().setY(0), PT(44.5, q0).clone().setY(0)];
+        const cvC = new THREE.CatmullRomCurve3(cpts, false, 'centripetal'), LC = cvC.getLength(), SOFF = 14;
+        const P = s => cvC.getPointAt(clamp((s + SOFF) / LC, 0, 1));
+        const heading = s => { const t = cvC.getTangentAt(clamp((s + SOFF) / LC, 0.001, 0.999)); return Math.atan2(t.x, t.z); };
         // spawn the Congo line, dancing in place
         const acts = people.map((p, i) => { const a = makeActor('cg-' + p.id, p.color, p.look, 0, 0, 0.01, 0, MAIN_SC(), true); a.drive = 11; a.pose({ rx: -1.4, lx: -1.4, rz: -0.25, lz: 0.25 }); a.swingL = a.swingR = false; return a; });
         function MAIN_SC() { return curScene; }
+        { let k = 0; acts.forEach((a, i) => { const fa = fateOf(people[i].id); if (fa && !people[i].win) { a.fate = fa; a.tj = T + 2.2 + k * 1.7; k++; } }); }
         let sL = 5; const GAP = 1.15;
-        const put2 = () => acts.forEach((a, i) => { const s = sL - i * GAP, pp = PT(s, cq(s)); a.x = pp.x; a.z = pp.z; a.yaw = heading(s) + Math.sin(T * 5 + i) * 0.28; a.bounce = Math.abs(Math.sin(T * 10 + i * 0.7)) * 0.07; a.roll = Math.sin(T * 5 + i) * 0.1; if (i === 0) a.cheer = 1; });
+        const FALL = 1.5;
+        const put2 = () => acts.forEach((a, i) => {
+          const s = sL - i * GAP, pp = P(s); a.x = pp.x; a.z = pp.z; a.yaw = heading(s) + Math.sin(T * 5 + i) * 0.28; a.bounce = Math.abs(Math.sin(T * 10 + i * 0.7)) * 0.07; a.roll = Math.sin(T * 5 + i) * 0.1; if (i === 0) a.cheer = 1;
+          if (a.fate && !a.landed) {   // the snuffed are tossed back out of the sky into the line
+            const tt = T - a.tj; if (tt < 0) { a.av.visible = false; return; }
+            if (!a.fx0) { a.fx0 = 1; a.av.visible = true; sfx('whoosh');
+              if (a.fate === 'hole') { const hp = V(pp.x, 17, pp.z), g2 = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 10), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false })), r2 = new THREE.Mesh(new THREE.RingGeometry(1.2, 2.6, 40), new THREE.MeshBasicMaterial({ color: 0xc86bff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); r2.rotation.x = 1.2; g2.add(r2); g2.position.copy(hp); add(g2); a.hole = g2; }
+              if (a.fate === 'angel') { const wm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.5 }), wg = new THREE.Group(); for (const sd of [-1, 1]) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6), wm); f.scale.set(1.5, 0.07, 0.4); f.position.set(sd * 0.75, 1.4, -0.25); f.rotation.z = sd * 0.4; wg.add(f); } a.av.add(wg); a.wg = wg; }
+              a.tr = true; }
+            if (tt < FALL) { const k = tt / FALL; a.gy = 0.01 + 17 * (1 - k * k); a.pitch = (1 - k) * 10; a.roll = (1 - k) * 3; a.bounce = 0;
+              if (a.wg) a.wg.children.forEach((f, j) => { f.rotation.z = (j ? 1 : -1) * (0.4 + Math.sin(T * 16) * 0.5); });
+              if (a.fate === 'explode' && Math.random() < 0.8) smoke(V(a.x, a.gy + 1, a.z), 1); }
+            else { a.landed = 1; a.gy = 0.01; a.pitch = 0; a.roll = 0; sfx('hit'); sparks(V(a.x, 0.3, a.z), 14, 0xe8d3a0, 3); smoke(V(a.x, 0.2, a.z), 6); if (a.wg) { a.av.remove(a.wg); a.wg = null; sparks(V(a.x, 1.4, a.z), 20, 0xffffff, 3); } if (a.hole) { dropObj(a.hole); a.hole = null; sparks(V(a.x, 17, a.z), 20, 0xc86bff, 4); } }
+          }
+        });
         put2(); sfx('magic');
-        const camF = () => ({ p: PT(sL - 9, cq(sL - 9) + 8, 3.6), l: PT(sL - 3, cq(sL - 3), 1.3), fov: 64 });
+        const camF = () => { const bp = P(sL - 9), tt = cvC.getTangentAt(clamp((sL - 9 + SOFF) / LC, 0.001, 0.999)), lp = P(sL - 3); return { p: V(bp.x + tt.z * 8, 3.6, bp.z - tt.x * 8), l: V(lp.x, 1.3, lp.z), fov: 64 }; };
         shot(camF, { cut: true, rate: 2.6 });
         frame(() => { put2(); return conga; });
         let conga = false; sfx('blip');
         say('Jim Post', 'Everybody grab a waist. This is a Congo line.'); await sleep(2.0);
-        await tween(9.0, u => { sL = lerp(5, 44.5, ease(u * 0.92 + 0.04 * u)); }, u => u);
+        await tween(12.0, u => { sL = lerp(5, LC - SOFF, ease(u * 0.92 + 0.04 * u)); }, u => u);
         conga = true; hush(); acts.forEach(a => { a.cheer = 0; a.roll = 0; a.bounce = 0; a.drive = 0; a.mv = 0; a.pitch = 0; a.av.visible = false; });
         // the course: one after another, in rapid succession
         const GAPT = 1.0, DUR = 12.8, ct0 = T, runners = people.map((p, i) => { const a = makeActor('ob-' + p.id, p.color, p.look, 0, 0, 0.01, yawB, curScene, true); a.av.visible = false; return a; });
