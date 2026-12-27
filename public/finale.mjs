@@ -860,7 +860,7 @@ export function createFinale(env) {
       shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
       await sleep(3.0);
       const llama = makeLlama(); llama.position.set(-30, 0, -3); llama.rotation.y = 0; sc.add(llama); let llamaGo = false; frame(dt => { if (llamaGo && llama.position.x < 30) { llama.position.x += dt * 5; llama.rotation.z = Math.sin(T * 9) * 0.03; } return curScene !== sc && curScene !== MAIN; });
-      const lines = ['Good evening, New York! I have been awake since the island.', 'I was hit by a coconut tonight, and I forgive the coconut.', 'I am announcing my run for Mayor of Pizza.', 'I would like to thank the shark. The shark knows why.', 'Now follow me, everyone. Lady Liberty has news!'];
+      const lines = ['Good evening, New York! I have been awake since the island.', 'I was hit by a coconut tonight, and I forgive the coconut.', 'I would like to thank the shark. The shark knows why.', 'Now follow me, everyone. Lady Liberty has news!'];
       let lu = [];
       const tape = async () => {
         if (!legends) return;
@@ -906,7 +906,7 @@ export function createFinale(env) {
         say('Jim Post', 'Fine. Different question. Who wants to see the Statue of Liberty?'); lu.forEach(a => { a.cheer = 1; a.leg = null; a.gy = a.gy; }); shot(() => ({ p: V(0, 6.8, 31), l: V(0, 2.4, -1.5), fov: 56 }), { rate: 1.6, raw: true }); sfx('good'); await sleep(2.6);
         say('Producer', 'Nobody is going anywhere. Wait, what is that light?'); sfx('magic'); await sleep(1.6); prod.av.visible = false;
       };
-      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { if (i === 2) { await tape(); await lineup(); } say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 4; n++) sparks(V((n - 1.5) * 6, 16, 6), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n], 9); }
+      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { if (i === 2) { await lineup(); } say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 3 ? 1 : 0; await sleep(2.6); }
       say('Jim Post', 'MIC DROP.'); mic.rotation.z = 1.5; mic.position.y = 0.1; sparks(V(0, 0.5, 4.4), 50, 0xffe08a, 6); sfx('boom'); hit('impact'); await sleep(1.4);
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 3.4, 24, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xaaffcc, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.position.set(jim.x, 12, jim.z); sc.add(beam);
       const sauc = makeUfo(); sauc.scale.setScalar(3.2); sauc.position.set(jim.x, 24, jim.z); sc.add(sauc); frame(() => { sauc.rotation.y += 0.05; return curScene !== sc && curScene !== MAIN; });
@@ -1172,12 +1172,12 @@ export function createFinale(env) {
         const lookOf = i => (D.finalists.find(f => f.id === (crowd[i % crowd.length] || {}).id) || {}).look || null;
         const mk = (i, dx, dz, yaw = 0) => { const a = makeActor('gg' + i + '-' + dx + dz, colr(i), lookOf(i), C.x + dx, C.z + dz, 0.01, yaw); return a; };
         const WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
-        const cam = (px, py, pz, lx, ly, lz, fov = 55) => { if (tv) { tv.fn = () => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }); tv.cut = true; if (tv.main) shot(tv.fn, { cut: true, rate: 2.2 }); } };
+        const cam = (px, py, pz, lx, ly, lz, fov = 55) => { if (!tv) shot(() => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }), { cut: true, rate: 2.2 }); else { tv.fn = () => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }); tv.cut = true; if (tv.main) shot(tv.fn, { cut: true, rate: 2.2 }); } };
         const props = [], P = o => { add(o); props.push(o); return o; };
         const clean = a2 => { props.splice(0).forEach(dropObj); (a2 || []).forEach(x => { x.av.visible = false; x.av.scale.set(1, 1, 1); x.pitch = 0; x.roll = 0; x.gy = 0.01; x.bounce = 0; x.cheer = 0; x.pose(null); }); };
         const bx = (w, h, d, col, x, y, z) => P(mesh(new THREE.BoxGeometry(w, h, d), std(col), WP(x, 0, z).x, y, WP(x, 0, z).z, false));
         const flameAt = (pos, col = 0xff8a30, until = () => false) => frame(() => { if (Math.random() < 0.8) spawn(pos().clone(), { color: col, add: true, life: 0.55, a: 0.55, b: 0.08, v: V((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4) }); return until(); });
-        const lamps = [], lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 1.7 + 0.3; } });
+        const lamps = [], lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * (tv ? 1.7 : 2.6) + (tv ? 0.3 : 0.6); } });
         await title('Greatest finale moments', 'Jim Post presents', 2.4);
         let n = 0;
         // 1. the fire-making duel
@@ -1291,6 +1291,7 @@ export function createFinale(env) {
           all.forEach(a => { a.leg = null; a.swingL = a.swingR = true; }); await sleep(0.8); clean(all); }
         lit.forEach(([o, v]) => { o.intensity = v; }); hush();
       } finally { curScene = prevCS; } };
+      await legends();   // the greatest finale moments play here, on the island, before everyone boards
       // Jim calls everybody to the boat
       shot(() => ({ p: V(4, 3.4, 8), l: V(shore.x * 0.5, 1.5, shore.z * 0.5), fov: 60 }), { cut: true });
       await title('Everybody to the boat!', '', 2.2);
