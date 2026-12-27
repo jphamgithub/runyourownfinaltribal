@@ -205,7 +205,7 @@ export function createFinale(env) {
     if (tv && tv.fn && env.renderTo) {   // the giant screen: a second camera filming the island
       const q = tv.fn();
       if (tv.cut) { tv.pos.copy(q.p); tv.look.copy(q.l); tv.fov = q.fov || 55; tv.cut = false; } else { const k = 1 - Math.exp(-dt * 2.2); tv.pos.lerp(q.p, k); tv.look.lerp(q.l, k); tv.fov += ((q.fov || 55) - tv.fov) * k; }
-      tv.cam.position.copy(tv.pos); tv.cam.lookAt(tv.look); tv.cam.fov = tv.fov; tv.cam.updateProjectionMatrix(); env.renderTo(MAIN, tv.cam, tv.rt);
+      tv.cam.position.copy(tv.pos); tv.cam.lookAt(tv.look); tv.cam.fov = tv.fov; tv.cam.updateProjectionMatrix(); if (!tv.main) { let ok = false; try { ok = env.renderTo(MAIN, tv.cam, tv.rt); } catch (e) { ok = false; } if (ok === false || ++tv.n === 20 && env.probe && env.probe(tv.rt) === false) { tv.main = true; tv.cut = true; setScene(MAIN); } }
     }
   }
 
@@ -870,26 +870,40 @@ export function createFinale(env) {
         say('Jim Post', 'Roll the tape. The greatest finale moments of all time!'); sfx('good'); hit('impact'); jim.cheer = 1;
         shot(() => ({ p: V(0, 7.5, 21), l: V(0, 10.5, -6), fov: 58 }), { rate: 1.6, raw: true });
         await tween(1.5, u => { tvG.position.y = lerp(28, 11.5, u); }, ease);
-        tv = { rt: tvRT, cam: new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 900), pos: V(), look: V(), fov: 55, fn: null, cut: true };
-        try { await legends(); } finally { tv = null; }
+        tv = { rt: tvRT, cam: new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 900), pos: V(), look: V(), fov: 55, fn: null, cut: true, n: 0, main: false };
+        frame(() => { if (tv && tv.main && tv.fn && !tv.shown) { tv.shown = true; shot(tv.fn, { cut: true, rate: 2.2 }); } return !tv; });   // fallback: no screen, film it straight
+        const tv0 = tv; try { await legends(); } finally { if (tv0.main) { setScene(sc); } tv = null; }
         await tween(1.1, u => { tvG.position.y = lerp(11.5, 28, u); }, ease); sc.remove(tvG); tvRT.dispose(); jim.cheer = 0;
         shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
       };
       // the line-up: Jim grills a random player, a producer steps in
       const lineup = async () => {
-        const cast = (data.cast || []).slice(0, 7); if (cast.length < 2) return;
+        const info = id => (data.cast || []).find(c => c.id === id) || {};
+        const fin = (data.finalists || []).slice(0, 4).map(f => ({ id: f.id, name: f.name || info(f.id).name, color: f.color || info(f.id).color || '#ff8a3a', look: f.look }));
+        const jur = (data.jurors || []).slice(0, 13).map(j => ({ id: j.id, name: j.name || info(j.id).name, color: j.color || info(j.id).color || '#8aa0ff', look: j.look || (data.finalists.find(f => f.id === j.id) || {}).look }));
+        if (fin.length + jur.length < 2) return;
         dancers.forEach(d => { d.av.visible = false; });
-        const lookOf = id => (data.finalists.find(f => f.id === id) || {}).look || null;
-        // a made-up stand-in joins the line (never a real player) and gets the awkward question
-        const standIn = { id: 'stand-in', name: 'Stan D. Inn', color: '#9aa3b0' }, all8 = [...cast.slice(0, 3), standIn, ...cast.slice(3)];
-        all8.forEach((c, i) => { const a = mk('m-lu' + i, c.color, -7 + i * (14 / Math.max(1, all8.length - 1)), 1.4, sc, c === standIn ? { build: 's', skin: 3, hair: 2, hairColor: 2 } : lookOf(c.id)); a.yaw = 0; a.cheer = 1; a.name = c.name; lu.push(a); });
-        const pick = standIn, pa = lu[3];
-        say('Announcer', 'Tonight, the jury and the finalists, live on stage!'); sfx('win'); shot(() => ({ p: V(0, 3.2, 17), l: V(0, 2.2, 1.4), fov: 60 }), { rate: 2, raw: true }); await sleep(2.4);
-        lu.forEach(a => { a.cheer = 0; }); jim.walk(pa.x, 5.2, 3.0).catch(() => {}); shot(() => ({ p: V(pa.x * 0.6, 2.6, 12), l: V(pa.x, 2.0, 2.5), fov: 48 }), { rate: 2.4, raw: true }); await sleep(3.2);
+        // a made-up stand-in sits with the jury (never a real player) and gets the awkward question
+        const standIn = { id: 'stand-in', name: 'Stan D. Inn', color: '#9aa3b0', look: { build: 's', skin: 3, hair: 2, hairColor: 2 } };
+        jur.splice(Math.min(1, jur.length), 0, standIn);
+        // bench-style seating: finalists on a front bench, the jury on two tiered benches behind
+        const wood = std(0x7a4a26), riser = std(0x3a1c20), rows = [jur.slice(0, Math.ceil(jur.length / 2)), jur.slice(Math.ceil(jur.length / 2))];
+        const furn = []; const mkb = (w, h, d, m, x, y, z) => { const o = mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z, false); sc.add(o); furn.push(o); return o; };
+        mkb(9, 0.55, 1.1, wood, 0, 0.28, 0.9); mkb(9, 0.9, 0.12, wood, 0, 0.9, 0.35);
+        mkb(15, 0.9, 2.1, riser, 0, 0.45, -2.3); mkb(15, 0.55, 1.0, wood, 0, 1.18, -2.0); mkb(15, 0.9, 0.12, wood, 0, 1.8, -2.7);
+        mkb(15, 1.8, 2.1, riser, 0, 0.9, -4.5); mkb(15, 0.55, 1.0, wood, 0, 2.08, -4.2); mkb(15, 0.9, 0.12, wood, 0, 2.7, -4.9);
+        const sgn = (t, x, y, z, w) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.19), signMat(t, '#7a1020', '#ffe3a0', 512, 96, 52, '#ffe3a0')); m.position.set(x, y, z); sc.add(m); furn.push(m); };
+        sgn('THE JURY', 0, 5.6, -5.6, 5); sgn('FINAL FOUR', 0, 1.9, 1.5, 3.4);
+        const seat = (c, x, z, base) => { const a = mk('m-lu' + lu.length, c.color, x, z, sc, c.look || null); a.yaw = 0; a.gy = base + 0.4; a.leg = [-1.45, -1.45]; a.name = c.name; a.cheer = 1; lu.push(a); return a; };
+        fin.forEach((c, i) => seat(c, fin.length === 1 ? 0 : -3.3 + i * (6.6 / (fin.length - 1)), 0.9, 0));
+        rows.forEach((r, ri) => r.forEach((c, i) => { const a = seat(c, r.length === 1 ? 0 : -6.4 + i * (12.8 / (r.length - 1)), ri ? -4.2 : -2.0, ri ? 1.62 : 0.9); if (c === standIn) a.stan = true; }));
+        const pa = lu.find(a => a.stan), pick = standIn;
+        say('Announcer', 'Tonight, the jury and the finalists, live on stage!'); sfx('win'); shot(() => ({ p: V(0, 6.8, 31), l: V(0, 2.4, -1.5), fov: 56 }), { rate: 1.6, raw: true }); await sleep(3.4);
+        lu.forEach(a => { a.cheer = 0; }); jim.walk(pa.x * 0.8, 4.2, 3.0).catch(() => {}); shot(() => ({ p: V(pa.x * 0.5, 4.2, 20), l: V(pa.x * 0.7, 1.9, -1.0), fov: 50 }), { rate: 1.8, raw: true }); await sleep(3.4);
         say('Jim Post', 'Stan. Are you anorexic? What is the deal?'); sfx('blip'); await sleep(3.4);
-        const prod = mk('m-prod', '#222831', 14, 7, sc, { build: 'm', skin: 2, hair: 1, hairColor: 1 }); prod.yaw = -Math.PI / 2; prod.walk(pa.x + 2.2, 6.2, 2.4).catch(() => {}); await sleep(2.6);
+        const prod = mk('m-prod', '#222831', 14, 7, sc, { build: 'm', skin: 2, hair: 1, hairColor: 1 }); prod.yaw = -Math.PI / 2; prod.walk(pa.x * 0.8 + 2.2, 5.6, 2.4).catch(() => {}); await sleep(2.6);
         say('Producer', 'Cut! Jim, we cannot ask those kinds of questions.'); sfx('hit'); prod.wave = 1; await sleep(2.6);
-        say('Jim Post', 'Fine. Different question. Who wants to see the Statue of Liberty?'); lu.forEach(a => { a.cheer = 1; }); sfx('good'); await sleep(2.6);
+        say('Jim Post', 'Fine. Different question. Who wants to see the Statue of Liberty?'); lu.forEach(a => { a.cheer = 1; a.leg = null; a.gy = a.gy; }); shot(() => ({ p: V(0, 6.8, 31), l: V(0, 2.4, -1.5), fov: 56 }), { rate: 1.6, raw: true }); sfx('good'); await sleep(2.6);
         say('Producer', 'Nobody is going anywhere. Wait, what is that light?'); sfx('magic'); await sleep(1.6); prod.av.visible = false;
       };
       jim.cheer = 0; for (let i = 0; i < lines.length; i++) { if (i === 2) { await tape(); await lineup(); } say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 4; n++) sparks(V((n - 1.5) * 6, 16, 6), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n], 9); }
@@ -1158,7 +1172,7 @@ export function createFinale(env) {
         const lookOf = i => (D.finalists.find(f => f.id === (crowd[i % crowd.length] || {}).id) || {}).look || null;
         const mk = (i, dx, dz, yaw = 0) => { const a = makeActor('gg' + i + '-' + dx + dz, colr(i), lookOf(i), C.x + dx, C.z + dz, 0.01, yaw); return a; };
         const WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
-        const cam = (px, py, pz, lx, ly, lz, fov = 55) => { if (tv) { tv.fn = () => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }); tv.cut = true; } };
+        const cam = (px, py, pz, lx, ly, lz, fov = 55) => { if (tv) { tv.fn = () => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }); tv.cut = true; if (tv.main) shot(tv.fn, { cut: true, rate: 2.2 }); } };
         const props = [], P = o => { add(o); props.push(o); return o; };
         const clean = a2 => { props.splice(0).forEach(dropObj); (a2 || []).forEach(x => { x.av.visible = false; x.av.scale.set(1, 1, 1); x.pitch = 0; x.roll = 0; x.gy = 0.01; x.bounce = 0; x.cheer = 0; x.pose(null); }); };
         const bx = (w, h, d, col, x, y, z) => P(mesh(new THREE.BoxGeometry(w, h, d), std(col), WP(x, 0, z).x, y, WP(x, 0, z).z, false));
