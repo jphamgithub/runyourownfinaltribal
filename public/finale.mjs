@@ -26,7 +26,7 @@ export function createFinale(env) {
 
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
-  let shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
+  let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
   const NEXT = { read: 'losers', losers: 'winner', winner: 'boat', boat: 'globe', globe: 'nyc', nyc: 'party', party: 'wave', wave: 'park', park: null };
   let saved = null, data = null, dbgInfo = null, opts_ = {}; const facts_ = { victim: null, hat: null };
@@ -202,6 +202,11 @@ export function createFinale(env) {
       if (cutNow) { cine.pos.copy(s.p); cine.look.copy(s.l); cine.fov = fov; cutNow = false; }
       else { const k = 1 - Math.exp(-dt * shotRate); cine.pos.lerp(s.p, k); cine.look.lerp(s.l, k); cine.fov += (fov - cine.fov) * k; }
     }
+    if (tv && tv.fn && env.renderTo) {   // the giant screen: a second camera filming the island
+      const q = tv.fn();
+      if (tv.cut) { tv.pos.copy(q.p); tv.look.copy(q.l); tv.fov = q.fov || 55; tv.cut = false; } else { const k = 1 - Math.exp(-dt * 2.2); tv.pos.lerp(q.p, k); tv.look.lerp(q.l, k); tv.fov += ((q.fov || 55) - tv.fov) * k; }
+      tv.cam.position.copy(tv.pos); tv.cam.lookAt(tv.look); tv.cam.fov = tv.fov; tv.cam.updateProjectionMatrix(); env.renderTo(MAIN, tv.cam, tv.rt);
+    }
   }
 
   const abort = () => {
@@ -238,6 +243,42 @@ export function createFinale(env) {
     const pole = mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4, 6), std(0xb8b8b8), 0, 1.6, len / 2 + 0.8); g.add(pole);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshBasicMaterial({ color: 0xff7a1a, side: THREE.DoubleSide })); flag.position.set(0.55, 2.4, len / 2 + 0.8); g.add(flag);
     g.userData = { len, seats, flag }; return g;
+  }
+
+  /* ---- two close-ups for the flight across America ---- */
+  function skyScene(top, bot, fogCol, fogD) {
+    const sc = new THREE.Scene(), c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, top); gr.addColorStop(0.62, bot); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; sc.background = t; sc.fog = new THREE.FogExp2(fogCol, fogD); return sc;
+  }
+  function makeGoldenGate() {
+    const g = new THREE.Group(), org = std(0xc0392b, { roughness: 0.5, metalness: 0.35 }), dk = std(0x8f2a20), HW = 46, TH = 50, DY = 15, END = 112;
+    for (const sx of [-1, 1]) {
+      const x = sx * HW; for (const lz of [-4.4, 4.4]) g.add(mesh(new THREE.BoxGeometry(2.4, TH, 2.2), org, x, TH / 2, lz));
+      for (let k = 0; k < 6; k++) g.add(mesh(new THREE.BoxGeometry(1.7, 1.7, 10.8), org, x, 11 + k * 7.6, 0)); g.add(mesh(new THREE.BoxGeometry(3, 2.2, 11.6), org, x, TH + 0.6, 0));
+    }
+    g.add(mesh(new THREE.BoxGeometry(END * 2, 1.1, 10), org, 0, DY, 0)); g.add(mesh(new THREE.BoxGeometry(END * 2, 1.7, 9.2), dk, 0, DY - 1.4, 0));
+    for (const sx of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(14, 16, 14), std(0xb9b2a8), sx * (END + 3), 6, 0));
+    const cy = x => { const ax = Math.abs(x); return ax <= HW ? DY + 1.6 + (TH - DY - 1.6) * Math.pow(x / HW, 2) : TH - (TH - DY - 1.6) * ((ax - HW) / (END - HW)); };
+    for (const z of [-5.3, 5.3]) {
+      const pts = []; for (let x = -END; x <= END; x += 4) pts.push(V(x, cy(x), z)); g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.38, 6), org));
+      for (let x = -END + 4; x < END; x += 4) { if (Math.abs(Math.abs(x) - HW) < 2.2) continue; const y = cy(x), h = y - DY; g.add(mesh(new THREE.BoxGeometry(0.1, h, 0.1), dk, x, DY + h / 2, z)); }
+    }
+    return g;
+  }
+  function makeLock() {
+    const g = new THREE.Group(), conc = std(0xb8b4aa), floor = std(0x6f6a60), W = 14, wall = (z0, z1, top) => { for (const sx of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(5, top + 6, z1 - z0), conc, sx * (W / 2 + 2.5), (top - 6) / 2, (z0 + z1) / 2)); };
+    g.add(mesh(new THREE.BoxGeometry(W + 10, 1, 220), floor, 0, -6.5, 30)); wall(-70, 30, 12); wall(30, 130, 14);
+    const wm = new THREE.MeshStandardMaterial({ color: 0x2f9fb0, transparent: true, opacity: 0.93, roughness: 0.15 });
+    const water = (z0, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(W, 1, z1 - z0), wm); m.position.z = (z0 + z1) / 2; g.add(m); return m; };
+    const setW = (m, top) => { m.scale.y = top + 6; m.position.y = -6 + (top + 6) / 2; };
+    const lower = water(-70, -22), chamber = water(-18, 18), lake = water(22, 130); setW(lower, 0); setW(chamber, 0); setW(lake, 8);
+    const gate = z => { const m = mesh(new THREE.BoxGeometry(W, 22, 1.4), std(0x5c6b78, { metalness: 0.5, roughness: 0.5 }), 0, 4, z); g.add(m); return m; };
+    const g1 = gate(-20), g2 = gate(20);
+    for (let i = 0; i < 90; i++) { const a = Math.random() * 6.28, r = 24 + Math.random() * 90, hh = 6 + Math.random() * 14; const t = mesh(new THREE.ConeGeometry(4 + Math.random() * 5, hh, 7), std([0x2f7a38, 0x276a30, 0x3a8a3e][i % 3]), Math.cos(a) * r * 1.4, hh / 2 - 6, Math.sin(a) * r * 1.2 + 30); g.add(t); }
+    const mules = []; for (const sx of [-1, 1]) { const m = mesh(new THREE.BoxGeometry(2.2, 1.8, 3.4), std(0xd9a21a), sx * (W / 2 + 2.5), 12.9, -30); g.add(m); mules.push(m); }
+    const ship = new THREE.Group(); ship.add(mesh(new THREE.BoxGeometry(11, 3.4, 52), std(0x23395a), 0, 1.7, 0)); const cols = [0xe8503a, 0x3a8ee8, 0xf0c030, 0x4cb860, 0xe8e8e8];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let l = 0; l < 3; l++) ship.add(mesh(new THREE.BoxGeometry(2.3, 2.1, 6.2), std(cols[(r + c * 2 + l) % 5]), (c - 1.5) * 2.5, 4.4 + l * 2.2, -17 + r * 7.2)); ship.add(mesh(new THREE.BoxGeometry(9, 8, 6), std(0xf2f2ee), 0, 6, 21)); ship.position.set(30, 8, 80); ship.rotation.y = Math.PI; g.add(ship);
+    g.userData = { lower, chamber, lake, g1, g2, setW, mules, ship }; return g;
   }
   function makeJetski() {
     const g = new THREE.Group(), yel = std(0xffc21a, { roughness: 0.4 }), blk = std(0x22252a);
@@ -703,7 +744,7 @@ export function createFinale(env) {
     }
   }
   const lightsFor = (sc, sky, hemi = 0xffd2a0, dir = 0xffc890) => { sc.background = new THREE.Color(sky); sc.add(new THREE.HemisphereLight(hemi, 0x2a3350, 1.7)); const d = new THREE.DirectionalLight(dir, 2.2); d.position.set(-30, 40, 30); sc.add(d); };
-  async function montage() {
+  async function montage(legends) {
     const rnd = rngOf('montage'), mk = (id, col, x, z, sc, look = null) => makeActor(id, col, look, x, z, 0.01, Math.PI, sc);
     const go = sc => { setScene(sc); curScene = sc; hostMan.visible = false; };
     const caps = [];
@@ -725,12 +766,12 @@ export function createFinale(env) {
       await fadeTo('#fff', 0, 0.5); sfx('whoosh');
       shot(() => ({ p: V(jim.x - 6, 2.4, jim.z + 7), l: V(jim.x, 1.7, jim.z - 3), fov: 56 }), { cut: true, rate: 3.2, raw: true });
       say('Jim Post', 'New York City. Nobody here has heard of a torch snuffing.');
-      frame(dt => { taxi.position.z -= dt * 22; if (taxi.position.z < -80) taxi.position.z = 60; if (Math.abs(taxi.position.z - jim.z) < 7 && Math.abs(taxi.position.z) < 40 && !caps.honk) { caps.honk = 1; sfx('bad'); } return curScene !== sc; });
+      frame(dt => { taxi.position.z -= dt * 22; if (taxi.position.z < -80) taxi.position.z = 60; if (Math.abs(taxi.position.z - jim.z) < 7 && Math.abs(taxi.position.z) < 40 && !caps.honk) { caps.honk = 1; sfx('bad'); } return curScene !== sc && curScene !== MAIN; });
       jim.walk(7.8, -18, 3.4).catch(() => {});
       const pig = []; for (let i = 0; i < 12; i++) { const b = makePigeon(); sc.add(b); pig.push(b); }
       const gpig = []; for (let i = 0; i < 7; i++) { const b = makePigeon(); b.scale.setScalar(1.15); b.position.set(7.6 + (i % 3) * 0.9, 0.2, 24 - i * 3.1); b.rotation.y = i * 2.1; sc.add(b); gpig.push(b); b.userData.wings.forEach(w => { w.rotation.z = 0.05; }); }
       const skate = new THREE.Group(); skate.add(mesh(new THREE.BoxGeometry(0.5, 0.08, 1.4), std(0x3b6fe0), 0, 0.2, 0, false)); const r2 = makeRat(); r2.scale.setScalar(0.42); r2.position.y = 0.25; r2.rotation.y = Math.PI / 2; skate.add(r2); skate.position.set(5.6, 0, 80); sc.add(skate);
-      frame(dt => { pig.forEach((b, i) => { const a = T * 1.8 + i * 0.55; b.position.set(jim.x + Math.cos(a) * (2 + i * 0.15), 3.2 + Math.sin(T * 3 + i) * 0.5 + i * 0.12, jim.z + Math.sin(a) * (2 + i * 0.15)); b.rotation.set(0.1, Math.atan2(-Math.sin(a), Math.cos(a)) + Math.PI / 2 * 0 + 0, Math.sin(T * 2 + i) * 0.25); b.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a)); const fl = Math.sin(T * 22 + i * 1.7) * 0.9; b.userData.wings[0].rotation.z = fl; b.userData.wings[1].rotation.z = -fl; }); gpig.forEach((b, i) => { b.position.y = 0.2 - Math.max(0, Math.sin(T * 5 + i * 2)) * 0.02; b.rotation.x = Math.max(0, Math.sin(T * 5 + i * 2)) * 0.35; const sc2 = Math.hypot(b.position.x - jim.x, b.position.z - jim.z); if (sc2 < 6 && !b.userData.fly) b.userData.fly = T; if (b.userData.fly) { const k = T - b.userData.fly; b.position.y = 0.2 + k * 3; b.position.z -= 0.15; b.rotation.x = 0; const fl2 = Math.sin(T * 24 + i) * 0.9; b.userData.wings[0].rotation.z = fl2; b.userData.wings[1].rotation.z = -fl2; } }); if (skate.position.z < 79) skate.position.z -= dt * 16; return curScene !== sc; });
+      frame(dt => { pig.forEach((b, i) => { const a = T * 1.8 + i * 0.55; b.position.set(jim.x + Math.cos(a) * (2 + i * 0.15), 3.2 + Math.sin(T * 3 + i) * 0.5 + i * 0.12, jim.z + Math.sin(a) * (2 + i * 0.15)); b.rotation.set(0.1, Math.atan2(-Math.sin(a), Math.cos(a)) + Math.PI / 2 * 0 + 0, Math.sin(T * 2 + i) * 0.25); b.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a)); const fl = Math.sin(T * 22 + i * 1.7) * 0.9; b.userData.wings[0].rotation.z = fl; b.userData.wings[1].rotation.z = -fl; }); gpig.forEach((b, i) => { b.position.y = 0.2 - Math.max(0, Math.sin(T * 5 + i * 2)) * 0.02; b.rotation.x = Math.max(0, Math.sin(T * 5 + i * 2)) * 0.35; const sc2 = Math.hypot(b.position.x - jim.x, b.position.z - jim.z); if (sc2 < 6 && !b.userData.fly) b.userData.fly = T; if (b.userData.fly) { const k = T - b.userData.fly; b.position.y = 0.2 + k * 3; b.position.z -= 0.15; b.rotation.x = 0; const fl2 = Math.sin(T * 24 + i) * 0.9; b.userData.wings[0].rotation.z = fl2; b.userData.wings[1].rotation.z = -fl2; } }); if (skate.position.z < 79) skate.position.z -= dt * 16; return curScene !== sc && curScene !== MAIN; });
       await sleep(2.0); say('Jim Post', 'Pigeons. They are following me. They KNOW.'); sfx('pop'); await sleep(2.0);
       say('Jim Post', 'I am walking here! I am WALKING here!'); sfx('hit'); jim.cheer = 0; skate.position.z = jim.z + 26; await sleep(2.2);
       say('Jim Post', 'A rat. On a skateboard. Eating a whole pizza. Sure.'); sfx('good'); await sleep(2.6); hush();
@@ -747,7 +788,7 @@ export function createFinale(env) {
       }
       for (let z = -6; z <= 6; z += 3) sc.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.7, 8), std(0xd8d8e0, { metalness: 0.8, roughness: 0.2 }), 0, 1.35, z, false));
       const streaks = []; for (let i = 0; i < 26; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: [0xffd98a, 0xffffff, 0xff9a5a][i % 3], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); const sx = i % 2 ? 1 : -1; sp.scale.set(0.5, 0.18, 1); sp.position.set(sx * 2.4, 1.2 + rnd() * 1.2, -12 + rnd() * 24); sc.add(sp); streaks.push(sp); }
-      frame(dt => { streaks.forEach(s => { s.position.z += dt * 26; if (s.position.z > 12) s.position.z = -12; }); return curScene !== sc; });
+      frame(dt => { streaks.forEach(s => { s.position.z += dt * 26; if (s.position.z > 12) s.position.z = -12; }); return curScene !== sc && curScene !== MAIN; });
       const rat = makeRat(); rat.scale.setScalar(0.45); rat.position.set(-1.25, 0.8, 3.2); rat.rotation.y = Math.PI / 2; sc.add(rat);
       const pax = []; for (let i = 0; i < 4; i++) { const p = mk('m-s' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9'][i], (i % 2 ? 0.6 : -0.6), -5 + i * 3.2, sc); p.yaw = Math.PI * (i % 2); pax.push(p); }
       const jim = mk('m-jim2', '#86a9d2', 0, -8.4, sc, JIM_LOOK); jim.yaw = 0;
@@ -755,7 +796,7 @@ export function createFinale(env) {
       let sway = 0; shot(() => { sway += 0.016; return { p: V(0.45 + Math.sin(T * 5) * 0.03, 1.8 + Math.sin(T * 9) * 0.02, jim.z - 4.6), l: V(0, 1.4, jim.z + 3), fov: 64 }; }, { cut: true, rate: 4, raw: true });
       say('Jim Post', 'Fares are a mystery. Mind the gap.'); jim.walk(0, -1.2, 2.6).catch(() => {}); await sleep(2.6);
       say('Jim Post', 'That rat is eating my seat. And my pizza.'); sfx('pop'); await sleep(2.2);
-      frame(() => { tl.intensity = Math.random() < 0.08 ? 20 : 120; return curScene !== sc; });
+      frame(() => { tl.intensity = Math.random() < 0.08 ? 20 : 120; return curScene !== sc && curScene !== MAIN; });
       flash('#ffffff', 0.7, 0.5); sfx('boom'); say('Conductor', 'Next stop: absolutely everywhere. Please enjoy the chaos.');
       pax.forEach(p => { p.cheer = 1; }); await sleep(2.6);
       rat.visible = true; await sleep(0.5); hush();
@@ -769,17 +810,17 @@ export function createFinale(env) {
       cityBlocks(sc, rnd, 10, -140, 16, 30);
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(26, 5), signMat('MADISON SQUARE GARDEN', '#101535', '#ffd36a', 640, 128, 60, '#ffd36a')); sign.position.set(0, 4.2, 6); sc.add(sign); sc.add(mesh(new THREE.BoxGeometry(0.5, 4, 0.5), std(0x333344), -12, 2, 5.8, false), mesh(new THREE.BoxGeometry(0.5, 4, 0.5), std(0x333344), 12, 2, 5.8, false));
       const beams = []; for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 2.6, 90, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); b.position.set(-24 + i * 16, 40, -10); sc.add(b); beams.push(b); }
-      frame(() => { beams.forEach((b, i) => { b.rotation.z = Math.sin(T * 0.9 + i * 1.7) * 0.5; b.rotation.x = Math.cos(T * 0.7 + i) * 0.3; }); return curScene !== sc; });
+      frame(() => { beams.forEach((b, i) => { b.rotation.z = Math.sin(T * 0.9 + i * 1.7) * 0.5; b.rotation.x = Math.cos(T * 0.7 + i) * 0.3; }); return curScene !== sc && curScene !== MAIN; });
       const fans = []; for (let i = 0; i < 14; i++) { const f = mk('m-f' + i, ['#e2574c', '#4c9be2', '#58b368', '#c27ad9', '#f2a03d'][i % 5], (i % 2 ? 1 : -1) * (3 + Math.floor(i / 2) * 1.1), 14 - Math.floor(i / 2) * 1.0, sc); f.yaw = (i % 2 ? -1 : 1) * 0.5; f.cheer = 1; f.ph = rnd() * 6; fans.push(f); }
       const jim = mk('m-jim3', '#86a9d2', 0, 36, sc, JIM_LOOK); jim.yaw = Math.PI;
       await fadeTo('#000', 0, 0.3); sfx('whoosh'); title('Madison Square Garden', '', 1.8).catch(() => {});
       shot(() => ({ p: V(jim.x + 5, 4.0, jim.z + 14), l: V(0, 6, -4), fov: 60 }), { cut: true, rate: 2.4, raw: true });
       say('Jim Post', 'Madison Square Garden! The fans. The lights. The hot dogs.'); jim.walk(0, 8, 4.2).catch(() => {}); await sleep(3.2);
       say('Fans', 'JIM! JIM! JIM!'); sfx('win'); fans.forEach(f => { f.bounce = 0; });
-      frame(() => { fans.forEach((f, i) => { f.bounce = Math.abs(Math.sin(T * 6 + i)) * 0.18; }); return curScene !== sc; });
+      frame(() => { fans.forEach((f, i) => { f.bounce = Math.abs(Math.sin(T * 6 + i)) * 0.18; }); return curScene !== sc && curScene !== MAIN; });
       shot(() => ({ p: V(0, 5.5, 36), l: V(0, 4.5, 0), fov: 60 }), { rate: 1.6, raw: true }); jim.cheer = 1;
       const shirts = []; for (let i = 0; i < 12; i++) { const m = mesh(new THREE.BoxGeometry(0.4, 0.4, 0.1), std([0xe2574c, 0x4c9be2, 0xf2c230, 0x58b368][i % 4]), 0, 2, 6, false); m.userData = { vx: (rnd() - 0.5) * 14, vy: 9 + rnd() * 5, vz: -6 + rnd() * 20, t: i * 0.18 }; sc.add(m); shirts.push(m); }
-      frame(dt => { for (const m of shirts) { const u = m.userData; if ((u.t -= dt) > 0) { m.visible = false; continue; } m.visible = true; u.vy -= 14 * dt; m.position.x += u.vx * dt; m.position.y = Math.max(0.2, m.position.y + u.vy * dt); m.position.z += u.vz * dt; m.rotation.x += dt * 8; m.rotation.y += dt * 5; } return curScene !== sc; });
+      frame(dt => { for (const m of shirts) { const u = m.userData; if ((u.t -= dt) > 0) { m.visible = false; continue; } m.visible = true; u.vy -= 14 * dt; m.position.x += u.vx * dt; m.position.y = Math.max(0.2, m.position.y + u.vy * dt); m.position.z += u.vz * dt; m.rotation.x += dt * 8; m.rotation.y += dt * 5; } return curScene !== sc && curScene !== MAIN; });
       say('Jim Post', 'T-SHIRT CANNONS! And I am the T-shirt!'); sfx('hit');
       for (let i = 0; i < 6; i++) setTimeout(() => { if (curScene === sc && live) { sparks(V(-16 + i * 6.4, 14, -12), 40, [0xffd966, 0xff5a8a, 0x66d9ff][i % 3], 14); sfx('boom'); } }, 350 * i / speed);
       await tween(2.4, u => { jim.gy = Math.sin(u * Math.PI) * 6; jim.yaw = Math.PI + u * Math.PI * 6; }, u => u); jim.gy = 0; jim.yaw = Math.PI; sfx('win'); await sleep(0.8); hush();
@@ -813,20 +854,49 @@ export function createFinale(env) {
       shot(() => ({ p: V(0, 3.4, 20), l: V(0, 5.5, 0), fov: 62 }), { cut: true, rate: 2, raw: true });
       // the curtains part and the line dances
       tween(1.6, u => { curL.position.x = lerp(-7, -22, u); curR.position.x = lerp(7, 22, u); }, u => u).catch(() => {});
-      frame(() => { dancers.forEach((d, i) => { d.bounce = Math.max(0, Math.sin(T * 7)) * 0.3; d.cheer = Math.sin(T * 7) > -0.3 ? 1 : 0; }); crowd.forEach((a, i) => { a.bounce = 0; }); return curScene !== sc; });
+      frame(() => { dancers.forEach((d, i) => { d.bounce = Math.max(0, Math.sin(T * 7)) * 0.3; d.cheer = Math.sin(T * 7) > -0.3 ? 1 : 0; }); crowd.forEach((a, i) => { a.bounce = 0; }); return curScene !== sc && curScene !== MAIN; });
       say('Announcer', 'Ladies and gentlemen… Mr. Jim Post!'); sfx('good'); await sleep(2.2);
       jim.walk(0, 4.4, 3.4).then(() => { jim.turn(0, 0.4).catch(() => {}); }).catch(() => {});
       shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
       await sleep(3.0);
-      const llama = makeLlama(); llama.position.set(-30, 0, -3); llama.rotation.y = 0; sc.add(llama); let llamaGo = false; frame(dt => { if (llamaGo && llama.position.x < 30) { llama.position.x += dt * 5; llama.rotation.z = Math.sin(T * 9) * 0.03; } return curScene !== sc; });
+      const llama = makeLlama(); llama.position.set(-30, 0, -3); llama.rotation.y = 0; sc.add(llama); let llamaGo = false; frame(dt => { if (llamaGo && llama.position.x < 30) { llama.position.x += dt * 5; llama.rotation.z = Math.sin(T * 9) * 0.03; } return curScene !== sc && curScene !== MAIN; });
       const lines = ['Good evening, New York! I have been awake since the island.', 'I was hit by a coconut tonight, and I forgive the coconut.', 'I am announcing my run for Mayor of Pizza.', 'I would like to thank the shark. The shark knows why.', 'Now follow me, everyone. Lady Liberty has news!'];
-      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 4; n++) sparks(V((n - 1.5) * 6, 16, 6), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n], 9); }
+      let lu = [];
+      const tape = async () => {
+        if (!legends) return;
+        const tvRT = new THREE.WebGLRenderTarget(Q() >= 1 ? 800 : 512, Q() >= 1 ? 450 : 288), tvG = new THREE.Group();
+        tvG.add(mesh(new THREE.BoxGeometry(25.4, 14.6, 0.8), std(0x0b0b10), 0, 0, -0.5, false), new THREE.Mesh(new THREE.PlaneGeometry(24, 13.5), new THREE.MeshBasicMaterial({ map: tvRT.texture, toneMapped: false })));
+        tvG.position.set(0, 28, -6); sc.add(tvG);
+        say('Jim Post', 'Roll the tape. The greatest finale moments of all time!'); sfx('good'); hit('impact'); jim.cheer = 1;
+        shot(() => ({ p: V(0, 7.5, 21), l: V(0, 10.5, -6), fov: 58 }), { rate: 1.6, raw: true });
+        await tween(1.5, u => { tvG.position.y = lerp(28, 11.5, u); }, ease);
+        tv = { rt: tvRT, cam: new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 900), pos: V(), look: V(), fov: 55, fn: null, cut: true };
+        try { await legends(); } finally { tv = null; }
+        await tween(1.1, u => { tvG.position.y = lerp(11.5, 28, u); }, ease); sc.remove(tvG); tvRT.dispose(); jim.cheer = 0;
+        shot(() => ({ p: V(jim.x * 0.4, 3.0, jim.z + 9.5), l: V(jim.x, 1.7, jim.z), fov: 52 }), { rate: 2.2, raw: true });
+      };
+      // the line-up: Jim grills a random player, a producer steps in
+      const lineup = async () => {
+        const cast = (data.cast || []).slice(0, 8); if (cast.length < 2) return;
+        dancers.forEach(d => { d.av.visible = false; });
+        const lookOf = id => (data.finalists.find(f => f.id === id) || {}).look || null;
+        cast.forEach((c, i) => { const a = mk('m-lu' + i, c.color, -7 + i * (14 / Math.max(1, cast.length - 1)), 1.4, sc, lookOf(c.id)); a.yaw = 0; a.cheer = 1; a.name = c.name; lu.push(a); });
+        const pick = cast[Math.floor(rnd() * cast.length)], pa = lu[cast.indexOf(pick)];
+        say('Announcer', 'Tonight, the jury and the finalists, live on stage!'); sfx('win'); shot(() => ({ p: V(0, 3.2, 17), l: V(0, 2.2, 1.4), fov: 60 }), { rate: 2, raw: true }); await sleep(2.4);
+        lu.forEach(a => { a.cheer = 0; }); jim.walk(pa.x, 5.2, 3.0).catch(() => {}); shot(() => ({ p: V(pa.x * 0.6, 2.6, 12), l: V(pa.x, 2.0, 2.5), fov: 48 }), { rate: 2.4, raw: true }); await sleep(3.2);
+        say('Jim Post', pick.name + '. Is it true you hid the idol in your sock? What is the deal?'); sfx('blip'); await sleep(3.4);
+        const prod = mk('m-prod', '#222831', 14, 7, sc, { build: 'm', skin: 2, hair: 1, hairColor: 1 }); prod.yaw = -Math.PI / 2; prod.walk(pa.x + 2.2, 6.2, 2.4).catch(() => {}); await sleep(2.6);
+        say('Producer', 'Cut! Jim, we cannot ask questions like that.'); sfx('hit'); prod.wave = 1; await sleep(2.6);
+        say('Jim Post', 'Fine. Different question. Who wants to see the Statue of Liberty?'); lu.forEach(a => { a.cheer = 1; }); sfx('good'); await sleep(2.6);
+        say('Producer', 'Nobody is going anywhere. Wait, what is that light?'); sfx('magic'); await sleep(1.6); prod.av.visible = false;
+      };
+      jim.cheer = 0; for (let i = 0; i < lines.length; i++) { if (i === 2) { await tape(); await lineup(); } say('Jim Post', lines[i]); if (i === 1) { llamaGo = true; } if (i === 2) { sfx('win'); hit('impact'); } else sfx(i % 2 ? 'pop' : 'good'); jim.wave = i % 2 ? 0 : 1; jim.cheer = i === 4 ? 1 : 0; await sleep(2.6); if (i === 2) for (let n = 0; n < 4; n++) sparks(V((n - 1.5) * 6, 16, 6), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][n], 9); }
       say('Jim Post', 'MIC DROP.'); mic.rotation.z = 1.5; mic.position.y = 0.1; sparks(V(0, 0.5, 4.4), 50, 0xffe08a, 6); sfx('boom'); hit('impact'); await sleep(1.4);
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 3.4, 24, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xaaffcc, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.position.set(jim.x, 12, jim.z); sc.add(beam);
-      const sauc = makeUfo(); sauc.scale.setScalar(3.2); sauc.position.set(jim.x, 24, jim.z); sc.add(sauc); frame(() => { sauc.rotation.y += 0.05; return curScene !== sc; });
+      const sauc = makeUfo(); sauc.scale.setScalar(3.2); sauc.position.set(jim.x, 24, jim.z); sc.add(sauc); frame(() => { sauc.rotation.y += 0.05; return curScene !== sc && curScene !== MAIN; });
       shot(() => ({ p: V(0, 5, 22), l: V(jim.x, jim.gy + 4, jim.z), fov: 62 }), { rate: 2, raw: true });
-      say('Jim Post', 'Oh no. Not again. Take me to the HARBOR!'); sfx('magic'); await tween(0.8, u => { beam.material.opacity = u * 0.5; }, u => u);
-      await tween(2.6, u => { jim.gy = u * u * 17; jim.yaw += 0.35; }, u => u);
+      say('Jim Post', 'Oh no. Not again. Everybody, to the HARBOR!'); sfx('magic'); await tween(0.8, u => { beam.material.opacity = u * 0.5; }, u => u);
+      await tween(2.6, u => { jim.gy = u * u * 17; jim.yaw += 0.35; lu.forEach((a, i) => { a.gy = u * u * (15 + i * 0.4); a.yaw += 0.3; a.cheer = 1; }); }, u => u);
       hush(); mood(3); hit('riser'); flash('#ffffff', 0.9, 1);
     }
   }
@@ -1054,6 +1124,7 @@ export function createFinale(env) {
     mood(2);
     const castIds = [...D.cast.map(c => c.id)], jurors = D.jurors;
     let boat, jet, jimSeat, wTorchActor = null;
+    let legends = null;
     if (at('boat')) {
       stageNow = 'boat';
       const dirV = V(0.6, 0, 0.8).normalize(), yawB = Math.atan2(dirV.x, dirV.z);
@@ -1072,17 +1143,17 @@ export function createFinale(env) {
       const ropeLen = 11, bow = () => boat.position.clone().addScaledVector(dirV, bl.len / 2 + 2.9);
       jimA.av.visible = false;
       /* ---- a montage of legendary finale moments ---- */
-      await (async () => {
+      legends = async () => { const prevCS = curScene; curScene = MAIN; try {
         const C = dirV.clone().multiplyScalar(58).addScaledVector(V(dirV.z, 0, -dirV.x), 10), pal = crowd.map(c => c.color), colr = i => pal[i % pal.length] || '#ff8a3a';
         const lookOf = i => (D.finalists.find(f => f.id === (crowd[i % crowd.length] || {}).id) || {}).look || null;
         const mk = (i, dx, dz, yaw = 0) => { const a = makeActor('gg' + i + '-' + dx + dz, colr(i), lookOf(i), C.x + dx, C.z + dz, 0.01, yaw); return a; };
         const WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
-        const cam = (px, py, pz, lx, ly, lz, fov = 55) => shot(() => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }), { cut: true, rate: 2.2 });
+        const cam = (px, py, pz, lx, ly, lz, fov = 55) => { if (tv) { tv.fn = () => ({ p: WP(px, py, pz), l: WP(lx, ly, lz), fov }); tv.cut = true; } };
         const props = [], P = o => { add(o); props.push(o); return o; };
         const clean = a2 => { props.splice(0).forEach(dropObj); (a2 || []).forEach(x => { x.av.visible = false; x.av.scale.set(1, 1, 1); x.pitch = 0; x.roll = 0; x.gy = 0.01; x.bounce = 0; x.cheer = 0; x.pose(null); }); };
         const bx = (w, h, d, col, x, y, z) => P(mesh(new THREE.BoxGeometry(w, h, d), std(col), WP(x, 0, z).x, y, WP(x, 0, z).z, false));
         const flameAt = (pos, col = 0xff8a30, until = () => false) => frame(() => { if (Math.random() < 0.8) spawn(pos().clone(), { color: col, add: true, life: 0.55, a: 0.55, b: 0.08, v: V((Math.random() - 0.5) * 0.4, 1.6, (Math.random() - 0.5) * 0.4) }); return until(); });
-        const lamps = [], lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.6 + 0.6; } });
+        const lamps = [], lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 1.7 + 0.3; } });
         await title('Greatest finale moments', 'Jim Post presents', 2.4);
         let n = 0;
         // 1. the fire-making duel
@@ -1195,7 +1266,7 @@ export function createFinale(env) {
           await tween(1.2, u => { all.forEach((a, i) => { a.gy = 0.01 + Math.abs(Math.sin(u * Math.PI * 2)) * 0.9; a.yaw = Math.PI + u * 6.28 * (i % 2 ? 1 : -1); a.leg = [-0.9 * Math.sin(u * 12), 0.9 * Math.sin(u * 12)]; }); sparks(WP((Math.random() - 0.5) * 4, 0.2, 1), 1, 0xe8d3a0, 2); }, u => u);
           all.forEach(a => { a.leg = null; a.swingL = a.swingR = true; }); await sleep(0.8); clean(all); }
         lit.forEach(([o, v]) => { o.intensity = v; }); hush();
-      })();
+      } finally { curScene = prevCS; } };
       // Jim calls everybody to the boat
       shot(() => ({ p: V(4, 3.4, 8), l: V(shore.x * 0.5, 1.5, shore.z * 0.5), fov: 60 }), { cut: true });
       await title('Everybody to the boat!', '', 2.2);
@@ -1370,9 +1441,8 @@ export function createFinale(env) {
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x66aaff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.scale.set(17, 17, 1); halo.position.z = -1; gs.add(halo);
       const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe08a, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })); marker.scale.set(0.9, 0.9, 1); marker.position.set(0, 0, 5.25); gs.add(marker);
       const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); mk.rotation.x = Math.PI / 2; mk.position.set(0, 0, 5.12); gs.add(mk);
-      // a true great-circle flight from the island to New York City (40.7 N, 74.0 W)
-      const route = [], N = 120, A0 = dirOf(100, 2), A1 = dirOf(-74.0, 40.7), om = Math.acos(clamp(A0.dot(A1), -1, 1));
-      for (let i = 0; i <= N; i++) { const u = easeOut(i / N), v = A0.clone().multiplyScalar(Math.sin((1 - u) * om)).addScaledVector(A1, Math.sin(u * om)).divideScalar(Math.sin(om)); route.push([Math.atan2(-v.z, v.x) * 180 / Math.PI, Math.asin(clamp(v.y, -1, 1)) * 180 / Math.PI]); }
+      // a trip with a few wrong turns: Fiji, then San Francisco (by accident), the Panama Canal, and finally New York City
+      const gcRoute = (lo0, la0, lo1, la1, N) => { const r = [], A0 = dirOf(lo0, la0), A1 = dirOf(lo1, la1), om = Math.acos(clamp(A0.dot(A1), -1, 1)); for (let i = 0; i <= N; i++) { const u = i / N, v = A0.clone().multiplyScalar(Math.sin((1 - u) * om)).addScaledVector(A1, Math.sin(u * om)).divideScalar(Math.sin(om)); r.push([Math.atan2(-v.z, v.x) * 180 / Math.PI, Math.asin(clamp(v.y, -1, 1)) * 180 / Math.PI]); } return r; };
       // for the fun of it: a flying saucer circling the planet, and a comet
       const ufo = makeUfo(), ufoGlow = ufo.userData.glow; gs.add(ufo);
       const comet = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); comet.scale.set(1.6, 0.35, 1); gs.add(comet);
@@ -1383,16 +1453,63 @@ export function createFinale(env) {
       setScene(gs); curScene = gs; hostMan.visible = false;
       const gCam = { d: 18 };
       shot(() => ({ p: V(0, 0, gCam.d), l: V(0, 0, 0), fov: 45 }), { cut: true, raw: true });
-      title('Around the world', 'From the island to New York City', 3.0).catch(() => {});
+      title('Around the world', 'Fiji to New York City. Eventually.', 3.0).catch(() => {});
       await fadeTo('#000', 0, 0.8); sfx('whoosh');
       const qx = new THREE.Quaternion(), qy = new THREE.Quaternion();
       const orient = (lon, lat) => { qy.setFromAxisAngle(V(0, 1, 0), -Math.PI / 2 - lon * Math.PI / 180); qx.setFromAxisAngle(V(1, 0, 0), lat * Math.PI / 180); globe.quaternion.copy(qx).multiply(qy); };
-      await tween(9.5, u => {
-        const f = u * N, i = Math.min(N - 1, Math.floor(f)), k = f - i, a = route[i], b = route[i + 1], lon = lerp(a[0], b[0], k), lat = lerp(a[1], b[1], k);
-        orient(lon, lat); mk.scale.setScalar(clamp(gCam.d / 18, 0.3, 1)); marker.scale.setScalar(0.9 * clamp(gCam.d / 14, 0.4, 1)); gCam.d = u < 0.7 ? lerp(18, 13, u / 0.7) : lerp(13, 6.4, ease((u - 0.7) / 0.3));
-        const pp = []; for (let j = 0; j <= i; j++) { const d = dirOf(route[j][0], route[j][1]).multiplyScalar(5.03); pp.push(d.x, d.y, d.z); } const d = dirOf(lon, lat).multiplyScalar(5.03); pp.push(d.x, d.y, d.z);
-        trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); marker.material.opacity = 0.7 + Math.sin(T * 9) * 0.3;
-      }, u => u);
+      const placeC = document.createElement('canvas'); placeC.width = 512; placeC.height = 96; const placeX = placeC.getContext('2d'), placeT = new THREE.CanvasTexture(placeC); placeT.colorSpace = THREE.SRGBColorSpace;
+      const place = new THREE.Sprite(new THREE.SpriteMaterial({ map: placeT, transparent: true, depthTest: false, opacity: 0 })); place.scale.set(4.6, 0.86, 1); place.position.set(0, 1.05, 5.4); gs.add(place);
+      const showPlace = t => { placeX.clearRect(0, 0, 512, 96); placeX.font = '800 50px Georgia, serif'; placeX.textAlign = 'center'; placeX.textBaseline = 'middle'; placeX.fillStyle = '#fff'; placeX.shadowColor = '#000'; placeX.shadowBlur = 10; placeX.fillText(t, 256, 48); placeT.needsUpdate = true; place.material.opacity = 1; };
+      const trailPrev = [], globeShot = () => shot(() => ({ p: V(0, 0, gCam.d), l: V(0, 0, 0), fov: 45 }), { cut: true, raw: true });
+      const leg = async (r, dur, d0, d1, d2) => {
+        const N2 = r.length - 1;
+        await tween(dur, u => {
+          const f = u * N2, i = Math.min(N2 - 1, Math.floor(f)), k = f - i, a = r[i], b = r[i + 1], lon = lerp(a[0], b[0], k), lat = lerp(a[1], b[1], k);
+          orient(lon, lat); gCam.d = u < 0.6 ? lerp(d0, d1, u / 0.6) : lerp(d1, d2, ease((u - 0.6) / 0.4)); mk.scale.setScalar(clamp(gCam.d / 18, 0.3, 1)); marker.scale.setScalar(0.9 * clamp(gCam.d / 14, 0.4, 1));
+          const pp = trailPrev.slice(); for (let j = 0; j <= i; j++) { const d = dirOf(r[j][0], r[j][1]).multiplyScalar(5.03); pp.push(d.x, d.y, d.z); } const d = dirOf(lon, lat).multiplyScalar(5.03); pp.push(d.x, d.y, d.z);
+          trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); marker.material.opacity = 0.7 + Math.sin(T * 9) * 0.3;
+        }, ease);
+        r.forEach(([lo, la]) => { const d = dirOf(lo, la).multiplyScalar(5.03); trailPrev.push(d.x, d.y, d.z); });
+      };
+      const people = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
+      const makeCrewBoat = () => { const bt = makeBoat(Math.max(4, people.length)), bl2 = bt.userData; people.forEach((p, i) => { const sp = bl2.seats[i]; if (!sp) return; const av = makeAvatar(p.id + '-g', p.color, (D.finalists.find(f => f.id === p.id) || {}).look || p.look, 'player', true); av.position.set(...sp); bt.add(av); }); return bt; };
+      const toMini = async sc => { await fadeTo('#000', 1, 0.6); setScene(sc); curScene = sc; };
+      const toGlobe = async () => { await fadeTo('#000', 1, 0.5); setScene(gs); curScene = gs; globeShot(); await fadeTo('#000', 0, 0.6); };
+      // 1. Fiji towards California...
+      showPlace('FIJI'); say('Jim Post', 'Next stop, California!'); await sleep(0.8); place.material.opacity = 0;
+      await leg(gcRoute(178, -17.7, -122.4, 37.8, 90), 6.0, 18, 12, 5.8);
+      showPlace('SAN FRANCISCO'); sfx('hit'); say('Jim Post', 'That is not Los Angeles. Why is that bridge orange?'); await sleep(1.8); place.material.opacity = 0;
+      // 2. ...and straight under the Golden Gate Bridge
+      { const sc = skyScene('#3d5a98', '#f7b27a', 0xe3a98a, 0.0042); sc.add(new THREE.HemisphereLight(0xffd9b0, 0x34405a, 1.7)); const dl = new THREE.DirectionalLight(0xffc890, 2.6); dl.position.set(-80, 40, -120); sc.add(dl);
+        const water = makeWater(); water.position.y = -0.2; sc.add(water); frame(() => { water.userData.mat.uniforms.uT.value = T; return !live || curScene !== sc; });
+        const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd59a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sun.scale.set(170, 170, 1); sun.position.set(-130, 34, -330); sc.add(sun);
+        sc.add(makeGoldenGate()); for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) { const hill = mesh(new THREE.SphereGeometry(1, 16, 10), std([0x5b7a3a, 0x6b7a3e, 0x7a7a46, 0x4f6e38][i]), sx * (150 + i * 40), 0, -60 + i * 70, false); hill.scale.set(70 + i * 12, 34 + i * 9, 70); sc.add(hill); }
+        for (let i = 0; i < 26; i++) sc.add(mesh(new THREE.BoxGeometry(5 + Math.random() * 6, 8 + Math.random() * 22, 5 + Math.random() * 5), std(0xe9dcd0), 150 + Math.random() * 120, 6, -200 + Math.random() * 100, false));
+        const bt = makeCrewBoat(); bt.rotation.y = Math.PI; sc.add(bt); let gu = 0, bz = 80; bt.position.set(0, -0.15, bz);
+        frame(() => { bt.position.y = -0.15 + Math.sin(T * 2.2) * 0.06; bt.rotation.z = Math.sin(T * 1.7) * 0.02; return !live || curScene !== sc; });
+        await toMini(sc);
+        shot(() => { const z = bt.position.z; return gu < 0.8 ? { p: V(4, 4.2 + gu * 6, z + 17), l: V(0, 18, z - 30), fov: 62 } : { p: V(34, 12, z + 6), l: V(0, 20, z - 40 + (gu - 0.8) * 60), fov: 56 }; }, { cut: true, raw: true });
+        await fadeTo('#000', 0, 0.7); sfx('whoosh'); title('The Golden Gate Bridge', 'Not on the itinerary', 2.8).catch(() => {});
+        await tween(8.5, u => { gu = u; bt.position.z = lerp(80, -75, u); }, u => u);   // straight under the span
+        say('Jim Post', 'Okay. Fine. San Francisco is lovely. Now, south!'); await sleep(1.4); hush(); await toGlobe(); }
+      // 3. down the coast to Panama
+      await leg(gcRoute(-122.4, 37.8, -79.6, 9.0, 80), 6.0, 5.8, 12, 5.8);
+      showPlace('PANAMA CANAL'); sfx('hit'); say('Jim Post', 'The Panama Canal. A shortcut made of locks and patience.'); await sleep(1.8); place.material.opacity = 0;
+      { const sc = skyScene('#2d7fd0', '#cfe9f5', 0xbfe0ee, 0.0022); sc.add(new THREE.HemisphereLight(0xffffff, 0x3a5a3a, 1.9)); const dl = new THREE.DirectionalLight(0xfff0d0, 2.8); dl.position.set(60, 90, 40); sc.add(dl);
+        const lk = makeLock(); sc.add(lk); const U = lk.userData; const bt = makeCrewBoat(); sc.add(bt); bt.position.set(0, -0.15, -62); let ph = 0, lvl = 0, pz = -62;
+        frame(() => { U.setW(U.chamber, lvl * 8); bt.position.y = -0.15 + (pz > -16 && pz < 22 ? lvl * 8 : pz >= 22 ? 8 : 0) + Math.sin(T * 2.4) * 0.05; U.ship.position.z = 80 - Math.max(0, T - 0) % 200 * 0 - (T * 1.2) % 40; U.mules.forEach((m, i) => { m.position.z = bt.position.z - 4; }); return !live || curScene !== sc; });
+        await toMini(sc);
+        shot(() => ph < 2 ? { p: V(9, 7 + lvl * 8, bt.position.z - 18), l: V(0, 2 + lvl * 8, bt.position.z + 12), fov: 62 } : ph === 2 ? { p: V(-4, 30, -2), l: V(0, 4 + lvl * 8, 4), fov: 60 } : { p: V(10, 13 + 4, bt.position.z - 16), l: V(0, 9, bt.position.z + 14), fov: 62 }, { cut: true, raw: true });
+        await fadeTo('#000', 0, 0.7); sfx('whoosh'); title('The Panama Canal', 'Eight metres up, no elevator', 2.8).catch(() => {});
+        U.g1.position.y = -18; await sleep(0.2);
+        await tween(2.6, u => { pz = lerp(-62, -6, u); bt.position.z = pz; }, ease);               // into the lock
+        ph = 1; await tween(0.8, u => { U.g1.position.y = lerp(-18, 4, u); }, ease); say('Jim Post', 'Hold on. We are being lifted by science.');   // the rear gate closes
+        ph = 2; await tween(3.2, u => { lvl = u; }, u => u);                                        // the water rises
+        await tween(0.8, u => { U.g2.position.y = lerp(4, -22, u); }, ease); sfx('good');           // the front gate opens
+        ph = 3; await tween(3.0, u => { pz = lerp(-6, 60, u); bt.position.z = pz; }, ease);
+        say('Jim Post', 'Pacific to Atlantic in one afternoon. Next stop, the big city!'); await sleep(1.2); hush(); await toGlobe(); }
+      // 4. up the Atlantic to New York City
+      await leg(gcRoute(-79.6, 9.0, -74.0, 40.7, 80), 6.0, 5.8, 12, 6.4);
       nyc.material.opacity = 1; sfx('hit'); say('Jim Post', 'New York City. Pizza, bagels, and one extremely brave rat.'); await sleep(1.6); hush();
       await fadeTo('#fff', 1, 0.7);
     }
@@ -1427,7 +1544,7 @@ export function createFinale(env) {
         hush();
         await fadeTo('#000', 1, 0.6);
       } else { cine.pos.set(0, 5, 40); await fadeTo('#000', 1, 0.2); }
-      if (at('nyc')) { await montage(); setScene(ns); curScene = ns; hostMan.visible = false; await fadeTo('#000', 1, 0.5); }
+      if (at('nyc')) { await montage(legends); setScene(ns); curScene = ns; hostMan.visible = false; await fadeTo('#000', 1, 0.5); }
       stageNow = 'party';
       // everyone at the base of the statue
       for (const a of cast.concat([wn])) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }

@@ -1489,7 +1489,7 @@ const finale = createFinale({
   scene, camera, cine, makeAvatar, mesh, std, glowTex, hostMan, hotAvatars, hotTorches, urnG, esc,
   isHost: () => !!(S && S.me && S.me.isHost),
   mood: n => { try { window.RYO && window.RYO.musicMood(n); } catch (e) { /* no sound */ } }, hit: k => { try { window.RYO && window.RYO.musicHit(k); } catch (e) { /* no sound */ } },
-  getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; prepScene(renderScene); }, sfx: sfxF, quality: () => (cineOn && post.active ? post.tier : 0), makeEnvMap: sc => { try { const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(sc, 0.04).texture; pm.dispose(); return t; } catch (e) { return null; } }, shadowsOn: () => renderer.shadowMap.enabled,
+  getMoon: () => ({ sprite: moonSprite, glow: moonGlow }), setScene: sc => { renderScene = sc || scene; prepScene(renderScene); }, renderTo: (sc, cam, rt) => { const o = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(o); }, sfx: sfxF, quality: () => (cineOn && post.active ? post.tier : 0), makeEnvMap: sc => { try { const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(sc, 0.04).texture; pm.dispose(); return t; } catch (e) { return null; } }, shadowsOn: () => renderer.shadowMap.enabled,
   beginCine: () => {
     preCine = { mode: ctl.mode, view };
     post.setTier(gfx); if (gfx >= 2) renderer.shadowMap.enabled = true; post.onDemote(t => { gfx = t; if (t < 2) renderer.shadowMap.enabled = !MOBILE; toast(t ? 'Easing the graphics a notch so it stays smooth.' : 'Graphics set to Standard so it stays smooth.'); });
