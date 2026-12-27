@@ -2837,7 +2837,7 @@ function phaseHtml(s, ended) {
   const st = s.stage, M = phaseMsgs(s), order = ['writing', 'cases', 'voting', 'results'];
   const names = { writing: ['1', 'Writing', 'Finalists write cases and jurors send questions. Nobody can read them yet.'], cases: ['2', 'Cases unlocked', 'Everyone can read the cases, questions and answers. Voting is still closed.'], voting: ['3', 'Voting open', 'Jurors cast and change votes. Cases stay readable.'], results: ['4', 'Results', 'Close the vote. Everyone watches the full finale once, then can skip and see the results.'] };
   const p = s.prog || {};
-  const msgBtns = k => `<div class="acts"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div>`;
+  const msgBtns = k => `<div class="acts"><button class="btn ghost sm" data-copy="${k}">Copy message</button><button class="btn ghost sm" data-card="${k}">Picture card</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div>`;
   return `<div class="phases"><div class="ph"><div class="phh"><span class="pn">✉</span><span><b>Invite everyone</b><br><small>Send this first: the link, the join code and the four phases.</small></span></div><div class="phs">${msgBtns('invite')}</div></div>${order.map(k => {
     const cur = k === st || (k === 'results' && ended), done = order.indexOf(k) < order.indexOf(st) || (ended && k !== 'results');
     const act = k === 'results' ? (ended ? '' : '<button class="btn sm" id="end">Close vote &amp; show results</button>') : (cur || ended || S.revealed ? '' : `<button class="btn sm ${order.indexOf(k) === order.indexOf(st) + 1 ? 'gold' : 'ghost'}" data-st="${k}">${k === 'writing' ? 'Go back here' : k === 'cases' ? 'Unlock the cases' : 'Open voting'}</button>`);
@@ -2850,14 +2850,40 @@ function wirePhases(root, s, again) {
   const copy = async k => { try { await navigator.clipboard.writeText(M[k]); toast('Message copied. Paste it into your group chat.'); } catch (e) { const ta = document.createElement('textarea'); ta.value = M[k]; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Message copied.'); } catch (x) { toast('Copy failed. Long-press the text instead.'); } ta.remove(); } };
   root.querySelectorAll('[data-copy]').forEach(b => { b.onclick = () => copy(b.dataset.copy); });
   root.querySelectorAll('[data-share]').forEach(b => { b.onclick = async () => { try { await navigator.share({ text: M[b.dataset.share] }); } catch (e) { /* cancelled */ } }; });
+  root.querySelectorAll('[data-card]').forEach(b => { b.onclick = () => openMsgCard(s, b.dataset.card, again); });
   root.querySelectorAll('[data-st]').forEach(b => { b.onclick = async () => { const to = b.dataset.st; if (await act(api.host('stage', { to }), to === 'cases' ? 'The cases are unlocked. Copy the message to tell everyone.' : to === 'voting' ? 'Voting is open. Copy the message to tell everyone.' : 'Back to the writing stage.')) again(); }; });
   const hv = root.querySelector('#hv'); if (hv) hv.onclick = async () => { if (await act(api.host('voting', { open: !S.votingOpen }), S.votingOpen ? 'Voting paused.' : 'Voting is open.')) again(); };
+}
+/* a long text message drawn as one clean picture card: screenshot it or share it, then paste the link underneath */
+function openMsgCard(s, k, back) {
+  const site = SITE(), txt = phaseMsgs(s)[k].split(site).join('the link below 👇').split('\n');
+  const W = 1080, pad = 70, fs = 40, lh = 58, font = w => `${w} ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  const c = document.createElement('canvas'), g = c.getContext('2d'); g.font = font(400);
+  const lines = []; for (const para of txt) { if (!para.trim()) { lines.push(''); continue; } let cur = ''; for (const w of para.split(' ')) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - pad * 2 - 20 && cur) { lines.push(cur); cur = w; } else cur = t; } lines.push(cur); }
+  const CTA = { invite: ['JOIN NOW', 'Tap the link below, then enter code ' + s.code], writing: ['WRITE YOURS NOW', 'Tap the link below and log in'], cases: ['READ THE CASES', 'Tap the link below and log in'], voting: ['VOTE NOW', 'Tap the link below and cast your vote'], nudge: ['VOTE BEFORE IT CLOSES', 'Tap the link below and log in'], results: ['WATCH THE FINALE', 'Tap the link below and log in'] }[k] || ['OPEN THE GAME', 'Tap the link below'];
+  const head = 210, foot = 250, H = Math.max(900, head + lines.length * lh + foot + 40);
+  c.width = W; c.height = H; const x = c.getContext('2d');
+  const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#3a1c0c'); bg.addColorStop(1, '#14090a'); x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#fff6e2'; x.beginPath(); x.roundRect(36, 36, W - 72, H - 72, 36); x.fill();
+  x.fillStyle = '#c4541a'; x.beginPath(); x.roundRect(36, 36, W - 72, 150, [36, 36, 0, 0]); x.fill();
+  x.fillStyle = '#fff'; x.font = '700 50px system-ui, sans-serif'; x.textAlign = 'left'; x.fillText('🔥 ' + (s.name || 'Final Tribal').slice(0, 30), pad, 125);
+  x.fillStyle = '#2b1a10'; x.font = font(400); lines.forEach((t, i) => x.fillText(t, pad + 6, head + 36 + i * lh));
+  const by = H - 36 - 210; x.fillStyle = '#c4541a'; x.beginPath(); x.roundRect(pad - 10, by, W - pad * 2 + 20, 170, 28); x.fill();
+  x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = '800 62px system-ui, sans-serif'; x.fillText('👉 ' + CTA[0], W / 2, by + 78); x.fillStyle = '#ffe9b8'; x.font = '600 36px system-ui, sans-serif'; x.fillText(CTA[1] + ' ⬇️', W / 2, by + 132); x.textAlign = 'left';
+  const url = c.toDataURL('image/png');
+  openModal(`<h2>Picture card</h2><p class="sub">Screenshot this card (or tap Share / save), post it, then paste the link right under it.</p><div style="text-align:center"><img src="${url}" alt="Message card" style="max-width:100%;max-height:62vh;width:auto;border-radius:12px"></div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn gold" id="mcShare" type="button">Share / save</button><button class="btn ghost" id="mcLink" type="button">Copy link</button><button class="btn ghost" id="mcBack" type="button">Back</button></div>`, 'wide');
+  $('#mcBack', sheet).onclick = () => { closeModal(); if (back) back(); };
+  $('#mcLink', sheet).onclick = async () => { try { await navigator.clipboard.writeText(site); toast('Link copied. Paste it under the picture.'); } catch (e) { toast('Copy failed. The link is ' + site); } };
+  $('#mcShare', sheet).onclick = () => c.toBlob(async blob => {
+    try { const file = new File([blob], 'final-tribal-message.png', { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const l = document.createElement('a'); l.href = url; l.download = 'final-tribal-message.png'; document.body.appendChild(l); l.click(); l.remove(); toast('If nothing saved, long-press the picture.');
+  }, 'image/png');
 }
 function openAnnounce() {
   if (!S.me || !S.me.isHost || !S.season) return;
   const s = S.season, M = phaseMsgs(s), st = s.endedAt || S.revealed ? 'results' : S.votingOpen ? 'voting' : s.stage;
   const items = [['invite', '✉ 1. Invite everyone', 'Link, join code and the four phases. Send this first.', 'writing'], ['writing', 'Phase 1 · Writing', 'Finalists write cases, jurors send questions.', 'writing'], ['cases', 'Phase 2 · Cases open', 'Send after you unlock the cases.', 'cases'], ['voting', 'Phase 3 · Voting open', 'Send after you open voting.', 'voting'], ['nudge', 'Reminder to jurors who have not voted', 'Optional nudge while voting is open.', 'voting'], ['results', 'Phase 4 · Results', 'Send after you close the vote.', 'results']];
-  openModal(`<h2>Texts for your players</h2><p class="sub">Tap Copy, then paste into your group chat. Each one includes the website address.</p>${items.map(([k, t, d, ph]) => `<div class="ph ${ph === st && k !== 'invite' ? 'cur' : ''}"><div class="phh"><span><b>${t}</b>${ph === st && k !== 'invite' ? ' <em>now</em>' : ''}<br><small>${d}</small></span></div><pre class="msgpre">${esc(M[k])}</pre><div class="phs"><button class="btn ghost sm" data-copy="${k}">Copy message</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div></div>`).join('')}<p class="note">To move to the next phase, use Host controls.</p>`, 'wide');
+  openModal(`<h2>Texts for your players</h2><p class="sub">Tap Copy, then paste into your group chat. Each one includes the website address.</p>${items.map(([k, t, d, ph]) => `<div class="ph ${ph === st && k !== 'invite' ? 'cur' : ''}"><div class="phh"><span><b>${t}</b>${ph === st && k !== 'invite' ? ' <em>now</em>' : ''}<br><small>${d}</small></span></div><pre class="msgpre">${esc(M[k])}</pre><div class="phs"><button class="btn ghost sm" data-copy="${k}">Copy message</button><button class="btn ghost sm" data-card="${k}">Picture card</button>${navigator.share ? `<button class="btn ghost sm" data-share="${k}">Share…</button>` : ''}</div></div>`).join('')}<p class="note">To move to the next phase, use Host controls.</p>`, 'wide');
   wirePhases(sheet, s, openAnnounce);
 }
 function openHost() {
