@@ -77,7 +77,7 @@ export function createFinale(env) {
   const ballot = (k, n, r) => { const b = q('fB'); if (!b) return; b.innerHTML = `<div class="bk">Vote ${k} of ${n}</div>${r.drawing ? `<img alt="The juror's handwritten parchment" src="${r.drawing}">` : ''}<div class="bn">${esc(r.finalistName)}</div><div class="bs">Ballot choice: <b>${esc(r.finalistName)}</b></div>`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); };
   const unballot = () => { const b = q('fB'); if (b) b.classList.remove('on'); };
   /* ---- the voice-over: Jim narrates in an energetic, motivating host voice (the browser's own speech, so it works offline and costs nothing) ---- */
-  const voOn = () => { try { if (localStorage.getItem('ryo-vo') === '0') return false; if (window.RYO && window.RYO.settings && window.RYO.settings.sound === false) return false; } catch (e) { /* default on */ } return !!window.speechSynthesis; };
+  const voOn = () => false;   // voice-over is switched off
   let voQ = null, voBusy = false, voDog = 0;
   const voStop = () => { voQ = null; voBusy = false; clearTimeout(voDog); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } };
   const voNext = () => { clearTimeout(voDog); const u = voQ; voQ = null; if (!u) { voBusy = false; return; } voBusy = true; const done = () => { clearTimeout(voDog); voBusy = false; voNext(); }; u.onend = done; u.onerror = ev => { window.__voErr = (ev && ev.error) || 'error'; done(); }; u.onstart = () => { window.__voOk = (window.__voOk || 0) + 1; }; voDog = setTimeout(done, 1500 + u.text.length * 85); try { const ss = window.speechSynthesis; if (ss.paused) ss.resume(); ss.speak(u); } catch (e) { done(); } };
