@@ -953,8 +953,13 @@ export function createFinale(env) {
       const cases = fins.filter(f => (f.pitch || '').trim()).slice(0, 4);
       const qa = []; { const used = new Set(), all = shuf((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim()).map(a => ({ q, a }))));
         all.forEach(x => { if (qa.length < 4 && !used.has(x.a.finalistId)) { used.add(x.a.finalistId); qa.push(x); } }); all.forEach(x => { if (qa.length < 4 && !qa.includes(x)) qa.push(x); }); }
-      const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim())).slice(0, 4);
-      if (!cases.length && !qa.length && !confs.length) return;
+      const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim()));
+      // everyone who wrote something gets beach time: their confessional, their jury question, or both (a question already shown on the stage is not repeated)
+      const beach = []; { const by = new Map(), ent = nm => { if (!by.has(nm)) { by.set(nm, { name: nm, conf: '', qs: [] }); beach.push(by.get(nm)); } return by.get(nm); };
+        (D.confessions || []).filter(c => (c.text || '').trim()).forEach(c => { ent(c.name).conf = c.text.trim(); });
+        (D.questions || []).filter(q => (q.text || '').trim() && q.jurorName && q.jurorName !== 'A juror' && !qa.some(x => x.q === q)).forEach(q => { ent(q.jurorName).qs.push(q); });
+        beach.forEach(b => { b.text = [b.conf, ...b.qs.map(q => (b.conf ? 'My question' : 'My question') + (q.toName ? ` for ${q.toName}` : ' for the finalists') + ': ' + q.text)].filter(Boolean).join('\n\n'); }); }
+      if (!cases.length && !qa.length && !beach.length) return;
       const sideV = V(0.8, 0, -0.6), C = V(0.6, 0, 0.8).multiplyScalar(58).addScaledVector(sideV, 10), WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
       const props = [], P = o => { add(o); props.push(o); return o; }, acts = [], scr = q('fScr'); let nId = 0;
       const lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.4 + 0.5; } });
@@ -996,12 +1001,17 @@ export function createFinale(env) {
         for (let i = 0; i < qa.length; i++) { const { q, a } = qa[i], f = fins.find(x => x.id === a.finalistId) || per(a.name), dur = clamp(4.5 + (q.text.length + a.text.length) * 0.04, 6, 15);
           say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`); await onStage(f, `${q.jurorName} asks: ${q.text}`, `${a.name || (f && f.name) || 'Finalist'} answers: ${a.text}`, dur, Math.random() < 0.35); }
       }
-      if (confs.length) {
+      if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening.', 3.0);
-        for (let i = 0; i < confs.length; i++) { const c = confs[i], p = per(c.name), log = i % 2 === 0, dur = clamp(4 + c.text.length * 0.05, 5, 14);
-          const a = log ? mkp(p, 7, 0.2, 1.34) : mkp(p, 9.6, -1.4, 0.8); a.av.visible = true; a.leg = [-1.45, -1.45];
-          if (log) cam(8.6, 3.1, 4.6, 7, 3.0, 0, 38, 1.2); else cam(11.2, 2.4, 3.4, 9.6, 2.3, -1.4, 38, 1.2);
-          showScr(`Confessional: ${c.name}`, c.text, dur); const stop = babble(a); say('Jim Post', i ? `${c.name}.` : `${c.name}, in the confessional.`);
+        const SPOTS = [   // everyone who wrote something gets a turn, each in a different pose by the water
+          (p) => { const a = mkp(p, 7, 0.2, 1.34); a.leg = [-1.45, -1.45]; cam(8.6, 3.1, 4.6, 7, 3.0, 0, 38, 1.2); return a; },
+          (p) => { const a = mkp(p, 9.6, -1.4, 0.8); a.leg = [-1.45, -1.45]; cam(11.2, 2.4, 3.4, 9.6, 2.3, -1.4, 38, 1.2); return a; },
+          (p) => { const a = mkp(p, 3.6, 1.4, -0.12); a.leg = [-1.45, -1.45]; cam(5.2, 1.9, 5.2, 3.6, 1.8, 1.4, 38, 1.2); return a; },
+          (p) => { const a = mkp(p, 12.6, 0.4, 0.01); cam(14.0, 2.2, 5.0, 12.6, 2.1, 0.4, 38, 1.2); return a; }
+        ];
+        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), dur = clamp(3.6 + c.text.length * 0.04, 4.5, 13);
+          const a = SPOTS[i % SPOTS.length](p); a.av.visible = true;
+          showScr(c.conf ? `Confessional: ${c.name}` : `${c.name}'s question`, c.text, dur); const stop = babble(a); say('Jim Post', i === 0 ? `${c.name}, in the confessional.` : `${c.name}.`);
           await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; await sleep(0.4); }
       }
       hush(); hideScr(); props.splice(0).forEach(dropObj); acts.forEach(x => { x.av.visible = false; x.leg = null; x.pose(null); }); lit.forEach(([o, v]) => { o.intensity = v; });
