@@ -732,3 +732,7 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rcard{width:min(340px,86vw);background:#14301f;border:2px solid #3a8a5a;border-radius:16px;padding:20px;text-align:center;display:grid;gap:10px}
 #rushc .rcard h2{margin:0;font-size:26px}
 #rushc .rcard p{margin:0;opacity:.85;line-height:1.4}
+#rushc .rhud{flex-direction:column;gap:0;align-items:center;padding:6px 18px}
+#rushc .rhud b{font-size:1.5em;color:#fff}
+#rushc .rhud .rs{font-size:.8em;opacity:.8}
+#rushc .rhud small{font-size:.7em;opacity:.8}
