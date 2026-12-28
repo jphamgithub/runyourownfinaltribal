@@ -708,3 +708,10 @@ body.dream #dream{display:block}
 .htabs button{flex:1 0 auto;white-space:nowrap}
 .htab[hidden]{display:none}
 .jgroup{margin:14px 0 4px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:.7}
+
+#fin .fscr{position:absolute;left:50%;top:25%;transform:translateX(-50%) translateY(-8px);width:min(90vw,500px);background:linear-gradient(#f3dfb2,#e6cb8f);color:#3a2410;border:3px solid #8a5a2a;border-radius:10px;padding:10px 16px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
+#fin .fscr.on{opacity:1;transform:translateX(-50%)}
+#fin .fscr h4{margin:0 0 6px;font:800 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#7a3a14}
+#fin .fscr .sb{max-height:19vh;overflow:hidden}
+#fin .fscr .in{font:600 clamp(14px,3.6vw,18px)/1.4 Georgia,serif;white-space:pre-wrap;animation:fscrl var(--d,6s) linear 0.7s forwards}
+@keyframes fscrl{from{transform:translateY(0)}to{transform:translateY(var(--mv,0px))}}

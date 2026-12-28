@@ -2682,7 +2682,7 @@ function playFinale(opts = {}) {
   const must = ended && !seenResults() && !opts.from;
   const recorder = opts.record ? startRecording() : null;
   finale.start({
-    seed: S.season.id, name: S.season.name, results: R, finalists: S.finalists, jurors: S.jurors, ended,
+    seed: S.season.id, name: S.season.name, results: R, finalists: S.finalists, jurors: S.jurors, questions: S.questions || [], confessions: (S.season && S.season.confessions) || [], ended,
     onDone: async res => {
       if (ended && res !== 'skipped') { try { pref.set(seenKey(), '1'); } catch (e) { /* ignore */ } updateBanner(); }
       render();

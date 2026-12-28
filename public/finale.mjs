@@ -67,7 +67,7 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
     { const fx = root.querySelector('#fX'); if (fx) fx.onclick = () => { speed = speed === 1 ? 2 : 1; fx.textContent = speed === 1 ? '2× speed' : '2× on'; fx.classList.toggle('on', speed !== 1); }; };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
@@ -945,11 +945,75 @@ export function createFinale(env) {
     drawTally(counts, out);
     const bye = {};   // finalist actors by id
 
+
+    /* ===== 0. before the votes: cases, jury questions, confessionals ===== */
+    const prelude = async () => {
+      const fins = D.finalists || [], people = [...fins, ...(D.jurors || [])], per = nm => people.find(p => p.name === nm) || null;
+      const shuf = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const cases = fins.filter(f => (f.pitch || '').trim()).slice(0, 4);
+      const qa = []; { const used = new Set(), all = shuf((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim()).map(a => ({ q, a }))));
+        all.forEach(x => { if (qa.length < 4 && !used.has(x.a.finalistId)) { used.add(x.a.finalistId); qa.push(x); } }); all.forEach(x => { if (qa.length < 4 && !qa.includes(x)) qa.push(x); }); }
+      const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim())).slice(0, 4);
+      if (!cases.length && !qa.length && !confs.length) return;
+      const sideV = V(0.8, 0, -0.6), C = V(0.6, 0, 0.8).multiplyScalar(58).addScaledVector(sideV, 10), WP = (dx, y, dz) => V(C.x + dx, y, C.z + dz);
+      const props = [], P = o => { add(o); props.push(o); return o; }, acts = [], scr = q('fScr'); let nId = 0;
+      const lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.4 + 0.5; } });
+      const cam = (px, py, pz, lx, ly, lz, fov = 46, rate = 2.4) => shot(() => ({ p: WP(px, py + Math.sin(T * 1.3) * 0.04, pz + Math.cos(T * 0.9) * 0.05), l: WP(lx, ly, lz), fov }), { cut: true, rate });
+      const showScr = (head, body, dur) => { scr.className = 'fscr on'; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); inn.style.setProperty('--mv', -Math.max(0, inn.scrollHeight - sb.clientHeight) + 'px'); inn.style.setProperty('--d', Math.max(1, dur - 1.4) + 's'); };
+      const hideScr = () => { scr.className = 'fscr'; };
+      const mkp = (p, x, z, gy) => { const a = makeActor('pre' + (nId++), p && p.color || '#ff8a3a', p && p.look || null, C.x + x, C.z + z, gy, 0); acts.push(a); return a; };
+      const babble = a => { let on = true; frame(() => { const k = T * 9; a.pose({ lx: -0.5 + Math.sin(k) * 0.55, rx: -0.5 + Math.sin(k + 2) * 0.55, lz: 0.3, rz: -0.3 }); a.yaw = Math.sin(T * 2.3) * 0.22; a.bounce = Math.abs(Math.sin(k)) * 0.04; return !on; }); return () => { on = false; a.pose(null); a.yaw = 0; a.bounce = 0; }; };
+      const THROWS = [['tomato', 0xd63a2a, 's', 'A tomato! Somebody threw a tomato.'], ['pie', 0xf6f0e0, 'p', 'Is that a pie? Who brought a pie?'], ['flip-flop', 0x2f8fd0, 'b', 'A flip-flop. Impressive aim.'], ['rubber chicken', 0xf2d04a, 'c', 'A rubber chicken. Of course.'], ['coconut', 0x5a3a1e, 's', 'Another coconut. Why is it always the coconut?']]; let tk = Math.floor(Math.random() * 5);
+      const toss = async a => {
+        const [, col, kind, line] = THROWS[tk++ % THROWS.length];
+        const m = mesh(kind === 'p' ? new THREE.CylinderGeometry(0.28, 0.24, 0.12, 14) : kind === 'b' ? new THREE.BoxGeometry(0.42, 0.1, 0.17) : kind === 'c' ? new THREE.CapsuleGeometry(0.1, 0.42, 4, 8) : new THREE.SphereGeometry(0.17, 12, 10), col, 0, 0, 0, false); m.material = std(col); add(m);
+        const from = WP(-14, 2.4, 9), head = V(a.x, a.gy + 2.0, a.z); sfx('whoosh');
+        await tween(0.75, u => { m.position.lerpVectors(from, head, u); m.position.y += Math.sin(u * Math.PI) * 1.8; m.rotation.x += 0.35; m.rotation.z += 0.2; }, u => u);
+        dropObj(m); sparks(head, 45, col, 4.5); smoke(head, 5); sfx('hit'); say('Jim Post', line);
+        await tween(0.7, u => { a.roll = Math.sin(u * Math.PI) * 0.4; a.pitch = Math.sin(u * Math.PI) * 0.18; }, u => u); a.roll = 0; a.pitch = 0;
+      };
+      // the props: a little stage with a spotlight, and a hollow log and rocks by the water
+      P(mesh(new THREE.BoxGeometry(7, 0.5, 4.5), std(0x6b4a2a), C.x - 5, 0.25, C.z, false));
+      { const cur = mesh(new THREE.PlaneGeometry(13, 7.5), std(0x2a1020), C.x - 5, 4.2, C.z - 2.6, false); P(cur); }
+      { const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); cone.position.set(C.x - 5, 5, C.z); P(cone);
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); pool.rotation.x = -Math.PI / 2; pool.position.set(C.x - 5, 0.52, C.z); P(pool); }
+      { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 3.4, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0x5a3a1e, roughness: 1, side: THREE.DoubleSide })); lg.rotation.x = Math.PI / 2; lg.position.set(C.x + 7, 0.75, C.z); P(lg);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.62, 18), new THREE.MeshBasicMaterial({ color: 0x120a05 })); hole.position.set(C.x + 7, 0.75, C.z + 1.71); P(hole);
+        [[9.6, -1.6, 1.3], [5.0, -1.2, 0.8], [11.2, 0.2, 0.7], [8.2, -3.0, 0.9]].forEach(([x, z, r]) => { const rk = mesh(new THREE.DodecahedronGeometry(r, 0), std(0x8a8a86), C.x + x, r * 0.55, C.z + z, false); rk.scale.y = 0.75; P(rk); }); }
+      const stopFx = () => { hideScr(); };
+      await title('Before the votes', 'Cases. Questions. Confessions.', 2.6);
+      mood(1);
+      const onStage = async (p, head, body, dur, throwIt) => {
+        const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur);
+        await sleep(dur * 0.55); if (throwIt) await toss(a); await sleep(dur * (throwIt ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; await sleep(0.4);
+      };
+      if (cases.length) {
+        await jim('Before I read the votes, let us remember how we got here. First: the cases.', 3.0); sfx('boom');
+        for (let i = 0; i < cases.length; i++) { const f = cases[i], dur = clamp(4 + f.pitch.length * 0.045, 5.5, 14); say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`); await onStage(f, `${f.name} makes the case`, f.pitch, dur, i % 2 === 0 || Math.random() < 0.4); }
+      }
+      if (qa.length) {
+        await jim('Then the jury had questions. Some of them were very pointed.', 3.0);
+        for (let i = 0; i < qa.length; i++) { const { q, a } = qa[i], f = fins.find(x => x.id === a.finalistId) || per(a.name), dur = clamp(4.5 + (q.text.length + a.text.length) * 0.04, 6, 15);
+          say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`); await onStage(f, `${q.jurorName} asks: ${q.text}`, `${a.name || (f && f.name) || 'Finalist'} answers: ${a.text}`, dur, Math.random() < 0.35); }
+      }
+      if (confs.length) {
+        await jim('And then there is what they said when they thought nobody was listening.', 3.0);
+        for (let i = 0; i < confs.length; i++) { const c = confs[i], p = per(c.name), log = i % 2 === 0, dur = clamp(4 + c.text.length * 0.05, 5, 14);
+          const a = log ? mkp(p, 7, 0.2, 1.34) : mkp(p, 9.6, -1.4, 0.8); a.av.visible = true; a.leg = [-1.45, -1.45];
+          if (log) cam(8.6, 3.1, 4.6, 7, 3.0, 0, 38, 1.2); else cam(11.2, 2.4, 3.4, 9.6, 2.3, -1.4, 38, 1.2);
+          showScr(`Confessional: ${c.name}`, c.text, dur); const stop = babble(a); say('Jim Post', i ? `${c.name}.` : `${c.name}, in the confessional.`);
+          await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; await sleep(0.4); }
+      }
+      hush(); hideScr(); props.splice(0).forEach(dropObj); acts.forEach(x => { x.av.visible = false; x.leg = null; x.pose(null); }); lit.forEach(([o, v]) => { o.intensity = v; });
+      shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
+    };
+
     /* ===== 1. the scrolls ===== */
     if (at('read') && from === 'read') {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
+      try { await prelude(); } catch (e) { if (aborted) throw e; }
       await jim('Welcome back. The jury has voted. I will now read the votes.', 3.0);
       { const co = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), std(0x5a3a1e)); add(co); co.position.set(J.x, 10, J.z - 0.02); sfx('whoosh');
         shot(() => ({ p: V(J.x + 3.4, 2.6, J.z - 4.2), l: V(J.x, 2.0, J.z), fov: 50 }), { rate: 2.5 });
@@ -1797,7 +1861,7 @@ export function createFinale(env) {
   async function start(d, opts = {}) {
     if (live) return;
     const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
-    data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended };
+    data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [] };
     live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
     saved = { hostVis: hostMan.visible };
     opts_ = opts; buildUi(); env.beginCine();
