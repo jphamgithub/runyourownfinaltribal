@@ -964,7 +964,7 @@ export function createFinale(env) {
       const props = [], P = o => { add(o); props.push(o); return o; }, acts = [], scr = q('fScr'); let nId = 0;
       const lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.4 + 0.5; } });
       const cam = (px, py, pz, lx, ly, lz, fov = 46, rate = 2.4) => shot(() => ({ p: WP(px, py + Math.sin(T * 1.3) * 0.04, pz + Math.cos(T * 0.9) * 0.05), l: WP(lx, ly, lz), fov }), { cut: true, rate });
-      const showScr = (head, body, dur) => { scr.className = 'fscr on'; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); inn.style.setProperty('--mv', -Math.max(0, inn.scrollHeight - sb.clientHeight) + 'px'); inn.style.setProperty('--d', Math.max(1, dur - 1.4) + 's'); };
+      const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); inn.style.setProperty('--mv', -Math.max(0, inn.scrollHeight - sb.clientHeight) + 'px'); inn.style.setProperty('--d', Math.max(1, dur - 1.4) + 's'); };
       const hideScr = () => { scr.className = 'fscr'; };
       const mkp = (p, x, z, gy) => { const a = makeActor('pre' + (nId++), p && p.color || '#ff8a3a', p && p.look || null, C.x + x, C.z + z, gy, 0); acts.push(a); return a; };
       const babble = a => { let on = true; frame(() => { const k = T * 9; a.pose({ lx: -0.5 + Math.sin(k) * 0.55, rx: -0.5 + Math.sin(k + 2) * 0.55, lz: 0.3, rz: -0.3 }); a.yaw = Math.sin(T * 2.3) * 0.22; a.bounce = Math.abs(Math.sin(k)) * 0.04; return !on; }); return () => { on = false; a.pose(null); a.yaw = 0; a.bounce = 0; }; };
@@ -982,9 +982,6 @@ export function createFinale(env) {
       { const cur = mesh(new THREE.PlaneGeometry(13, 7.5), std(0x2a1020), C.x - 5, 4.2, C.z - 2.6, false); P(cur); }
       { const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); cone.position.set(C.x - 5, 5, C.z); P(cone);
         const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); pool.rotation.x = -Math.PI / 2; pool.position.set(C.x - 5, 0.52, C.z); P(pool); }
-      { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 3.4, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0x5a3a1e, roughness: 1, side: THREE.DoubleSide })); lg.rotation.x = Math.PI / 2; lg.position.set(C.x + 7, 0.75, C.z); P(lg);
-        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.62, 18), new THREE.MeshBasicMaterial({ color: 0x120a05 })); hole.position.set(C.x + 7, 0.75, C.z + 1.71); P(hole);
-        [[9.6, -1.6, 1.3], [5.0, -1.2, 0.8], [11.2, 0.2, 0.7], [8.2, -3.0, 0.9]].forEach(([x, z, r]) => { const rk = mesh(new THREE.DodecahedronGeometry(r, 0), std(0x8a8a86), C.x + x, r * 0.55, C.z + z, false); rk.scale.y = 0.75; P(rk); }); }
       const stopFx = () => { hideScr(); };
       await title('Before the votes', 'Cases. Questions. Confessions.', 2.6);
       mood(1);
@@ -1003,16 +1000,36 @@ export function createFinale(env) {
       }
       if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening.', 3.0);
-        const SPOTS = [   // everyone who wrote something gets a turn, each in a different pose by the water
-          (p) => { const a = mkp(p, 7, 0.2, 1.34); a.leg = [-1.45, -1.45]; cam(8.6, 3.1, 4.6, 7, 3.0, 0, 38, 1.2); return a; },
-          (p) => { const a = mkp(p, 9.6, -1.4, 0.8); a.leg = [-1.45, -1.45]; cam(11.2, 2.4, 3.4, 9.6, 2.3, -1.4, 38, 1.2); return a; },
-          (p) => { const a = mkp(p, 3.6, 1.4, -0.12); a.leg = [-1.45, -1.45]; cam(5.2, 1.9, 5.2, 3.6, 1.8, 1.4, 38, 1.2); return a; },
-          (p) => { const a = mkp(p, 12.6, 0.4, 0.01); cam(14.0, 2.2, 5.0, 12.6, 2.1, 0.4, 38, 1.2); return a; }
+        // ten odd places to talk to the camera, each built from simple shapes and torn down afterwards
+        let sp = [], kill = () => { sp.splice(0).forEach(dropObj); };
+        const Q = o => { add(o); sp.push(o); return o; }, M = (g, col, x, y, z, o = {}) => { const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, side: o.ds ? THREE.DoubleSide : THREE.FrontSide })); m.position.set(C.x + x, y, C.z + z); if (o.r) m.rotation.set(...o.r); if (o.s) m.scale.set(...o.s); return Q(m); };
+        const cyl = (r1, r2, h, seg = 12) => new THREE.CylinderGeometry(r1, r2, h, seg), bxg = (w, h, d) => new THREE.BoxGeometry(w, h, d), sph = (r, w = 14, h = 10, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl);
+        const sit = (p, x, z, gy) => { const a = mkp(p, x, z, gy); a.leg = [-1.45, -1.45]; return a; };
+        const palm = (x, z, h) => { M(cyl(0.3, 0.42, h), 0x7a5a32, x, h / 2, z); for (let k = 0; k < 7; k++) { const an = k / 7 * 6.283; M(new THREE.ConeGeometry(0.4, 3.2, 5), 0x2f7a38, x + Math.cos(an) * 1.2, h + 0.1, z + Math.sin(an) * 1.2, { r: [Math.sin(an) * 1.2, 0, -Math.cos(an) * 1.2] }); } };
+        const flame = (x, y, z) => { let on = true; frame(() => { if (Math.random() < 0.8) spawn(V(C.x + x, y, C.z + z), { color: 0xff8a30, add: true, life: 0.5, a: 0.5, b: 0.08, v: V((Math.random() - 0.5) * 0.4, 1.5, (Math.random() - 0.5) * 0.4) }); return !on; }); sp.push({ __stop: () => { on = false; } }); };
+        const SPOTS = [
+          ['a hollow log', p => { M(cyl(0.75, 0.75, 3.4, 18), 0x5a3a1e, 7, 0.75, 0, { r: [Math.PI / 2, 0, 0], ds: true }); const h = new THREE.Mesh(new THREE.CircleGeometry(0.62, 18), new THREE.MeshBasicMaterial({ color: 0x120a05 })); h.position.set(C.x + 7, 0.75, C.z + 1.71); Q(h);
+            [[9.6, -1.6, 1.3], [5.0, -1.2, 0.8], [11.2, 0.2, 0.7]].forEach(([x, z, r]) => M(new THREE.DodecahedronGeometry(r, 0), 0x8a8a86, x, r * 0.55, z, { s: [1, 0.75, 1] })); cam(8.6, 3.1, 4.6, 7, 3.0, 0, 38, 1.2); return sit(p, 7, 0.2, 1.34); }],
+          ['a giant coconut', p => { M(sph(1.75, 22, 12, 0, 6.283, 0, 1.5708), 0x5a3a1e, 7, 1.75, 0.2, { r: [Math.PI, 0, 0], ds: true }); M(sph(1.62, 22, 12, 0, 6.283, 0, 1.5708), 0xf4ead5, 7, 1.78, 0.2, { r: [Math.PI, 0, 0], ds: true }); cam(7, 3.1, 6.2, 7, 2.3, 0.2, 40, 1.2); return sit(p, 7, 0.2, 0.5); }],
+          ['the top of a palm tree', p => { palm(8.4, -0.6, 7); M(bxg(3.4, 0.3, 0.5), 0x6b4a2a, 7, 5.5, 0); cam(9.5, 5.1, 6.6, 7.2, 6.0, 0, 46, 1.2); return sit(p, 7, 0.1, 5.35); }],
+          ['a hammock', p => { [4.8, 9.2].forEach(x => M(cyl(0.13, 0.15, 3.4), 0x6b4a2a, x, 1.7, 0)); M(bxg(4.2, 0.1, 1.3), 0xd96a4a, 7, 1.12, 0.1, { r: [0, 0, 0.0] }); M(bxg(4.4, 0.04, 0.12), 0xf0e0b0, 7, 1.3, -0.7); M(bxg(4.4, 0.04, 0.12), 0xf0e0b0, 7, 1.3, 0.9); cam(7, 2.6, 6.2, 7, 2.2, 0.1, 42, 1.2); return sit(p, 7, 0.1, 1.0); }],
+          ['a secret cave', p => { const d = new THREE.Mesh(new THREE.CircleGeometry(2.4, 24), new THREE.MeshBasicMaterial({ color: 0x07050a })); d.position.set(C.x + 7, 2.0, C.z - 1.2); Q(d);
+            [[4.4, 1.6, 1.9], [9.6, 1.6, 1.9], [4.6, 3.8, 1.4], [9.4, 3.8, 1.4], [7, 4.4, 1.6]].forEach(([x, y, r]) => M(new THREE.DodecahedronGeometry(r, 0), 0x6f6f6c, x, y, -1.3)); M(sph(0.5, 8, 6), 0x7d7d79, 7, 0.4, 0.4, { s: [1.3, 0.9, 1] });
+            [5.2, 8.8].forEach(x => { M(cyl(0.06, 0.08, 2.2), 0x5a3a1e, x, 1.1, 0.4); flame(x, 2.3, 0.4); }); cam(7, 2.4, 5.4, 7, 2.1, 0, 42, 1.2); return sit(p, 7, 0.3, 0.52); }],
+          ['a sandcastle throne', p => { const sd = 0xe2c88a; M(bxg(3.2, 0.9, 2.4), sd, 7, 0.45, 0); M(bxg(3.2, 2.6, 0.6), sd, 7, 1.3, -0.9); [-2.2, 2.2].forEach(dx => { M(cyl(0.55, 0.62, 3.4), sd, 7 + dx, 1.7, -0.4); M(new THREE.ConeGeometry(0.75, 0.9, 10), 0xd04a3a, 7 + dx, 3.85, -0.4); });
+            for (let k = -3; k <= 3; k++) M(bxg(0.35, 0.35, 0.5), sd, 7 + k * 0.45, 2.75, -0.9); cam(7, 2.7, 6.4, 7, 2.2, 0, 42, 1.2); return sit(p, 7, 0.2, 0.74); }],
+          ['a rock pillar', p => { M(cyl(0.9, 1.25, 6.2, 9), 0x7a7a76, 7, 3.1, 0); [[5.6, 0.4, 1.0], [8.5, 0.5, 0.8], [6.4, 0.4, 1.4]].forEach(([x, y, r]) => M(new THREE.DodecahedronGeometry(r, 0), 0x6f6f6c, x, y, 0.8)); cam(9.6, 5.3, 6.4, 7, 6.9, 0, 46, 1.2); return sit(p, 7, 0.1, 6.04); }],
+          ['a tiki hut', p => { [[5.2, -0.9], [8.8, -0.9], [5.2, 1.3], [8.8, 1.3]].forEach(([x, z]) => M(cyl(0.12, 0.14, 3.4), 0x6b4a2a, x, 1.7, z)); M(new THREE.ConeGeometry(3.4, 1.5, 8), 0xb0873a, 7, 4.2, 0.2); M(bxg(3.6, 1.0, 0.7), 0x8a5a2a, 7, 0.5, 1.5); M(cyl(0.45, 0.45, 0.9), 0x5a3a1e, 7, 0.45, 0.2);
+            [5.0, 9.0].forEach(x => { M(cyl(0.05, 0.07, 2.4), 0x5a3a1e, x, 1.2, 1.9); flame(x, 2.5, 1.9); }); cam(7, 2.6, 6.8, 7, 2.3, 0.3, 44, 1.2); return sit(p, 7, 0.2, 0.74); }],
+          ['a shipwreck', p => { M(bxg(5.2, 1.4, 2.4), 0x4a3320, 7, 0.7, -0.2, { r: [0, 0.12, 0] }); M(bxg(5.4, 0.2, 2.6), 0x6b4a2a, 7, 1.45, -0.2, { r: [0, 0.12, 0] }); M(cyl(0.12, 0.14, 5.8), 0x5a3a1e, 5.7, 3.9, -0.4, { r: [0, 0, 0.12] }); M(bxg(2.2, 2.4, 0.05), 0xe8e0c8, 4.9, 4.6, -0.4, { r: [0, 0, 0.12] });
+            for (let k = 0; k < 4; k++) M(bxg(0.18, 1.4 + k * 0.2, 0.3), 0x5a3a1e, 9.0 + k * 0.35, 1.8, 0.9 - k * 0.2); M(cyl(0.45, 0.45, 0.9), 0x5a3a1e, 7.4, 1.9, 0.1); cam(8.4, 3.0, 5.8, 7.2, 2.5, 0, 42, 1.2); return sit(p, 7.4, 0.1, 2.2); }],
+          ['a giant clam', p => { const sh = 0xe8a0b0; M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), sh, 7, 1.1, 0.1, { r: [Math.PI, 0, 0], s: [1, 0.5, 1], ds: true }); M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), 0xf3c4cf, 7, 2.9, -1.6, { r: [-0.9, 0, 0], s: [1, 0.5, 1], ds: true });
+            const pr = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); pr.position.set(C.x + 8.3, 0.8, C.z + 1.2); Q(pr); cam(7, 3.2, 6.6, 7, 2.0, 0, 42, 1.2); return sit(p, 7, 0.1, 0.62); }]
         ];
-        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), dur = clamp(3.6 + c.text.length * 0.04, 4.5, 13);
-          const a = SPOTS[i % SPOTS.length](p); a.av.visible = true;
-          showScr(c.conf ? `Confessional: ${c.name}` : `${c.name}'s question`, c.text, dur); const stop = babble(a); say('Jim Post', i === 0 ? `${c.name}, in the confessional.` : `${c.name}.`);
-          await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; await sleep(0.4); }
+        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), dur = clamp(3.6 + c.text.length * 0.04, 4.5, 13), [where, build] = SPOTS[i % SPOTS.length];
+          const a = build(p); a.av.visible = true;
+          showScr(c.conf ? `Confessional: ${c.name}` : `${c.name}'s question`, c.text, dur, 'low'); const stop = babble(a); say('Jim Post', i === 0 ? `${c.name}, in the confessional, from ${where}.` : `${c.name}, from ${where}.`);
+          await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; sp.forEach(o => { if (o.__stop) o.__stop(); }); sp = sp.filter(o => !o.__stop); kill(); await sleep(0.4); }
       }
       hush(); hideScr(); props.splice(0).forEach(dropObj); acts.forEach(x => { x.av.visible = false; x.leg = null; x.pose(null); }); lit.forEach(([o, v]) => { o.intensity = v; });
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
