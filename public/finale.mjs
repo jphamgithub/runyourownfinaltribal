@@ -744,6 +744,52 @@ export function createFinale(env) {
     }
   }
   const lightsFor = (sc, sky, hemi = 0xffd2a0, dir = 0xffc890) => { sc.background = new THREE.Color(sky); sc.add(new THREE.HemisphereLight(hemi, 0x2a3350, 1.7)); const d = new THREE.DirectionalLight(dir, 2.2); d.position.set(-30, 40, 30); sc.add(d); };
+  async function checkReveal(win, fd, jur) {
+    const sc = new THREE.Scene(); sc.background = new THREE.Color(0x07080f); sc.fog = new THREE.Fog(0x07080f, 40, 120);
+    sc.add(new THREE.HemisphereLight(0x8fa6ff, 0x1a1a2a, 0.7));
+    const key = new THREE.SpotLight(0xfff0c8, 380, 90, 0.55, 0.5, 1.2); key.position.set(0, 22, 14); key.target.position.set(0, 2, -2); sc.add(key, key.target);
+    setScene(sc); curScene = sc; hostMan.visible = false;
+    sc.add(mesh(new THREE.BoxGeometry(34, 0.4, 18), std(0x1b1b2a, { roughness: 0.3, metalness: 0.4 }), 0, -0.2, 0, false));
+    sc.add(mesh(new THREE.BoxGeometry(34, 0.12, 0.5), std(0xffd36a, { roughness: 0.3, metalness: 0.8 }), 0, 0.02, 9.2, false));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 16), signMat('LIVE   FINAL TRIBAL   LIVE', '#0b1030', '#ffd36a', 1024, 128, 64, '#ffd36a')); wall.position.set(0, 11, -9.5); sc.add(wall);
+    for (let i = -3; i <= 3; i++) sc.add(mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffd36a : 0xff5a8a }), i * 5, 3.2, -9.3, false));
+    const tally = [];
+    for (const sx of [-1, 1]) { const g = new THREE.Group(); g.add(mesh(new THREE.BoxGeometry(1.6, 1.2, 2.4), std(0x222833), 0, 2.2, 0, false), mesh(new THREE.CylinderGeometry(0.12, 0.12, 2, 8), std(0x333a48), 0, 1, 0, false), mesh(new THREE.CylinderGeometry(0.42, 0.5, 1, 12), std(0x111114), 0, 2.2, 1.6, false)); const t = mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 3, 0.4, false); g.add(t); tally.push(t); g.position.set(sx * 11, 0, 14); g.rotation.y = Math.PI + sx * 0.3; sc.add(g); }
+    frame(() => { const on = Math.sin(T * 6) > -0.2; tally.forEach(t => { t.visible = on; }); return curScene !== sc || !live; });
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 420; const g = cv.getContext('2d');
+    g.fillStyle = '#f4f1dc'; g.fillRect(0, 0, 1024, 420); g.strokeStyle = '#2a7a52'; g.lineWidth = 10; g.strokeRect(14, 14, 996, 392);
+    g.fillStyle = '#2a7a52'; g.font = '700 38px Georgia, serif'; g.textAlign = 'left'; g.fillText('FINAL TRIBAL BANK OF FIJI', 44, 74);
+    g.fillStyle = '#333'; g.font = '28px Georgia, serif'; g.fillText('PAY TO THE ORDER OF', 44, 148);
+    const nm = (win.name || 'The Winner').toUpperCase(); let fs = 66; g.font = `700 ${fs}px Georgia, serif`; while (g.measureText(nm).width > 700 && fs > 28) { fs -= 3; g.font = `700 ${fs}px Georgia, serif`; }
+    g.fillStyle = '#111'; g.fillText(nm, 44, 224); g.fillRect(44, 236, 720, 3);
+    g.font = '700 30px Georgia, serif'; g.fillText('ONE MILLION DOLLARS AND 00/100', 44, 296);
+    g.fillStyle = '#ffffff'; g.fillRect(790, 100, 190, 100); g.strokeStyle = '#2a7a52'; g.lineWidth = 4; g.strokeRect(790, 100, 190, 100); g.fillStyle = '#111'; g.font = '700 40px Georgia, serif'; g.textAlign = 'center'; g.fillText('$1,000,000', 885, 162);
+    g.textAlign = 'left'; g.font = 'italic 52px cursive'; g.fillText('Jim Post', 640, 370); g.fillRect(630, 378, 300, 2); g.font = '20px Georgia, serif'; g.fillText('(before taxes)', 44, 380);
+    const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
+    const chk = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.15), new THREE.MeshBasicMaterial({ map: ct })); chk.position.set(0, 6.2, -4.2); sc.add(chk);
+    const cur = new THREE.Mesh(new THREE.PlaneGeometry(15.6, 6.8), new THREE.MeshStandardMaterial({ color: 0x9a7a18, metalness: 0.3, roughness: 0.7, emissive: 0x2a1e00, side: THREE.DoubleSide })); cur.position.set(0, 6.2, -4.0); sc.add(cur);
+    const crowd = (jur || []).slice(0, 8).map((j, i) => { const a = makeActor('ck-' + j.id, j.color, j.look, (i % 2 ? 1 : -1) * (7.5 + (i >> 1) * 2.4), 6.5 + (i >> 1) * 0.5, 0.01, Math.PI, sc); a.clap = 1; a.ph = Math.random() * 6; return a; });
+    const w = makeActor('ck-win', win.color, fd && fd.look, -1.4, 3.0, 0.01, Math.PI, sc), jm = makeActor('ck-jim', '#86a9d2', JIM_LOOK, 2.2, 3.0, 0.01, Math.PI + 0.35, sc);
+    await fadeTo('#000', 1, 0.2);
+    shot(() => ({ p: V(0, 4.6, 17), l: V(0, 4.4, -2), fov: 56 }), { cut: true });
+    await fadeTo('#000', 0, 0.8);
+    mood(2); sfx('boom'); await title('Live from New York', 'The million dollars', 2.4).catch(() => {});
+    await jim('Good evening, America. We are live.', 2.6);
+    await jim(`One million dollars. ${win.name}, step up.`, 2.6);
+    shot(() => ({ p: V(-1, 3.4, 11), l: V(-1.2, 3.0, 3), fov: 46 }), { rate: 1.4 });
+    w.cheer = 0; w.pose({ lx: -0.3, rx: -0.3 }); mood(3); hit('riser');
+    for (let i = 0; i < 4; i++) { sfx('tap'); await sleep(0.45); }
+    say('Jim Post', 'Ladies and gentlemen. The check.'); sfx('boom'); await sleep(1.2);
+    shot(() => ({ p: V(0, 6.4, 20), l: V(0, 5.6, -3), fov: 56 }), { rate: 1.6 });
+    sfx('whoosh'); await tween(2.2, u => { cur.position.y = 6.2 + u * u * 9; cur.rotation.z = u * 0.5; });
+    cur.visible = false; hit('impact'); mood(4); sfx('win'); flash('#fff8d0', 0.8, 0.8); w.cheer = 1;
+    for (let i = 0; i < 6; i++) { sparks(V((Math.random() - 0.5) * 20, 8 + Math.random() * 6, 2), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][i % 4], 14); await sleep(0.25); }
+    await jim(`${win.name}. One million dollars.`, 3.0);
+    shot(() => ({ p: V(-1.4, 3.6, 8.5), l: V(-1.4, 3.3, 3), fov: 46 }), { rate: 1.5 });
+    await jim('Before taxes.', 2.0); w.cheer = 0;
+    say('Jim Post', 'Now. Let us go for a walk in the park.'); await sleep(2.4); hush();
+    await fadeTo('#000', 1, 0.9);
+  }
   async function montage(legends) {
     const rnd = rngOf('montage'), mk = (id, col, x, z, sc, look = null) => makeActor(id, col, look, x, z, 0.01, Math.PI, sc);
     const go = sc => { setScene(sc); curScene = sc; hostMan.visible = false; };
@@ -1232,6 +1278,8 @@ export function createFinale(env) {
       await jim(`${win.name}. You are the Sole Survivor!`, 3.2);
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('What a Final Tribal that was!', 3.0);
+      await jim('The one million dollars? Revealed live on national television.', 3.2);
+      await jim('But first, we have to get to New York City. We have a few things to do.', 3.4);
       bye.winnerTorch = tc;
     }
 
@@ -1807,6 +1855,7 @@ export function createFinale(env) {
       }
       if (win) {
         stageNow = 'park';
+        try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
         // ---- the walk through the park ----
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
