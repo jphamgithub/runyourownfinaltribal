@@ -417,7 +417,7 @@ const nodemailer = require('nodemailer');
       if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
       const n = Math.max(0, Math.min(99, parseInt((req.body || {}).reveals, 10) || 0));
       const dl = (req.body || {}).daily || {}, ds = v => String(v || '').slice(0, 10).replace(/[^0-9-]/g, ''), dn = v => Math.max(0, Math.min(99999, parseInt(v, 10) || 0));
-      const daily = JSON.stringify({ day: ds(dl.day), last: ds(dl.last), today: dn(dl.today), streak: dn(dl.streak) });
+      const daily = JSON.stringify({ day: ds(dl.day), last: ds(dl.last), today: dn(dl.today), streak: dn(dl.streak), pts: Math.min(999999, dn(dl.pts)), pat: Math.max(0, parseInt(dl.pat, 10) || 0), dw: dn(dl.dw), d3: dn(dl.d3), paid: ['clear', 'words', 'star3'].reduce((a, k) => (dl.paid && dl.paid[k] ? Object.assign(a, { [k]: 1 }) : a), {}) });
       await run('INSERT INTO wordstate (user_id, reveals, daily) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET reveals = excluded.reveals, daily = excluded.daily', me.id, n, daily); res.json({ ok: true, reveals: n });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });

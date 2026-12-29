@@ -6,19 +6,29 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   const demo = () => typeof demoArg === 'function' ? !!demoArg() : !!demoArg;
   const KEY = 'ryoft-words-v1';
   let root = null, open_ = false, bg = null, bgT = 0, bgRun = false;
-  let st = { lv: 0, done: {}, reveals: 0, day: '', today: 0, streak: 0, last: '' };
+  let st = { lv: 0, done: {}, reveals: 0, day: '', today: 0, streak: 0, last: '', pts: 0, pat: 0, dw: 0, d3: 0, paid: {} };
   let dragging = false, moved = false, autoT = 0, seed = '', pz = null, order = [], pick = [], found = [], bonus = [], rev = {}, busyMsg = 0, saveT = 0, celebrate = false;
   const $ = s => root.querySelector(s);
   const sfx = n => { try { window.RYO && window.RYO.sfx(n); } catch (e) { /* no sound */ } };
   const calm = () => { try { return !!(window.RYO && window.RYO.calm) || (matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {}, reveals: Math.max(0, Math.min(99, +o.reveals || 0)), day: String(o.day || ''), today: Math.max(0, +o.today || 0), streak: Math.max(0, +o.streak || 0), last: String(o.last || '') }; } catch (e) { /* fresh */ } };
+  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {}, reveals: Math.max(0, Math.min(99, +o.reveals || 0)), day: String(o.day || ''), today: Math.max(0, +o.today || 0), streak: Math.max(0, +o.streak || 0), last: String(o.last || ''), pts: Math.max(0, Math.min(999999, +o.pts || 0)), pat: Math.max(0, +o.pat || 0), dw: Math.max(0, +o.dw || 0), d3: Math.max(0, +o.d3 || 0), paid: (o.paid && typeof o.paid === 'object') ? o.paid : {} }; } catch (e) { /* fresh */ } };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } };
   const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const GOAL = 3;
-  function rollDay() { const k = dayKey(); if (st.day !== k) { st.day = k; st.today = 0; } const y = dayKey(new Date(Date.now() - 864e5)); if (st.last && st.last !== k && st.last !== y) st.streak = 0; }
+  function rollDay() { const k = dayKey(); if (st.day !== k) { st.day = k; st.today = 0; st.dw = 0; st.d3 = 0; st.paid = {}; } const y = dayKey(new Date(Date.now() - 864e5)); if (st.last && st.last !== k && st.last !== y) st.streak = 0; }
   function countClear() { rollDay(); st.today++; if (st.last !== st.day) { st.streak = (st.last === dayKey(new Date(Date.now() - 864e5)) ? st.streak : 0) + 1; st.last = st.day; } save(); paintDaily(); }
-  function paintDaily() { const e = $('#wDaily'); if (!e) return; rollDay(); const t = Math.min(st.today, GOAL); e.innerHTML = `<span title="Days in a row">🔥 ${st.streak}</span><span class="${t >= GOAL ? 'ok' : ''}" title="Levels cleared today">${t >= GOAL ? '✓' : '◎'} ${t}/${GOAL} today</span>`; }
+  const COST = 20;
+  const TASKS = [['clear', 'Clear 3 levels', () => st.today, 3, 15], ['words', 'Find 20 words', () => st.dw, 20, 10], ['star3', 'Get 3 stars on a level', () => st.d3, 1, 10]];
+  function earn(n, why) { st.pts = Math.min(999999, st.pts + n); st.pat = Date.now(); save(); syncState(); paintDaily(); paintBtns(); if (why) say(`+${n} points  ${why}`); }
+  function checkTasks() { rollDay(); TASKS.forEach(([k, name, cur, goal, pay]) => { if (!st.paid[k] && cur() >= goal) { st.paid[k] = 1; earn(pay, `Daily task done: ${name}`); sfx('coin'); } }); }
+  function showTasks() {
+    root.querySelectorAll('.wCard').forEach(c => c.remove()); rollDay();
+    const c = document.createElement('div'); c.className = 'wCard';
+    c.innerHTML = `<div><h3>⭐ ${st.pts} points</h3><p style="font-size:13px;opacity:.75;margin:0 0 8px">Earned automatically. Spend ${COST} on a letter when you are stuck.</p>${TASKS.map(([k, name, cur, goal, pay]) => `<p style="display:flex;justify-content:space-between;gap:10px;margin:6px 0;text-align:left"><span>${st.paid[k] ? '✓' : '◎'} ${name}</span><span style="opacity:.8">${Math.min(cur(), goal)}/${goal} · +${pay}</span></p>`).join('')}<p style="font-size:12px;opacity:.6;margin:8px 0 0">Each level cleared pays 10 per star. Tasks reset every day. 🔥 ${st.streak} day streak.</p><div class="wBtns"><button class="wBtn go" id="wTk">Close</button></div></div>`;
+    root.querySelector('.wWrap').appendChild(c); c.querySelector('#wTk').onclick = () => c.remove();
+  }
+  function paintDaily() { const e = $('#wDaily'); if (!e) return; rollDay(); const t = Math.min(st.today, GOAL); e.innerHTML = `<span title="Points: tap for daily tasks">⭐ ${st.pts}</span><span title="Days in a row">🔥 ${st.streak}</span><span class="${t >= GOAL ? 'ok' : ''}" title="Levels cleared today">${t >= GOAL ? '✓' : '◎'} ${t}/${GOAL} today</span>`; e.onclick = showTasks; }
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------- the trail: one long path of puzzles that gets gently harder ---------- */
@@ -191,10 +201,10 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     if (found.includes(w) || bonus.includes(w)) { pick = []; paintCur(); return wrong('Already found that one.'); }
     if (pz.targets.includes(w)) {
       const before = starsFor(found.length, pz.targets.length);
-      found.push(w); pick = []; sfx('good');
+      found.push(w); pick = []; sfx('good'); rollDay(); st.dw++; save();
       say(`${w.toUpperCase()}  +${WL.pts(w)}`); persist(w); paintAll(w);
       const now = starsFor(found.length, pz.targets.length);
-      if (now > before) levelUp(before, now);
+      if (now > before) levelUp(before, now); else checkTasks();
     } else if (pz.bonus.has(w)) {
       bonus.push(w); pick = []; sfx('coin'); st.reveals = Math.min(99, st.reveals + 1); save(); syncState(); say(`Bonus word! ${w.toUpperCase()}  +${WL.bpts(w)}  and a free letter reveal saved for later`); persist(); paintAll();
     } else wrong(w.length > 2 ? 'Not in our word list. No harm done.' : 'Not a word we know.');
@@ -204,17 +214,18 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     if (!left.length) return say('Every hidden word already has a letter showing.');
     const w = left[(Math.random() * left.length) | 0]; rev[w] = [0]; sfx('magic'); say(`One starts with “${w[0].toUpperCase()}” and has ${w.length} letters.`); paintSlots();
   }
-  function revealLetter() {   // earned from bonus words: shows one more letter of a hidden word
-    if (!st.reveals) return say('Find a bonus word to earn a reveal.');
+  function revealLetter() {   // a free reveal from a bonus word, or points when none are saved
     const pool = pz.targets.filter(w => !found.includes(w) && (rev[w] || []).length < w.length - 1);
     if (!pool.length) return say('Nothing left to reveal here.');
+    const free = st.reveals > 0; if (!free && st.pts < COST) return say(`Not enough points yet. A letter costs ${COST}. Clear levels or daily tasks to earn more, or find a bonus word for a free one.`);
     const w = pool.filter(x => rev[x]).length ? pool.filter(x => rev[x])[(Math.random() * pool.filter(x => rev[x]).length) | 0] : pool[(Math.random() * pool.length) | 0];
-    const have = rev[w] || [], free = [...w].map((_, i) => i).filter(i => !have.includes(i)), i = free[(Math.random() * free.length) | 0];
-    rev[w] = have.concat(i); st.reveals--; save(); syncState(); sfx('magic'); say(`Revealed a letter: ${w.length} letters, “${w[i].toUpperCase()}” is number ${i + 1}.`); paintSlots(); paintBtns();
+    const have = rev[w] || [], open = [...w].map((_, i) => i).filter(i => !have.includes(i)), i = open[(Math.random() * open.length) | 0];
+    rev[w] = have.concat(i); if (free) st.reveals--; else { st.pts -= COST; st.pat = Date.now(); }
+    save(); syncState(); sfx('magic'); say(`Revealed a letter: ${w.length} letters, “${w[i].toUpperCase()}” is number ${i + 1}.`); paintSlots(); paintBtns(); paintDaily();
   }
-  function paintBtns() { const r = $('#wRev'); r.hidden = st.reveals < 1; r.textContent = 'Reveal ×' + st.reveals; }
+  function paintBtns() { const r = $('#wRev'); r.hidden = false; r.textContent = st.reveals > 0 ? 'Letter ×' + st.reveals + ' free' : 'Letter · ' + COST + '⭐'; r.style.opacity = st.reveals > 0 || st.pts >= COST ? '' : '.55'; }
   let stT = 0;
-  function syncState() { clearTimeout(stT); stT = setTimeout(async () => { if (demo() || !getMe || !getMe()) return; try { await fetch('/api/words/state', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reveals: st.reveals, daily: { day: st.day, last: st.last, today: st.today, streak: st.streak } }) }); } catch (e) { /* later */ } }, 700); }
+  function syncState() { clearTimeout(stT); stT = setTimeout(async () => { if (demo() || !getMe || !getMe()) return; try { await fetch('/api/words/state', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reveals: st.reveals, daily: { day: st.day, last: st.last, today: st.today, streak: st.streak, pts: st.pts, pat: st.pat, dw: st.dw, d3: st.d3, paid: st.paid } }) }); } catch (e) { /* later */ } }, 700); }
   async function pullProgress() {   // a signed-in player's trail follows them between devices
     if (demo() || !getMe || !getMe()) return;
     try {
@@ -228,9 +239,10 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
       st.reveals = Math.max(st.reveals, d.reveals || 0);
       if (d.daily) {   // keep the better streak; today's count only merges when it is the same day
         rollDay(); const o = d.daily;
-        if (o.day === st.day) st.today = Math.max(st.today, +o.today || 0);
+        if (o.day === st.day) { st.today = Math.max(st.today, +o.today || 0); st.dw = Math.max(st.dw, +o.dw || 0); st.d3 = Math.max(st.d3, +o.d3 || 0); st.paid = Object.assign({}, o.paid || {}, st.paid); }
+        if ((+o.pat || 0) > st.pat) { st.pts = Math.max(0, Math.min(999999, +o.pts || 0)); st.pat = +o.pat; }
         if ((o.last || '') > (st.last || '')) { st.last = o.last; st.streak = +o.streak || 0; } else if (o.last === st.last) st.streak = Math.max(st.streak, +o.streak || 0);
-        rollDay(); paintDaily();
+        rollDay(); paintDaily(); paintBtns();
       }
       save(); if (open_ && pz) { const dd = st.done[seed]; if (dd) { found = dd.found.filter(w => pz.targets.includes(w)); bonus = dd.found.filter(w => !pz.targets.includes(w) && pz.bonus.has(w)); } paintAll(); }
       let sent = 0;   // upload anything this device has that the server has not seen
@@ -256,7 +268,9 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     i = Math.max(0, Math.min(i, reach(), LEVELS.length - 1)); root.querySelectorAll('.wCard,.wMapV').forEach(c => c.remove()); setPuzzle(LEVELS[i]);
   }
   function levelUp(before, now) {
-    if (before === 0) { countClear(); if (st.today === GOAL) say('Daily goal reached: ' + GOAL + ' levels today. Streak ' + st.streak + '.'); }
+    if (before === 0) countClear();
+    if (now === 3) { rollDay(); st.d3++; }
+    earn(10 * (now - before)); checkTasks(); if (before === 0 && st.today === GOAL) say('Daily goal reached. Streak ' + st.streak + '.');
     sfx('win'); const i = lvIdx(), T = pz.targets.length, sc = WL.score(seed, found.concat(bonus));
     if (now < 3 && before > 0) { say(`${STAR(now)}  Nicely done. ${T - found.length} to go for three stars.`); return; }
     const c = document.createElement('div'); c.className = 'wCard';
@@ -307,7 +321,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
 
   /* ---------- drawing ---------- */
   const total = () => WL.score(seed, found.concat(bonus)).points - (found.length === pz.targets.length ? 100 : 0);
-  function paintAll(fresh) { paintBtns(); paintLv(); paintProg(); paintBonus(); paintCur(); paintTiles(); paintSlots(fresh); }   // the wheel is sized first, so the slot list measures the room that is really left
+  function paintAll(fresh) { paintDaily(); paintBtns(); paintLv(); paintProg(); paintBonus(); paintCur(); paintTiles(); paintSlots(fresh); }   // the wheel is sized first, so the slot list measures the room that is really left
   function paintLv() { const i = lvIdx(); $('#wLvT').textContent = 'Level ' + (i + 1); $('#wNext').hidden = !(starsOf(seed) >= 1 && i < LEVELS.length - 1 && i + 1 <= reach()); }
   function paintProg() {
     const T = pz.targets.length, n = starsFor(found.length, T), need = Math.ceil(T * 0.5);
