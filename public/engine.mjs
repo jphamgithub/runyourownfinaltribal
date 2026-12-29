@@ -289,6 +289,13 @@ const BOTS = [
   { key: 'rupert', name: 'Rupert AI', build: 'm', pitch: 'I am an AI test player with a big heart and a bigger bandana. Use me to try out cases, questions, voting and the urn.' },
   { key: 'parvati', name: 'Parvati AI', build: 'f', pitch: 'I am an AI test player. I charm, I scheme, I flip. Mostly I sit here so you can rehearse the whole final tribal on your own.' },
 ];
+/* AI jurors: they sit on the jury so a host can watch the jury scenes. They never vote. One of them always asks a sample question; the rest leave a confessional and parting words. */
+const JURY_BOTS = [
+  { key: 'juror_coco', name: 'Coco Juror AI', build: 'f', q: 'AI test juror here. If you could change one move you made out here, what would it be?', conf: 'I am an AI test juror. I came here to sit on a log and judge you all. So far the log is winning.', words: 'I judged with my whole heart and my whole log.' },
+  { key: 'juror_bear', name: 'Bear Juror AI', build: 'm', conf: 'AI test juror confessional: if this finale does not have a rat with pizza, I am walking out.', words: 'Walk it off, champions. The park is lovely.' },
+  { key: 'juror_lila', name: 'Lila Juror AI', build: 'f', conf: 'I am an AI test juror. My strategy is vibes. My second strategy is more vibes.', words: 'Thank you for the best sandy, sunburnt days.' },
+  { key: 'juror_ned', name: 'Ned Juror AI', build: 'm', conf: 'AI test juror reporting from a hollow log. The acoustics are excellent.', words: 'I regret nothing, except the coconut.' }
+];
 const BOT_ANSWERS = ['Great question. As an AI test player I would say: loyalty, strategy and a lot of rice. This answer is automatic.', 'I played with my head and my heart. (Automatic answer from an AI test player.)', 'I made big moves when they mattered and quiet ones when they did not. (Automatic AI answer.)', 'I am proud of how I played, and I hope the jury sees that. (Automatic AI answer.)'];
 async function ensureBot(store, b, i) {
   const username = 'ai_' + b.key;
@@ -304,9 +311,24 @@ async function addBots(store, s) {
     const role = finals < seatsOf(s) ? 'finalist' : 'jury'; if (role === 'finalist') finals++;
     await store.upsertMember({ seasonId: s.id, userId: u.id, role, roleAt: Date.now(), pitch: role === 'finalist' ? b.pitch : '', pitchAt: role === 'finalist' ? Date.now() : null, color: pickColor(await store.listMembers(s.id)) });
   }
+  await addJuryBots(store, s);
+}
+
+async function addJuryBots(store, s) {
+  const members = await store.listMembers(s.id), have = new Set(members.map(m => m.userId)); let i = 4;
+  for (const b of JURY_BOTS) {
+    const u = await ensureBot(store, b, i++);
+    if (!have.has(u.id)) await store.upsertMember({ seasonId: s.id, userId: u.id, role: 'jury', roleAt: Date.now(), pitch: '', pitchAt: null, color: pickColor(await store.listMembers(s.id)) });
+    await store.upsertConfession({ seasonId: s.id, userId: u.id, text: b.conf, at: Date.now() });
+    await store.saveWords(s.id, u.id, b.words, '');
+    if (b.q && !(await store.listQuestions(s.id)).some(x => x.jurorId === u.id)) {
+      await store.upsertQuestion({ id: null, seasonId: s.id, jurorId: u.id, toId: null, text: b.q, at: Date.now() });
+      const nq = (await store.listQuestions(s.id)).find(x => x.jurorId === u.id); if (nq) await botsAnswer(store, s, nq);
+    }
+  }
 }
 async function removeBots(store, s) {
-  for (const m of await store.listMembers(s.id)) if (isBot(m)) { await store.deleteVotes(s.id, m.userId); await store.deleteQA(s.id, m.userId); await store.deleteMember(s.id, m.userId); }
+  for (const m of await store.listMembers(s.id)) if (isBot(m)) { await store.deleteConfession(s.id, m.userId); await store.deleteVotes(s.id, m.userId); await store.deleteQA(s.id, m.userId); await store.deleteMember(s.id, m.userId); }
 }
 async function botsAnswer(store, s, q) {
   const fins = (await store.listMembers(s.id)).filter(m => m.role === 'finalist' && isBot(m) && (!q.toId || q.toId === m.userId));
@@ -702,6 +724,7 @@ export class MemoryStore {
   listNotes(sid) { return (this.d.notes || []).filter(n => n.seasonId === sid).sort((a, b) => a.at - b.at).map(n => ({ ...n })); }
   replyNote(id, text, at) { const n = (this.d.notes || []).find(x => x.id === id); if (n) { n.reply = text; n.replyAt = at; } }
   getConfession(sid, uid) { return (this.d.confessions || []).find(c => c.seasonId === sid && c.userId === uid) || null; }
+  deleteConfession(sid, uid) { this.d.confessions = (this.d.confessions || []).filter(c => !(c.seasonId === sid && c.userId === uid)); }
   upsertConfession(c) { const a = (this.d.confessions = this.d.confessions || []), i = a.findIndex(x => x.seasonId === c.seasonId && x.userId === c.userId); if (i >= 0) a[i] = c; else a.push(c); }
   listConfessions(sid) { return (this.d.confessions || []).filter(c => c.seasonId === sid).sort((a, b) => a.at - b.at).map(c => ({ ...c, name: (this.getUserById(c.userId) || {}).displayName || '?' })); }
   listSand(sid) { return (this.d.sand = this.d.sand || []).filter(m => m.seasonId === sid).sort((a, b) => a.at - b.at).map(m => ({ ...m, name: (this.getUserById(m.userId) || {}).displayName || '?' })); }

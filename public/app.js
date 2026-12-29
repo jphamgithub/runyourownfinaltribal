@@ -2951,7 +2951,7 @@ function openHost() {
     <div class="htab" data-t="set" ${hostTab === 'set' ? '' : 'hidden'}>
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
     <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
-    ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI<br><small>Stand-in castaways for rehearsing alone. They start in the hot seats, you can move them to the jury, and they never vote. They answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
+    ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI, plus four AI jurors<br><small>Stand-in castaways for rehearsing alone, off unless you press Add. Four sit in the hot seats and four join the jury; one juror always asks a sample question, and the others leave confessionals and parting words. They never vote and they answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
@@ -3200,7 +3200,7 @@ function openSeasons() {
     <h3>Host your own vote</h3>
     <form id="nsf"><label>Name<input name="name" maxlength="60" required placeholder="e.g. O'Connor Sponsored Survivor ${yr}"></label>
     <label>Final size<select name="seats"><option value="4">Final 4</option><option value="3">Final 3</option><option value="2">Final 2</option></select></label>
-    <label class="chk"><input type="checkbox" name="bots"> Add 4 AI test players (Boston Rob AI, Sandra AI, Rupert AI, Parvati AI) so I can rehearse alone</label>
+    <label class="chk"><input type="checkbox" name="bots"> Add AI test players (4 finalists + 4 jurors, one asks a sample question) so I can rehearse alone</label>
     <p class="note">You'll be its host: you get a join code to share, seat the finalists and end the vote.</p>
     <p class="err" role="alert"></p><button class="btn" type="submit">Create the vote</button></form>`, 'wide');
   sheet.querySelectorAll('[data-go]').forEach(b => { b.onclick = async () => { api.seasonId = b.dataset.go; if (await act(api.state())) { closeModal(); if (view !== 'orbit') goTo('orbit'); toast('Now in ' + S.season.name + '.'); } }; });

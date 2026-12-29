@@ -164,6 +164,7 @@ const nodemailer = require('nodemailer');
     listNotes: async sid => (await all('SELECT * FROM notes WHERE season_id = ? ORDER BY at', sid)).map(r => ({ id: r.id, seasonId: r.season_id, fromId: r.from_id, text: r.text, at: r.at, reply: r.reply || '', replyAt: r.reply_at || null })),
     replyNote: (id, text, at) => run('UPDATE notes SET reply = ?, reply_at = ? WHERE id = ?', text, at, id),
     getConfession: async (sid, uid) => { const r = await one('SELECT * FROM confessions WHERE season_id = ? AND user_id = ?', sid, uid); return r && { seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at }; },
+    deleteConfession: (sid, uid) => run('DELETE FROM confessions WHERE season_id = ? AND user_id = ?', sid, uid),
     upsertConfession: c => run('INSERT INTO confessions (season_id, user_id, text, at) VALUES (?,?,?,?) ON CONFLICT(season_id, user_id) DO UPDATE SET text = excluded.text, at = excluded.at', c.seasonId, c.userId, c.text, c.at),
     listConfessions: async sid => (await all('SELECT c.*, u.display_name FROM confessions c JOIN users u ON u.id = c.user_id WHERE c.season_id = ? ORDER BY c.at', sid)).map(r => ({ seasonId: r.season_id, userId: r.user_id, text: r.text, at: r.at, name: r.display_name })),
     insertCourse: (uid, ms, sid) => run('INSERT INTO course (user_id, ms, at, season_id) VALUES (?,?,?,?)', uid, ms, Date.now(), sid || ''),
