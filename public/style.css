@@ -746,3 +746,6 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rup small{opacity:.75}
 #rushc .rup i{font-style:normal;letter-spacing:2px;color:#ffd24a;font-size:11px}
 #rushc .rup button{min-width:68px}
+
+#fin .fhook{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 142px);max-width:90vw;text-align:center;background:rgba(0,0,0,.55);color:#ffd36a;font:700 12px system-ui;letter-spacing:.06em;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,211,106,.45);opacity:0;transition:opacity .4s;pointer-events:none;z-index:3}
+#fin .fhook.on{opacity:1}

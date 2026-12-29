@@ -67,13 +67,14 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
     { const fx = root.querySelector('#fX'); if (fx) fx.onclick = () => { speed = speed === 1 ? 2 : 1; fx.textContent = speed === 1 ? '2× speed' : '2× on'; fx.classList.toggle('on', speed !== 1); }; };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
   const q = id => root && root.querySelector('#' + id);
+  const hook = txt => { const h = q('fHook'); if (!h) return; if (!txt) { h.classList.remove('on'); return; } h.textContent = txt; h.classList.add('on'); };
   const ballot = (k, n, r) => { const b = q('fB'); if (!b) return; b.innerHTML = `<div class="bk">Vote ${k} of ${n}</div>${r.drawing ? `<img alt="The juror's handwritten parchment" src="${r.drawing}">` : ''}<div class="bn">${esc(r.finalistName)}</div><div class="bs">Ballot choice: <b>${esc(r.finalistName)}</b></div>`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); };
   const unballot = () => { const b = q('fB'); if (b) b.classList.remove('on'); };
   /* ---- the voice-over: Jim narrates in an energetic, motivating host voice (the browser's own speech, so it works offline and costs nothing) ---- */
@@ -1086,7 +1087,14 @@ export function createFinale(env) {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
+      let hookIv = 0;
+      { // "your moment is coming": everyone who wrote something is named up front, so they stay to see it
+        const mo = [...new Set([...(D.confessions || []).filter(c => (c.text || '').trim()).map(c => c.name), ...(D.questions || []).filter(x => (x.text || '').trim()).map(x => x.jurorName).filter(n => n && n !== 'A juror')])].slice(0, 12);
+        if (mo.length) { let mi = 0; const nxt = () => hook(`Coming up: ${mo[mi++ % mo.length]}'s moment`); nxt(); hookIv = setInterval(() => { if (live && !aborted) nxt(); }, 3600); ivs.push(hookIv); }
+        else hook('Stay to the end: the million-dollar check is revealed live');
+      }
       try { await prelude(); } catch (e) { if (aborted) throw e; }
+      clearInterval(hookIv); hook('Stay to the end: the million-dollar check is revealed live in New York');
       await jim('Welcome back. The jury has voted. I will now read the votes.', 3.0);
       { const co = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), std(0x5a3a1e)); add(co); co.position.set(J.x, 10, J.z - 0.02); sfx('whoosh');
         shot(() => ({ p: V(J.x + 3.4, 2.6, J.z - 4.2), l: V(J.x, 2.0, J.z), fov: 50 }), { rate: 2.5 });
@@ -1855,8 +1863,10 @@ export function createFinale(env) {
       }
       if (win) {
         stageNow = 'park';
+        hook('');
         try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
         // ---- the walk through the park ----
+        hook('Stay for the credits: your parting words roll, plus one last surprise');
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
         const everyone = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
@@ -1923,6 +1933,13 @@ export function createFinale(env) {
         await tween(8.5, u => { zoomK = u * u * (3 - 2 * u); }, u => u);
         await endLine;
         await fadeTo('#fff3dc', 1, 2.2);
+        // post-credits stinger, only for those who stayed
+        hook(''); hush(); await fadeTo('#000', 1, 0.8);
+        await credit('One more thing', 'After the credits', 2.6);
+        await credit('Somewhere in Central Park', 'A tiger is still full', 3.0);
+        await credit('Somewhere in New York', 'A rat finished the pizza', 3.0);
+        await credit(`${win.name} cashed the check`, 'And bought a very small boat', 3.2);
+        await credit('Thanks for staying to the end', 'See you at the next Final Tribal', 3.6);
       } else await fadeTo('#000', 1, 1.6);
     }
     return 'done';
