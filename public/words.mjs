@@ -214,7 +214,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   }
   function paintBtns() { const r = $('#wRev'); r.hidden = st.reveals < 1; r.textContent = 'Reveal ×' + st.reveals; }
   let stT = 0;
-  function syncState() { clearTimeout(stT); stT = setTimeout(async () => { if (demo() || !getMe || !getMe()) return; try { await fetch('/api/words/state', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reveals: st.reveals }) }); } catch (e) { /* later */ } }, 700); }
+  function syncState() { clearTimeout(stT); stT = setTimeout(async () => { if (demo() || !getMe || !getMe()) return; try { await fetch('/api/words/state', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ reveals: st.reveals, daily: { day: st.day, last: st.last, today: st.today, streak: st.streak } }) }); } catch (e) { /* later */ } }, 700); }
   async function pullProgress() {   // a signed-in player's trail follows them between devices
     if (demo() || !getMe || !getMe()) return;
     try {
@@ -226,6 +226,12 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
         st.done[pl.seed] = { found: u, complete: n === t.length, stars: starsFor(n, t.length) };
       });
       st.reveals = Math.max(st.reveals, d.reveals || 0);
+      if (d.daily) {   // keep the better streak; today's count only merges when it is the same day
+        rollDay(); const o = d.daily;
+        if (o.day === st.day) st.today = Math.max(st.today, +o.today || 0);
+        if ((o.last || '') > (st.last || '')) { st.last = o.last; st.streak = +o.streak || 0; } else if (o.last === st.last) st.streak = Math.max(st.streak, +o.streak || 0);
+        rollDay(); paintDaily();
+      }
       save(); if (open_ && pz) { const dd = st.done[seed]; if (dd) { found = dd.found.filter(w => pz.targets.includes(w)); bonus = dd.found.filter(w => !pz.targets.includes(w) && pz.bonus.has(w)); } paintAll(); }
       let sent = 0;   // upload anything this device has that the server has not seen
       for (const sd of Object.keys(st.done)) {

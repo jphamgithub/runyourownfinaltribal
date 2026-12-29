@@ -65,7 +65,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
-  for (const [table, col] of [['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['wordplays', "found TEXT NOT NULL DEFAULT ''"], ['runs', "season_id TEXT NOT NULL DEFAULT ''"], ['course', "season_id TEXT NOT NULL DEFAULT ''"], ['seasons', 'round INTEGER NOT NULL DEFAULT 0'], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', "parting TEXT NOT NULL DEFAULT ''"], ['members', "victory TEXT NOT NULL DEFAULT ''"], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT'], ['seasons', 'cases_open INTEGER NOT NULL DEFAULT 0'], ['seasons', "cohosts TEXT NOT NULL DEFAULT '[]'"]]) {
+  for (const [table, col] of [['wordstate', "daily TEXT NOT NULL DEFAULT ''"], ['livechat', "room TEXT NOT NULL DEFAULT 'hub'"], ['wordplays', "found TEXT NOT NULL DEFAULT ''"], ['runs', "season_id TEXT NOT NULL DEFAULT ''"], ['course', "season_id TEXT NOT NULL DEFAULT ''"], ['seasons', 'round INTEGER NOT NULL DEFAULT 0'], ['seasons', 'idol_active INTEGER NOT NULL DEFAULT 1'], ['seasons', 'idol_holder TEXT'], ['seasons', 'idol_found_by TEXT'], ['seasons', 'idol_found_at INTEGER'], ['votes', 'idol INTEGER NOT NULL DEFAULT 0'], ['seasons', "banner TEXT NOT NULL DEFAULT ''"], ['seasons', 'final_seats INTEGER NOT NULL DEFAULT 4'], ['users', 'flame_until INTEGER'], ['seasons', 'moon TEXT'], ['seasons', "weather TEXT NOT NULL DEFAULT 'clear'"], ['members', 'emote TEXT'], ['members', "parting TEXT NOT NULL DEFAULT ''"], ['members', "victory TEXT NOT NULL DEFAULT ''"], ['members', 'emote_at INTEGER'], ['users', 'step_goal INTEGER'], ['users', 'share_steps INTEGER NOT NULL DEFAULT 0'], ['users', 'sync_hash TEXT'], ['seasons', 'cases_open INTEGER NOT NULL DEFAULT 0'], ['seasons', "cohosts TEXT NOT NULL DEFAULT '[]'"]]) {
     try { await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`); }
     catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }
@@ -407,8 +407,8 @@ const nodemailer = require('nodemailer');
   app.get('/api/words/progress', async (req, res) => {
     try {
       const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to keep your trail across devices.' });
-      const rows = await all('SELECT seed, found FROM wordplays WHERE user_id = ?', me.id), st = await one('SELECT reveals FROM wordstate WHERE user_id = ?', me.id);
-      res.set('Cache-Control', 'no-store'); res.json({ plays: rows.map(r => ({ seed: r.seed, found: String(r.found || '').split(' ').filter(Boolean) })), reveals: st ? st.reveals : 0 });
+      const rows = await all('SELECT seed, found FROM wordplays WHERE user_id = ?', me.id), st = await one('SELECT reveals, daily FROM wordstate WHERE user_id = ?', me.id); let daily = null; try { daily = st && st.daily ? JSON.parse(st.daily) : null; } catch (e) { daily = null; }
+      res.set('Cache-Control', 'no-store'); res.json({ daily, plays: rows.map(r => ({ seed: r.seed, found: String(r.found || '').split(' ').filter(Boolean) })), reveals: st ? st.reveals : 0 });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });
   app.post('/api/words/state', async (req, res) => {
@@ -416,7 +416,9 @@ const nodemailer = require('nodemailer');
       const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in first.' });
       if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
       const n = Math.max(0, Math.min(99, parseInt((req.body || {}).reveals, 10) || 0));
-      await run('INSERT INTO wordstate (user_id, reveals) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET reveals = excluded.reveals', me.id, n); res.json({ ok: true, reveals: n });
+      const dl = (req.body || {}).daily || {}, ds = v => String(v || '').slice(0, 10).replace(/[^0-9-]/g, ''), dn = v => Math.max(0, Math.min(99999, parseInt(v, 10) || 0));
+      const daily = JSON.stringify({ day: ds(dl.day), last: ds(dl.last), today: dn(dl.today), streak: dn(dl.streak) });
+      await run('INSERT INTO wordstate (user_id, reveals, daily) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET reveals = excluded.reveals, daily = excluded.daily', me.id, n, daily); res.json({ ok: true, reveals: n });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });
   app.post('/api/words/play', async (req, res) => {
