@@ -44,8 +44,8 @@ export function createRush({ onExit } = {}) {
     try { const o = JSON.parse(localStorage.getItem(OLD)); if (o) { const b = blank(); b.best = clean({ best: o.best }).best; b.bestT = clean({ bestT: o.bestT }).bestT; b.runs = clean({ runs: o.runs }).runs; return b; } } catch (e) { /* ignore */ }
     return blank();
   };
-  const PK = KEY + '-p';
-  const PREF = (() => { try { const v = JSON.parse(localStorage.getItem(PK)); return { spd: [1, 1.5, 2].includes(v.spd) ? v.spd : 1, dif: [0, 1, 2].includes(v.dif) ? v.dif : 0 }; } catch (e) { return { spd: 1, dif: 0 }; } })();
+  const PK = KEY + '-p', SPDS = [1, 1.5, 2, 5, 10, 25, 100];
+  const PREF = (() => { try { const v = JSON.parse(localStorage.getItem(PK)); return { spd: SPDS.includes(v.spd) ? v.spd : 1, dif: [0, 1, 2].includes(v.dif) ? v.dif : 0 }; } catch (e) { return { spd: 1, dif: 0 }; } })();
   const savePref = () => { try { localStorage.setItem(PK, JSON.stringify(PREF)); } catch (e) { /* ignore */ } };
   let SV = load(), acct = false, netBusy = false, netDirty = false, netTry = 0;
   const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(SV)); } catch (e) { /* ignore */ } };
@@ -85,7 +85,7 @@ export function createRush({ onExit } = {}) {
   const diff = () => 1 + G.t / 20;
   const speedOf = () => Math.min(15, 5.8 + G.t * 0.045) * (1 + 0.06 * PREF.dif);
   const mult = () => Math.min(3, 1 + Math.floor(G.combo / 8) * 0.25);
-  const haul = () => (1 + 0.15 * SV.lv.haul) * [1, 1.5, 2][PREF.dif] * (1 + (PREF.spd - 1) * 1.0);
+  const haul = () => (1 + 0.15 * SV.lv.haul) * [1, 1.5, 2][PREF.dif] * (1 + Math.min(2, PREF.spd - 1));
 
   function start() { G = fresh(); ov.hidden = true; bannerSet('Tap a lane to move. Shoot the gates, then run through them!', 4); updHud(); }
   function bannerSet(t, s = 2.4) { G.banner = t; G.bannerT = s; }
@@ -283,7 +283,7 @@ export function createRush({ onExit } = {}) {
     ov.innerHTML = `<div class="rcard rcamp"><h2>Tribe Rush</h2><p class="note">${acct ? 'Your camp is saved to your account.' : 'Playing as a guest: saved on this device only. Log in to keep your camp on every device.'}</p>
       <div class="rstat"><span>◉ ${fmt(SV.pearls)}</span><span>Best ${fmt(SV.best)}</span><span>Bosses ${SV.bosses}</span><span>Runs ${SV.runs}</span></div>
       <p>Tap a lane or swipe to move. <b>Side lanes:</b> shoot the gates, run through them. <b>Centre:</b> gun down rivals. Grab crates, dodge rocks and lightning, and beat the bosses.</p>
-      <div class="rseg"><small>Speed</small>${[1, 1.5, 2].map(v => `<button class="btn sm ${PREF.spd === v ? '' : 'ghost'}" data-spd="${v}">${v}×</button>`).join('')}</div>
+      <div class="rseg"><small>Speed</small>${SPDS.map(v => `<button class="btn sm ${PREF.spd === v ? '' : 'ghost'}" data-spd="${v}">${v}×</button>`).join('')}</div>
       <div class="rseg"><small>Difficulty</small>${['Normal', 'Hard', 'Insane'].map((n, i) => `<button class="btn sm ${PREF.dif === i ? '' : 'ghost'}" data-dif="${i}">${n}</button>`).join('')}</div>
       <p class="note">Faster and harder runs earn more pearls.</p>
       <button class="btn" id="rhGo">Start the run</button><h3>Tribe camp</h3>${rows}</div>`;
@@ -446,14 +446,14 @@ export function createRush({ onExit } = {}) {
   const setLane = l => { if (G && G.phase === 'play') G.lane = clamp(l, 0, 2); };
   function resize() { if (!cv) return; const r = root.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); W = Math.max(200, r.width); H = Math.max(300, r.height); cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); }
   function loop(ts) {
-    if (!running) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (ts - lastT) / 1000 || 0) * (G && G.phase === 'play' ? PREF.spd : 1); lastT = ts;
-    if (G) { if (G.phase !== 'menu') step(dt); else { G.t += dt; G.run += 2 * dt; } draw(); }
+    if (!running) return; raf = requestAnimationFrame(loop); const dt0 = Math.min(0.05, (ts - lastT) / 1000 || 0); lastT = ts;
+    if (G) { if (G.phase !== 'menu') { const tot = dt0 * (G.phase === 'play' ? PREF.spd : 1), n = clamp(Math.ceil(tot / 0.05), 1, 130); for (let i = 0; i < n && G.phase !== 'menu'; i++) step(tot / n); } else { G.t += dt0; G.run += 2 * dt0; } draw(); }
   }
   function build() {
     root = document.createElement('div'); root.id = 'rushc'; root.hidden = true;
     root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><div class="rov" id="rhOv" hidden></div>';
     document.body.appendChild(root); cv = root.querySelector('#rushcv'); cx = cv.getContext('2d'); ov = root.querySelector('#rhOv'); hud = root.querySelector('#rhHud');
-    const sb = root.querySelector('#rhSpd'); sb.onclick = () => { PREF.spd = PREF.spd === 1 ? 1.5 : PREF.spd === 1.5 ? 2 : 1; savePref(); sb.textContent = PREF.spd + '×'; };
+    const sb = root.querySelector('#rhSpd'); sb.onclick = () => { PREF.spd = SPDS[(SPDS.indexOf(PREF.spd) + 1) % SPDS.length]; savePref(); sb.textContent = PREF.spd + '×'; };
     root.querySelector('#rhBack').onclick = () => { stop(); if (onExit) onExit(); };
     ov.addEventListener('click', e => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.dataset.up && !t.disabled) buy(t.dataset.up); else if (t.dataset.spd) { PREF.spd = +t.dataset.spd; savePref(); menu(); } else if (t.dataset.dif) { PREF.dif = +t.dataset.dif; savePref(); menu(); } });
     let sX = null, moved = false;
