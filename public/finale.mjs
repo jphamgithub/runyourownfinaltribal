@@ -105,11 +105,11 @@ export function createFinale(env) {
       voQ = u; if (!voBusy) voNext();   // lines wait their turn: a new line never cuts the one being spoken, and only the newest waits
     } catch (e) { /* no voice */ }
   };
-  const say = (who, text) => { const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); speak(who, text); };
+  const say = (who, text) => { try { window.__finLog && window.__finLog.push(['say', who, text]); } catch (e) { /* ignore */ } const c = q('fC'); if (!c) return; c.innerHTML = `<b>${esc(who)}</b><span>${esc(text)}</span>`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); speak(who, text); };
   const hush = () => { const c = q('fC'); if (c) c.classList.remove('on'); };
   const jim = (text, hold = 2.4) => { say('Jim Post', text); return sleep(hold); };
-  const credit = async (big, sub = '', dur = 2.2, msg = '') => { const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>${msg ? `<div class="cm">“${esc(msg)}”</div>` : ''}`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); if (msg) speak(big, msg); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
-  const title = (big, sub = '', hold = 2.6) => { const h = q('fH'); speak('Jim Post', big + (sub ? '. ' + sub : '')); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
+  const credit = async (big, sub = '', dur = 2.2, msg = '') => { try { window.__finLog && window.__finLog.push(['credit', sub, big, (msg || '').slice(0, 40)]); } catch (e) { /* ignore */ } const c = q('fR'); if (!c) return; c.innerHTML = `<div class="cs">${esc(sub)}</div><div class="cb">${esc(big)}</div>${msg ? `<div class="cm">“${esc(msg)}”</div>` : ''}`; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); if (msg) speak(big, msg); await sleep(dur); c.classList.remove('on'); await sleep(0.7); };
+  const title = (big, sub = '', hold = 2.6) => { try { window.__finLog && window.__finLog.push(['TITLE', big, sub]); } catch (e) { /* ignore */ } const h = q('fH'); speak('Jim Post', big + (sub ? '. ' + sub : '')); h.innerHTML = `<h1>${esc(big)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}`; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); return sleep(hold).then(() => h.classList.remove('on')); };
   const flash = (col = '#fff', dur = 0.5, peak = 1) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = 'none'; f.style.opacity = String(peak); void f.offsetWidth; f.style.transition = `opacity ${dur}s ease-out`; f.style.opacity = '0'; };
   const fadeTo = (col, op, dur) => { const f = q('fF'); if (!f) return; f.style.background = col; f.style.transition = `opacity ${dur}s ease`; f.style.opacity = String(op); return sleep(dur); };
   const drawTally = (counts, out = new Set()) => {
@@ -1802,7 +1802,7 @@ export function createFinale(env) {
       // the pull back, the skyline, the title
       for (const a of cast) { a.clap = 0; a.cheer = 0; a.wave = 1; a.swingR = false; a.pose({ rx: 0, rz: 0 }); a.wave = 1; }
       if (vA) vA.wave = 0;
-      mood(3); hit('riser'); sfx('win'); say('Jim Post', 'Thank you for playing Final Tribal.');
+      mood(3); hit('riser'); sfx('win'); say('Jim Post', 'And that is our Final Tribal. …Or is it?');
       shot(() => ({ p: V(0, 26, 96), l: V(0, 34, 0), fov: 58 }), { rate: 0.8, raw: true });
       await sleep(3.2); hush();
       shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
@@ -1863,17 +1863,19 @@ export function createFinale(env) {
       }
       if (win) {
         stageNow = 'park';
-        hook('');
+        hook(''); if (from !== 'park') { say('Jim Post', 'Let us get dry. The network says we are live in three, two, one…'); sfx('whoosh'); await sleep(2.8); hush(); }
         try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
         // ---- the walk through the park ----
         hook('Stay for the credits: your parting words roll, plus one last surprise');
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
         const everyone = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
+        // the park path is about 290 long: slow the walk when the credits run long, so nobody reaches the end of the path before the credits do
+        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - 1), cd0 = nCards > 14 ? 1.5 : 2.1, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
         const walkers = everyone.map((p, i) => {
           const fdp = D.finalists.find(ff => ff.id === p.id), pair = i >> 1, side = i % 2 ? 1 : -1, off = (pair % 4 - 1.5) * 2.4 + side * 0.7 + (Math.floor(pair / 4) * 0.5);
           const z0 = 38 - pair * 1.6 - (i % 2) * 0.8, a = makeActor('park-' + p.id, p.color, (fdp && fdp.look) || p.look, pathX(z0) + off, z0, 0.01, Math.PI, park);
-          a.off = off; a.z0 = z0; a.sp = 2.3 + (pair % 3) * 0.14; a.kind = i % 4; a.ph2 = Math.random() * 6; a.p = p;
+          a.off = off; a.z0 = z0; a.sp = (2.3 + (pair % 3) * 0.14) * pscale; a.kind = i % 4; a.ph2 = Math.random() * 6; a.p = p;
           if (a.kind !== 3) { const cup = cupOf(); a.av.userData.armsG[1].add(cup); cup.position.set(0, -0.56, 0.09); a.pose({ rx: -1.35, rz: -0.12 }); }
           if (park.userData.sun) shadowize(a.av);
           return a;
@@ -1936,10 +1938,10 @@ export function createFinale(env) {
         // post-credits stinger, only for those who stayed
         hook(''); hush(); await fadeTo('#000', 1, 0.8);
         await credit('One more thing', 'After the credits', 2.6);
-        await credit('Somewhere in Central Park', 'A tiger is still full', 3.0);
-        await credit('Somewhere in New York', 'A rat finished the pizza', 3.0);
-        await credit(`${win.name} cashed the check`, 'And bought a very small boat', 3.2);
-        await credit('Thanks for staying to the end', 'See you at the next Final Tribal', 3.6);
+        await credit('A tiger is still full', 'Somewhere in Central Park', 3.0);
+        await credit('A rat finished the pizza', 'Somewhere in New York', 3.0);
+        await credit('And bought a very small boat', `${win.name} cashed the check`, 3.2);
+        await credit('See you at the next Final Tribal', 'Thanks for staying to the end', 3.6);
       } else await fadeTo('#000', 1, 1.6);
     }
     return 'done';

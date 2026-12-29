@@ -755,3 +755,4 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rspdbar{position:absolute;right:10px;top:50px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:70vw;background:rgba(0,0,0,.6);padding:6px;border-radius:12px;z-index:5}
 #rushc .rspdbar[hidden]{display:none}
 #rushc .rspd{z-index:5}
+#fin .fcredit{z-index:6}
