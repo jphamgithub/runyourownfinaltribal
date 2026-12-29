@@ -70,7 +70,7 @@ export function createRush({ onExit } = {}) {
   const fmt = n => { n = Math.floor(n); return n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n); };
   const campCost = (c, lv) => Math.round(c.base * Math.pow(1.6, lv));
 
-  let root, cv, cx, W = 360, H = 640, raf = 0, running = false, lastT = 0, G = null, ov, hud;
+  let setSpd = () => {}, root, cv, cx, W = 360, H = 640, raf = 0, running = false, lastT = 0, G = null, ov, hud;
 
   // ---------- state ----------
   function fresh() {
@@ -472,9 +472,12 @@ export function createRush({ onExit } = {}) {
   }
   function build() {
     root = document.createElement('div'); root.id = 'rushc'; root.hidden = true;
-    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><div class="rov" id="rhOv" hidden></div>';
+    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><div class="rspdbar" id="rhSpdBar" hidden></div><div class="rov" id="rhOv" hidden></div>';
     document.body.appendChild(root); cv = root.querySelector('#rushcv'); cx = cv.getContext('2d'); ov = root.querySelector('#rhOv'); hud = root.querySelector('#rhHud');
-    const sb = root.querySelector('#rhSpd'); sb.onclick = () => { PREF.spd = SPDS[(SPDS.indexOf(PREF.spd) + 1) % SPDS.length]; savePref(); sb.textContent = PREF.spd + '×'; };
+    const sb = root.querySelector('#rhSpd'), sbar = root.querySelector('#rhSpdBar');
+    setSpd = v => { PREF.spd = v; savePref(); sb.textContent = v + '×'; sbar.hidden = true; };
+    sb.onclick = e => { e.stopPropagation(); sbar.innerHTML = SPDS.map(v => `<button class="btn sm ${PREF.spd === v ? '' : 'ghost'}" data-sp="${v}">${v}×</button>`).join(''); sbar.hidden = !sbar.hidden; };
+    sbar.onclick = e => { const t = e.target.closest('button'); if (t) setSpd(+t.dataset.sp); };
     root.querySelector('#rhBack').onclick = () => { stop(); if (onExit) onExit(); };
     ov.addEventListener('click', e => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.dataset.up && !t.disabled) buy(t.dataset.up); else if (t.dataset.spd) { PREF.spd = +t.dataset.spd; savePref(); menu(); } else if (t.dataset.dif) { PREF.dif = +t.dataset.dif; savePref(); menu(); } });
     let sX = null, moved = false;
@@ -482,7 +485,7 @@ export function createRush({ onExit } = {}) {
     cv.addEventListener('pointermove', e => { if (sX == null || !G) return; const dx = e.clientX - sX; if (Math.abs(dx) > 34) { setLane(G.lane + (dx > 0 ? 1 : -1)); sX = e.clientX; moved = true; } });
     cv.addEventListener('pointerup', e => { if (sX != null && !moved && G) { const r = cv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; setLane(f < 0.34 ? 0 : f > 0.66 ? 2 : 1); } sX = null; });
     cv.addEventListener('pointercancel', () => { sX = null; });
-    window.addEventListener('keydown', e => { if (!running || !G) return; if (e.key === 'ArrowLeft' || e.key === 'a') setLane(G.lane - 1); else if (e.key === 'ArrowRight' || e.key === 'd') setLane(G.lane + 1); else if (e.key === 'ArrowUp' || e.key === 'w') setLane(1); });
+    window.addEventListener('keydown', e => { if (!running || !G) return; if (e.key === 'ArrowLeft' || e.key === 'a') setLane(G.lane - 1); else if (e.key === 'ArrowRight' || e.key === 'd') setLane(G.lane + 1); else if (e.key === 'ArrowUp' || e.key === 'w') setLane(1); else if (/^[1-7]$/.test(e.key)) setSpd(SPDS[+e.key - 1]); });
     window.addEventListener('resize', () => { if (running) resize(); });
   }
   function open() { if (!root) build(); root.querySelector('#rhSpd').textContent = PREF.spd + '×'; root.hidden = false; document.body.classList.add('rhOn'); running = true; resize(); menu(); sync(); cancelAnimationFrame(raf); lastT = performance.now(); raf = requestAnimationFrame(loop); }
