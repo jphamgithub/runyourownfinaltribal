@@ -81,7 +81,7 @@ export function createRush({ onExit } = {}) {
       boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false, burst: null, billT: 55 };
   }
   const rateOf = () => (3.2 + G.up.rate * 1.1) * (G.over > 0 ? 1.9 : 1);
-  const dmgOf = () => (1 + G.up.power * 0.6) * (1 + G.n / 45) * (G.laser > 0 ? 1.5 : 1);
+  const NMAX = 3000, dmgOf = () => (1 + G.up.power * 0.6) * (1 + Math.min(G.n, 400) / 45) * (G.laser > 0 ? 1.5 : 1);
   const DM = () => [1, 1.4, 1.9][PREF.dif];
   const diff = () => 1 + G.t / 20;
   const speedOf = () => Math.min(15, 5.8 + G.t * 0.045) * (1 + 0.06 * PREF.dif);
@@ -284,6 +284,8 @@ export function createRush({ onExit } = {}) {
     }
     G.objs = G.objs.filter(o => (o.k === 'boss' ? !o.dead : o.d > -1 && !o.dead && !(o.done && o.d < 0.2)));
     G.score += dt * 2 * mult();
+    if (!(G.n <= NMAX)) G.n = NMAX; if (!(G.score < 9e8)) G.score = 9e8; if (!(G.pearls < 9e6)) G.pearls = 9e6;
+    for (const o of G.objs) if (o.k === 'gate' && !(o.v <= 400)) o.v = 400;
     if (G.n <= 0) lose();
     updHud();
   }
