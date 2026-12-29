@@ -583,6 +583,11 @@ export async function hostAction(store, me, seasonId, action, body = {}) {
       if ((await store.listMembers(s.id)).filter(m => m.role === 'finalist').length > n) fail('Move a finalist back to the jury first.');
       await up({ finalSeats: n }); return {};
     }
+    case 'steptotals': {   // the host enters each player's total steps for the montage before the cases
+      const ids = new Set((await store.listMembers(s.id)).map(m => m.userId)), out = {};
+      for (const [id, v] of Object.entries(body.totals || {})) { const n = Math.round(Number(v)); if (ids.has(id) && Number.isFinite(n) && n > 0) out[id] = Math.min(n, 99999999); }
+      await up({ stepTotals: JSON.stringify(out) }); return {};
+    }
     case 'idol': await up({ idolActive: !!body.on }); return {};
     case 'weather': { if (!['clear', 'rain', 'storm', 'fog'].includes(body.kind)) fail('Pick clear, rain, storm or fog.'); await up({ weather: body.kind }); return {}; }
     case 'idol-rehide': await store.deleteIdolVotes(s.id); await up({ idolHolder: null, idolFoundBy: null, idolFoundAt: null, idolActive: true }); return {};
@@ -641,7 +646,7 @@ export async function stateFor(store, me, seasonId, watchCode) {
     my: mine ? { role: mine.role, color: mine.color, voted: voted.has(me.id), votesLeft: votesLeft(s, me, allVotes),
       canChange: voted.has(me.id) && s.votingOpen && !s.revealed && !s.endedAt && mine.role === 'jury',
       idol: s.idolHolder === me.id ? { active: idolOn(s), played: allVotes.some(v => v.idol && v.jurorId === me.id) } : null } : null,
-    banner: s.banner || '', moon: moonView(s), weather: s.weather || 'clear',
+    banner: s.banner || '', moon: moonView(s), weather: s.weather || 'clear', stepTotals: (() => { try { return JSON.parse(s.stepTotals || '{}') || {}; } catch (e) { return {}; } })(),
     sand: (await store.listSand(s.id)).map(m => ({ id: m.id, x: m.x, z: m.z, rot: m.rot, strokes: m.strokes, name: m.name, mine: !!me && m.userId === me.id })),
     jurorsVoted: members.filter(m => m.role === 'jury' && !isBot(m) && voted.has(m.userId)).length,
     idolOn: idolOn(s),

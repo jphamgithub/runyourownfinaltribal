@@ -999,6 +999,117 @@ export function createFinale(env) {
     const bye = {};   // finalist actors by id
 
 
+    /* ===== 00. the steps montage: everyone, somewhere hard, then the tornado and the final four ===== */
+    const stepsMontage = async () => {
+      const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
+      let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
+      const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).slice(0, 18 - fins.length)];
+      const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
+      const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
+      const go = sc => { setScene(sc); curScene = sc; hostMan.visible = false; };
+      const scr = q('fScr');
+      const card = (head, body, cls = 'low') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; };
+      const hideCard = () => { scr.className = 'fscr'; };
+      const lights = (sc, sky, grd, dirCol, dirI = 2.2) => { sc.add(new THREE.HemisphereLight(sky, grd, 1.5)); const d = new THREE.DirectionalLight(dirCol, dirI); d.position.set(-14, 22, 18); sc.add(d); };
+      const M = (sc, g, col, x, y, z, o = {}) => { const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: o.r == null ? 0.9 : o.r, metalness: o.m || 0 })); m.position.set(x, y, z); if (o.rot) m.rotation.set(...o.rot); if (o.s) m.scale.set(...o.s); sc.add(m); return m; };
+      const cone = (r, h) => new THREE.ConeGeometry(r, h, 8), cyl = (a, b, h, n = 8) => new THREE.CylinderGeometry(a, b, h, n), bx = (w, h, d) => new THREE.BoxGeometry(w, h, d), sph = (r, ...a) => new THREE.SphereGeometry(r, ...(a.length ? a : [12, 9]));
+      const ground = (sc, col, w = 90, d = 70, z = -10) => { const g = M(sc, new THREE.PlaneGeometry(w, d), col, 0, 0, z, { r: 1 }); g.rotation.x = -Math.PI / 2; return g; };
+      const pine = (sc, x, z, h, snow) => { M(sc, cyl(0.15, 0.2, h * 0.3), 0x5a3a1e, x, h * 0.15, z); for (let k = 0; k < 3; k++) M(sc, cone(h * (0.34 - k * 0.07), h * 0.42), snow ? 0xe8f0f6 : 0x2f6a3a, x, h * (0.45 + k * 0.22), z); };
+      const palm = (sc, x, z, h) => { M(sc, cyl(0.14, 0.2, h), 0x7a5a32, x, h / 2, z); for (let k = 0; k < 7; k++) { const an = k / 7 * 6.283; M(sc, cone(0.35, 2.6), 0x2f8a3a, x + Math.cos(an) * 1.0, h + 0.1, z + Math.sin(an) * 1.0, { rot: [Math.sin(an) * 1.25, 0, -Math.cos(an) * 1.25] }); } };
+      const skyBg = (top, bot, fogCol, fogD) => skyScene(top, bot, fogCol, fogD);
+      // head / body extras, tuned for the avatar rig (head group sits at y 1.0 in the upper body)
+      const onHead = (a, fn) => { try { fn(a.av.userData.head, a.av.userData.upper); } catch (e) { /* rig changed */ } };
+      const hat = (h, col, r = 0.17, y = 0.1) => { const m = new THREE.Mesh(sph(r, 14, 8, 0, 6.283, 0, 1.5708), new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 })); m.position.set(0, y, 0); h.add(m); return m; };
+      const ENV = {
+        cold: () => { const sc = skyBg('#8fb0d6', '#e4edf6', 0xdce7f2, 0.02); lights(sc, 0xdfeaff, 0x8899aa, 0xfff4e0, 1.8); ground(sc, 0xf2f6fb);
+          for (let i = 0; i < 16; i++) pine(sc, R(-26, 26), R(-18, -5), R(3, 6), true); for (let i = 0; i < 6; i++) M(sc, sph(R(0.8, 1.6)), 0xffffff, R(-18, 18), 0.2, R(-4, -2), { s: [1.6, 0.5, 1] });
+          return { sc, color: '#3b6fbf', dress: a => { onHead(a, (h, u) => { hat(h, 0xd0362a); const sc2 = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.05, 6, 14), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 })); sc2.rotation.x = Math.PI / 2; sc2.position.y = 0.86; u.add(sc2); const coat = new THREE.Mesh(bx(0.62, 0.7, 0.34), new THREE.MeshStandardMaterial({ color: 0x2f5fb0, roughness: 0.8 })); coat.position.set(0, 0.34, 0); u.add(coat); }); },
+            tick: (a, dt) => { for (let i = 0; i < 3; i++) spawn(V(a.x + R(-9, 9), 7, R(-6, 3)), { color: 0xffffff, life: 2.2, a: 0.12, b: 0.12, v: V(-0.7, -3, 0), op: 0.9 }); if (rnd() < 0.1) smoke(V(a.x + 0.25, a.gy + 1.78, a.z + 0.25), 2); } }; },
+        florida: () => { const sc = skyBg('#4fb4ef', '#d6f1ff', 0xcdeedd, 0.012); lights(sc, 0xfff4cc, 0x3a6a3a, 0xfff0b0, 2.4); ground(sc, 0x5d9a3c); M(sc, bx(90, 0.05, 3.2), 0xd2b27a, 0, 0.03, 0.2); const water = M(sc, bx(90, 0.05, 9), 0x2f7d6a, 0, 0.04, -6.8, { r: 0.3 });
+          for (let i = 0; i < 12; i++) palm(sc, R(-26, 26), R(-18, -11), R(5, 8)); for (let i = 0; i < 14; i++) M(sc, cone(0.4, R(0.8, 1.6)), 0x2f8a3a, R(-20, 20), 0.5, R(-3.2, -2.4));
+          const gator = new THREE.Group(); M(gator, bx(2.6, 0.32, 0.75), 0x56662e, 0, 0.2, 0); M(gator, bx(1.5, 0.2, 0.4), 0x4a5a28, -2.0, 0.14, 0, { rot: [0, 0.2, 0] }); M(gator, bx(0.9, 0.22, 0.45), 0x5c6c32, 1.65, 0.2, 0); for (const s of [-1, 1]) M(gator, sph(0.07), 0xffe34a, 1.9, 0.38, s * 0.14); gator.position.set(-4, 0, -2.6); sc.add(gator);
+          const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff2a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sun.scale.set(30, 30, 1); sun.position.set(-18, 26, -40); sc.add(sun);
+          return { sc, color: '#e8505a', dress: a => { onHead(a, h => { const brim = new THREE.Mesh(cyl(0.34, 0.34, 0.025, 18), new THREE.MeshStandardMaterial({ color: 0xe8d08a })); brim.position.y = 0.12; h.add(brim); hat(h, 0xe8d08a, 0.16, 0.12); }); },
+            tick: (a, dt, t) => { gator.position.x = -4 + Math.sin(t * 0.5) * 1.2; gator.rotation.y = Math.sin(t * 0.7) * 0.05; } }; },
+        army: () => { const sc = skyBg('#8ea2b8', '#d9dfe6', 0xc9d1da, 0.016); lights(sc, 0xdfe6f0, 0x556644, 0xffe8c0, 1.9); ground(sc, 0x6b7a45); M(sc, bx(90, 0.04, 3), 0x8a7a5a, 0, 0.03, 0.2);
+          for (let i = -4; i <= 4; i++) M(sc, bx(0.15, 0.03, 1.4), 0xe8e8e0, i * 5, 0.05, 2.5);
+          for (let i = 0; i < 5; i++) { const x = -22 + i * 11; M(sc, cone(2.6, 2.8), 0x5a6a3a, x, 1.4, -8 - (i % 2) * 3, { rot: [0, 0.4, 0] }); }
+          for (let i = 0; i < 10; i++) M(sc, bx(2.2, 0.8, 0.8), 0xb59a6a, -20 + i * 4.4, 0.4, -5); M(sc, cyl(0.07, 0.09, 9), 0xb8b8b8, 12, 4.5, -7); M(sc, bx(1.8, 1.1, 0.04), 0x3a5a8a, 12.9, 8.4, -7);
+          M(sc, bx(2.4, 6, 2.4), 0x5a5a50, -24, 3, -12); M(sc, bx(3.4, 1.6, 3.4), 0x4a4a42, -24, 6.6, -12);
+          return { sc, color: '#4b5a2a', dress: a => { onHead(a, (h, u) => { hat(h, 0x4b5a2a, 0.19, 0.07); const rim = new THREE.Mesh(cyl(0.21, 0.21, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x3e4b22 })); rim.position.y = 0.07; h.add(rim); const pack = new THREE.Mesh(bx(0.42, 0.55, 0.22), new THREE.MeshStandardMaterial({ color: 0x3a4620 })); pack.position.set(0, 0.36, -0.26); u.add(pack); const sh = new THREE.Mesh(bx(0.5, 0.62, 0.3), new THREE.MeshStandardMaterial({ color: 0x5a6a2e, roughness: 0.9 })); sh.position.set(0, 0.34, 0); u.add(sh); }); a.hx = 0; },
+            tick: () => {} }; },
+        beach: () => { const sc = skyBg('#3d4f9a', '#ffb27a', 0xf7c19c, 0.01); lights(sc, 0xffd2a0, 0x6a4a3a, 0xffb070, 2.2); ground(sc, 0xe6cd92); M(sc, bx(90, 0.05, 6), 0xc9ae78, 0, 0.03, -3.5, { r: 1 }); M(sc, bx(120, 0.05, 40), 0x2f6fa8, 0, 0.04, -26, { r: 0.3 });
+          for (let i = 0; i < 12; i++) M(sc, bx(R(2, 6), 0.06, 0.22), 0xffffff, R(-22, 22), 0.08, R(-9, -4)); for (let i = 0; i < 8; i++) palm(sc, R(-26, 26), R(3.5, 6), R(5, 7));
+          const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffc070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sun.scale.set(40, 40, 1); sun.position.set(8, 6, -60); sc.add(sun);
+          return { sc, color: '#2fb6a8', dress: a => { onHead(a, h => { hat(h, 0xf2f2f2, 0.17, 0.11); const sg = new THREE.Mesh(bx(0.24, 0.045, 0.03), new THREE.MeshStandardMaterial({ color: 0x111111 })); sg.position.set(0, 0.03, 0.13); h.add(sg); }); },
+            tick: () => {} }; },
+        night: () => { const sc = skyBg('#050818', '#1d2650', 0x10143a, 0.02); lights(sc, 0x6a7fd0, 0x14182a, 0x9ab0ff, 0.9); ground(sc, 0x16161c, 90, 70, -8); M(sc, bx(90, 0.04, 3.2), 0x23232b, 0, 0.03, 0.2);
+          for (let x = -24; x <= 24; x += 8) { M(sc, cyl(0.07, 0.09, 5.4), 0x3a3a44, x, 2.7, -2.2); const bulb = M(sc, sph(0.22), 0xffe9a8, x, 5.5, -2.2); bulb.material.emissive = new THREE.Color(0xffd070); const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(6, 6, 1); gl.position.set(x, 5.4, -2.2); sc.add(gl); M(sc, new THREE.ConeGeometry(2.2, 5.4, 12, 1, true), 0xffe6a0, x, 2.7, -2.2).material = new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }); }
+          try { cityBlocks(sc, rnd, 30, -140, 13, 9); } catch (e) { for (let i = 0; i < 12; i++) M(sc, bx(R(4, 8), R(8, 22), 5), 0x151a30, -26 + i * 5, 6, R(-14, -10)); }
+          return { sc, color: '#7a4ae0', dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.155, 0.155, 0.05, 14), new THREE.MeshBasicMaterial({ color: 0x5cff9a })); hb.position.y = 0.07; h.add(hb); const vest = new THREE.Mesh(bx(0.52, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0xd8ff4a })); vest.position.set(0, 0.34, 0); u.add(vest); }); },
+            tick: (a, dt) => { for (let i = 0; i < 4; i++) spawn(V(a.x + R(-9, 9), 8, R(-7, 4)), { color: 0xaecbff, life: 0.7, a: 0.05, b: 0.05, v: V(-0.8, -12, 0), op: 0.55 }); } }; },
+      };
+      card('Steps', '', 'low'); hideCard();
+      mood(2); hit('riser');
+      await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
+      await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
+      let n = 0, half = Math.floor(order.length / 2), tt = 0;
+      for (const p of order) {
+        const kind = ENVS[(Math.abs(hash(p.id + (D.seed || ''))) + n) % ENVS.length]; n++;
+        const e = ENV[kind](); go(e.sc);
+        const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp).catch(() => {});
+        const live = { on: true }; frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
+        shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
+        const have = steps[p.id] > 0;
+        const dur = 3.1;
+        card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
+        await fadeTo('#000', 0, 0.35); await sleep(dur - 0.35); hideCard();
+        if (n === half) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
+        live.on = false; a.av.visible = false; await fadeTo('#000', 1, 0.3);
+      }
+      hideCard();
+      /* the long walk, and the storm */
+      {
+        const sc = skyBg('#6fb8ec', '#e2f3ff', 0xd0e6f5, 0.011); lights(sc, 0xfff4d8, 0x4a7a3a, 0xfff0c0, 2.4); go(sc); ground(sc, 0x66a845, 140, 140, -20);
+        { const rd = M(sc, bx(7, 0.04, 140), 0xd2b27a, 0, 0.03, -20); for (let i = 0; i < 14; i++) pine(sc, R(10, 30) * (rnd() < 0.5 ? -1 : 1), R(-60, 6), R(3, 6), false); }
+        const crowd = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]), fin = fins.filter(f => all.some(p => p.id === f.id)).slice(0, 4), rest = crowd.filter(p => !finIds.has(p.id));
+        const acts2 = [], FA = [], RA = [];
+        fin.forEach((f, i) => { const a = makeActor('wk-' + f.id, f.color, f.look, (i - (fin.length - 1) / 2) * 2.0, -26, 0.01, 0, sc); a.walk(R(-1, 1), 40, 4.0).catch(() => {}); FA.push(a); acts2.push(a); });
+        rest.forEach((p, i) => { const a = makeActor('wk-' + p.id, p.color, p.look, R(-5.5, 5.5), -30 - Math.floor(i / 4) * 2.4, 0.01, 0, sc); a.walk(R(-4, 4), 40, R(1.9, 2.5)).catch(() => {}); RA.push(a); acts2.push(a); });
+        const avgZ = () => FA.reduce((s, a) => s + a.z, 0) / Math.max(1, FA.length);
+        shot(() => { const z = avgZ(); return { p: V(0, 2.1, z + 11), l: V(0, 2.7, z - 7), fov: 54 }; }, { cut: true, rate: 3 });
+        await fadeTo('#000', 0, 0.5);
+        await jim('And now, everybody walks together.', 2.6);
+        await sleep(2.8);
+        // the tornado
+        const tor = new THREE.Group(); const mats = [];
+        for (let k = 0; k < 9; k++) { const r0 = 0.5 + k * 0.62, m = new THREE.MeshBasicMaterial({ color: k % 2 ? 0x8c97a6 : 0x6d7685, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, fog: false }); mats.push(m); const c = new THREE.Mesh(new THREE.CylinderGeometry(r0 + 0.65, r0, 1.8, 14, 1, true), m); c.position.y = 0.9 + k * 1.7; tor.add(c); }
+        const TZ = avgZ() - 17; tor.position.set(0, 0, TZ); tor.scale.setScalar(0.01); sc.add(tor); sfx('whoosh'); hit('riser'); mood(4);
+        let spin = true; frame(() => { if (!spin) return true; tor.children.forEach((c, i) => { c.rotation.y = T * (3 + i * 0.4); }); });
+        await tween(1.4, u => { tor.scale.setScalar(0.1 + u * 1.2); }, u => u);
+        say('Jim Post', 'Uh oh. Weather.'); 
+        // everyone who is not a finalist is swept away
+        const doom = RA.map((a, i) => ({ a, t0: i * 0.22, th: Math.random() * 6.28 }));
+        doom.forEach(d => { d.a.tx = null; d.a.pend = null; d.a.pose({ lz: -2.6, rz: 2.6 }); });
+        const D0 = T; sfx('boom');
+        await tween(4.6, u => { const t = T - D0;
+          doom.forEach(d => { const k = Math.max(0, Math.min(1, (t - d.t0) / 2.4)); if (k <= 0) { d.a.z += 0.02; return; } const rad = Math.max(0.3, (1 - k) * 6 + 0.6), th = d.th + t * (3 + k * 5);
+            d.a.x = Math.cos(th) * rad; d.a.z = TZ + Math.sin(th) * rad; d.a.gy = k * k * 22 + 0.01; d.a.roll = Math.sin(th) * 1.3; d.a.pitch = k * 3; d.a.yaw = th; if (k >= 1) d.a.av.visible = false; }); }, u => u);
+        say('Jim Post', ''); hush();
+        spin = false; await tween(0.8, u => { mats.forEach(m => { m.opacity = 0.55 * (1 - u); }); tor.scale.setScalar(1.3 + u * 0.8); }, u => u); sc.remove(tor);
+        await sleep(1.4);
+        mood(1);
+        await title('And with that', 'we have our final four', 3.2);
+        await jim("Let's hear them out.", 2.6);
+        await fadeTo('#000', 1, 0.6);
+      }
+      setScene(null); curScene = MAIN; hostMan.visible = false;
+      await fadeTo('#000', 0, 0.4);
+    };
+
     /* ===== 0. before the votes: cases, jury questions, confessionals ===== */
     const prelude = async (parts = { beach: true }) => {
       const fins = D.finalists || [], people = [...fins, ...(D.jurors || [])], per = nm => people.find(p => p.name === nm) || null;
@@ -1101,7 +1212,7 @@ export function createFinale(env) {
     if (at('read') && from === 'read') {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
-      if (opts_.only === 'cases') { mood(1); try { await prelude({ cases: true, qa: true, stage: true }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
+      if (opts_.only === 'cases') { mood(1); try { if (opts_.montage !== false) await stepsMontage(); } catch (e) { if (aborted) throw e; console.error(e); setScene(null); curScene = MAIN; } try { await prelude({ cases: true, qa: true, stage: true }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       let hookIv = 0;
       { // "your moment is coming": everyone who wrote something is named up front, so they stay to see it
@@ -2015,7 +2126,7 @@ export function createFinale(env) {
   async function start(d, opts = {}) {
     if (live) return;
     const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
-    data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [] };
+    data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [], steps: d.steps || {}, demoSteps: !!d.demoSteps };
     live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
     saved = { hostVis: hostMan.visible };
     opts_ = opts; buildUi(); env.beginCine();
