@@ -758,3 +758,10 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #fin .fcredit{z-index:6}
 
 .wDaily{display:flex;gap:10px;justify-content:center;font:600 13px Inter,system-ui,sans-serif;margin:2px 0 4px}.wDaily span{background:rgba(255,255,255,.1);border-radius:999px;padding:3px 10px}.wDaily .ok{background:rgba(120,230,170,.25);color:#bdf3e2}
+
+#fin .froll{position:absolute;inset:0;z-index:6;overflow:hidden;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14%,#000 82%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 14%,#000 82%,transparent 100%)}
+#fin .frc{position:absolute;left:7%;right:7%;top:0;text-align:center;color:#fff8e6;text-shadow:0 2px 14px #000a,0 0 3px #0008;will-change:transform}
+#fin .frb{margin:0 0 15vh}#fin .frb .cs{font:600 14px system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;opacity:.9;margin-bottom:6px}
+#fin .frb .cb{font:italic 700 clamp(28px,8vw,48px)/1.12 Georgia,'Times New Roman',serif;word-break:break-word}
+#fin .frb .cm{font:italic 500 clamp(16px,4.4vw,22px)/1.4 Georgia,serif;margin:10px auto 0;max-width:min(88vw,520px);background:rgba(10,18,10,.42);padding:8px 14px;border-radius:12px}
+#fin .frt .cb{font-size:clamp(34px,10vw,58px)}

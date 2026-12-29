@@ -1615,6 +1615,8 @@ export function createFinale(env) {
       const mk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 3), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); mk.rotation.x = Math.PI / 2; mk.position.set(0, 0, 5.12); gs.add(mk);
       // a trip with a few wrong turns: Fiji, then San Francisco (by accident), the Panama Canal, and finally New York City
       const gcRoute = (lo0, la0, lo1, la1, N) => { const r = [], A0 = dirOf(lo0, la0), A1 = dirOf(lo1, la1), om = Math.acos(clamp(A0.dot(A1), -1, 1)); for (let i = 0; i <= N; i++) { const u = i / N, v = A0.clone().multiplyScalar(Math.sin((1 - u) * om)).addScaledVector(A1, Math.sin(u * om)).divideScalar(Math.sin(om)); r.push([Math.atan2(-v.z, v.x) * 180 / Math.PI, Math.asin(clamp(v.y, -1, 1)) * 180 / Math.PI]); } return r; };
+      // the trip hops between waypoints that are all open ocean, so the marker and its trail never cross land (checked against the land outlines)
+      const via = (w, n) => w.slice(1).reduce((r, q, i) => r.concat(gcRoute(w[i][0], w[i][1], q[0], q[1], n).slice(i ? 1 : 0)), []);
       // for the fun of it: a flying saucer circling the planet, and a comet
       const ufo = makeUfo(), ufoGlow = ufo.userData.glow; gs.add(ufo);
       const comet = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); comet.scale.set(1.6, 0.35, 1); gs.add(comet);
@@ -1636,7 +1638,7 @@ export function createFinale(env) {
       const leg = async (r, dur, d0, d1, d2) => {
         const N2 = r.length - 1;
         await tween(dur, u => {
-          const f = u * N2, i = Math.min(N2 - 1, Math.floor(f)), k = f - i, a = r[i], b = r[i + 1], lon = lerp(a[0], b[0], k), lat = lerp(a[1], b[1], k);
+          const f = u * N2, i = Math.min(N2 - 1, Math.floor(f)), k = f - i, a = r[i], b = r[i + 1], dl = b[0] - a[0], lon = lerp(a[0], b[0] + (dl > 180 ? -360 : dl < -180 ? 360 : 0), k), lat = lerp(a[1], b[1], k);
           orient(lon, lat); gCam.d = u < 0.6 ? lerp(d0, d1, u / 0.6) : lerp(d1, d2, ease((u - 0.6) / 0.4)); mk.scale.setScalar(clamp(gCam.d / 18, 0.3, 1)); marker.scale.setScalar(0.9 * clamp(gCam.d / 14, 0.4, 1));
           const pp = trailPrev.slice(); for (let j = 0; j <= i; j++) { const d = dirOf(r[j][0], r[j][1]).multiplyScalar(5.03); pp.push(d.x, d.y, d.z); } const d = dirOf(lon, lat).multiplyScalar(5.03); pp.push(d.x, d.y, d.z);
           trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); marker.material.opacity = 0.7 + Math.sin(T * 9) * 0.3;
@@ -1649,7 +1651,7 @@ export function createFinale(env) {
       const toGlobe = async () => { await fadeTo('#000', 1, 0.5); setScene(gs); curScene = gs; globeShot(); await fadeTo('#000', 0, 0.6); };
       // 1. Fiji towards California...
       showPlace('FIJI'); say('Jim Post', 'Next stop, California!'); await sleep(0.8); place.material.opacity = 0;
-      await leg(gcRoute(178, -17.7, -122.4, 37.8, 90), 6.0, 18, 12, 5.8);
+      await leg(via([[178, -17.7], [-160, 12], [-135, 30], [-124.5, 37.8], [-122.6, 37.8]], 22), 6.0, 18, 12, 5.8);
       showPlace('SAN FRANCISCO'); sfx('hit'); say('Jim Post', 'That is not Los Angeles. Why is that bridge orange?'); await sleep(1.8); place.material.opacity = 0;
       // 2. ...and straight under the Golden Gate Bridge
       { const sc = skyScene('#3d5a98', '#f7b27a', 0xe3a98a, 0.0042); sc.add(new THREE.HemisphereLight(0xffd9b0, 0x34405a, 1.7)); const dl = new THREE.DirectionalLight(0xffc890, 2.6); dl.position.set(-80, 40, -120); sc.add(dl);
@@ -1665,7 +1667,7 @@ export function createFinale(env) {
         await tween(8.5, u => { gu = u; bt.position.z = lerp(80, -75, u); }, u => u);   // straight under the span
         say('Jim Post', 'Okay. Fine. San Francisco is lovely. Now, south!'); await sleep(1.4); hush(); await toGlobe(); }
       // 3. down the coast to Panama
-      await leg(gcRoute(-122.4, 37.8, -79.6, 9.0, 80), 6.0, 5.8, 12, 5.8);
+      await leg(via([[-122.6, 37.8], [-124.5, 33], [-118, 24], [-108, 15], [-97, 9.5], [-87, 6], [-82, 5], [-79, 7.4], [-79.4, 8.6]], 14), 6.0, 5.8, 12, 5.8);
       showPlace('PANAMA CANAL'); sfx('hit'); say('Jim Post', 'The Panama Canal. A shortcut made of locks and patience.'); await sleep(1.8); place.material.opacity = 0;
       { const sc = skyScene('#2d7fd0', '#cfe9f5', 0xbfe0ee, 0.0022); sc.add(new THREE.HemisphereLight(0xffffff, 0x3a5a3a, 1.9)); const dl = new THREE.DirectionalLight(0xfff0d0, 2.8); dl.position.set(60, 90, 40); sc.add(dl);
         const lk = makeLock(); sc.add(lk); const U = lk.userData; const bt = makeCrewBoat(); sc.add(bt); bt.position.set(0, -0.15, -62); let ph = 0, lvl = 0, pz = -62;
@@ -1681,7 +1683,7 @@ export function createFinale(env) {
         ph = 3; await tween(3.0, u => { pz = lerp(-6, 60, u); bt.position.z = pz; }, ease);
         say('Jim Post', 'Pacific to Atlantic in one afternoon. Next stop, the big city!'); await sleep(1.2); hush(); await toGlobe(); }
       // 4. up the Atlantic to New York City
-      await leg(gcRoute(-79.6, 9.0, -74.0, 40.7, 80), 6.0, 5.8, 12, 6.4);
+      await leg(via([[-79.9, 9.5], [-79.9, 11], [-77.5, 14], [-75.5, 17], [-74.4, 19.4], [-73.6, 21.5], [-71, 25], [-69, 30], [-70.5, 35], [-72.5, 39], [-73.8, 40.4]], 12), 6.0, 5.8, 12, 6.4);
       nyc.material.opacity = 1; sfx('hit'); say('Jim Post', 'New York City. Pizza, bagels, and one extremely brave rat.'); await sleep(1.6); hush();
       await fadeTo('#fff', 1, 0.7);
     }
@@ -1910,7 +1912,17 @@ export function createFinale(env) {
         const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() })), fn = D.cast.filter(c => c.id !== win.id).map(c => ({ n: c.name, s: 'Thank you' }));
         const cards = [...names, ...jr, ...fn, { n: win.name, s: 'Your Sole Survivor' }, { n: 'Jim Post', s: 'Hosted by' }];
         const dur = cards.length > 14 ? 1.5 : 2.1, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
-        for (let i = 0; i < cards.length; i++) { if (i % 2 === 0 && i) { vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.1, raw: true }); } await credit(cards[i].n, cards[i].s, durOf(cards[i]), cards[i].m || ''); if (!live) break; }
+        // real rolling credits: one tall column that scrolls up the screen at a steady pace over the walk
+        {
+          cards.forEach(cd => { try { window.__finLog && window.__finLog.push(['credit', cd.s, cd.n, (cd.m || '').slice(0, 40)]); } catch (e) { /* ignore */ } });
+          const roll = document.createElement('div'); roll.className = 'froll'; roll.innerHTML = '<div class="frc">' + cards.map((cd, i) => `<div class="frb${i === 0 ? ' frt' : ''}"><div class="cs">${esc(cd.s)}</div><div class="cb">${esc(cd.n)}</div>${cd.m ? `<div class="cm">“${esc(cd.m)}”</div>` : ''}</div>`).join('') + '</div>';
+          (document.getElementById('fin') || root).appendChild(roll); const col = roll.firstChild, vh = roll.clientHeight || innerHeight, H = col.offsetHeight;
+          const total = Math.max(cards.reduce((t, cd) => t + durOf(cd) + 0.7, 0), (H + vh) / 80);
+          col.style.transform = `translateY(${vh}px)`; let t0 = 0;
+          const camT = (async () => { while (live && t0 < 1) { await sleep(6.5); if (!live || t0 >= 1) break; vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.1, raw: true }); } })();
+          await tween(total, u => { t0 = u; col.style.transform = `translateY(${lerp(vh, -H, u).toFixed(1)}px)`; }, u => u);
+          t0 = 1; roll.remove(); void camT;
+        }
         // the long pull-back
         mood(4); hush();
         const endLine = credit('…and the steps will keep on coming.', '', 4.4);
