@@ -1989,8 +1989,6 @@ export function createFinale(env) {
         // post-credits stinger, only for those who stayed
         hook(''); hush(); await fadeTo('#000', 1, 0.8);
         await credit('One more thing', 'After the credits', 2.6);
-        await credit('A tiger is still full', 'Somewhere in Central Park', 3.0);
-        await credit('A rat finished the pizza', 'Somewhere in New York', 3.0);
         await credit('And bought a very small boat', `${winNames} cashed the check${tie ? 's' : ''}`, 3.2);
         await credit('And the steps keep on coming… great', 'Somewhere, a step counter just ticked over', 3.4);
         // then the pep talk, for everybody who walks, runs or hauls
