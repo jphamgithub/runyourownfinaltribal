@@ -3,7 +3,7 @@
    Centre lane: rival tribes keep coming. Crates upgrade your guns. Every minute or so a boss arrives. Pearls buy permanent upgrades at the camp.
    Self-contained: own DOM, canvas and storage key. Exports exactly one name. */
 export function createRush({ onExit } = {}) {
-  const KEY = 'ryoft-rush-v3', OLD = 'ryoft-rush-v2', ROAD = 1.4, LX = [-0.93, 0, 0.93], FAR = 62, START = 12, DOCK = 15;
+  const KEY = 'ryoft-rush-v3', OLD = 'ryoft-rush-v2', ROAD = 1.4, LX = [-0.93, 0, 0.93], FAR = 62, START = 12, DOCK = 19;
   const WEAPONS = ['Sticks', 'Spears', 'Slingshots', 'Bows', 'Crossbows', 'Muskets', 'Cannons', 'Rocket Launchers', 'Thunder Cannons'];
   const TIER = ['#ffec96', '#ffd24a', '#ffb84a', '#ff9a4a', '#ff7a4a', '#ff5a6a', '#d070ff', '#70c8ff', '#ffffff'];
   const UPS = [
@@ -44,6 +44,9 @@ export function createRush({ onExit } = {}) {
     try { const o = JSON.parse(localStorage.getItem(OLD)); if (o) { const b = blank(); b.best = clean({ best: o.best }).best; b.bestT = clean({ bestT: o.bestT }).bestT; b.runs = clean({ runs: o.runs }).runs; return b; } } catch (e) { /* ignore */ }
     return blank();
   };
+  const PK = KEY + '-p';
+  const PREF = (() => { try { const v = JSON.parse(localStorage.getItem(PK)); return { spd: [1, 1.5, 2].includes(v.spd) ? v.spd : 1, dif: [0, 1, 2].includes(v.dif) ? v.dif : 0 }; } catch (e) { return { spd: 1, dif: 0 }; } })();
+  const savePref = () => { try { localStorage.setItem(PK, JSON.stringify(PREF)); } catch (e) { /* ignore */ } };
   let SV = load(), acct = false, netBusy = false, netDirty = false, netTry = 0;
   const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(SV)); } catch (e) { /* ignore */ } };
   async function flush() {
@@ -71,17 +74,18 @@ export function createRush({ onExit } = {}) {
   // ---------- state ----------
   function fresh() {
     const L = SV.lv, n = START + 2 * L.crew;
-    return { t: 0, run: 0, n, shown: n, lane: 1, x: 0, phase: 'play', objs: [], floats: [], parts: [], shots: [], strikes: [], flash: 0, shake: 0, score: 0, kills: 0, combo: 0, pearls: 0,
+    return { t: 0, run: 0, n, shown: n, lane: 1, x: 0, phase: 'play', objs: [], floats: [], parts: [], shots: [], strikes: [], bul: [], muz: 0, flash: 0, shake: 0, score: 0, kills: 0, combo: 0, pearls: 0,
       up: { rate: Math.floor(L.arms / 2), power: Math.ceil(L.arms / 2), multi: 0, wide: 0, pierce: 0 }, nUp: L.arms, shield: L.shield, laser: 0, over: 0, freeze: 0,
       fireT: 0, enT: 2.0, gateT: 1.2, crateT: 12, pearlT: 5, gateSide: 0, banner: '', bannerT: 0, big: '', bigSub: '', bigT: 0, endT: 0, sfxT: 0,
-      boss: null, bossN: 0, bossAt: 48, eventT: 24, ev: null, wave: 1, banked: false };
+      boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false };
   }
   const rateOf = () => (3.2 + G.up.rate * 1.1) * (G.over > 0 ? 1.9 : 1);
   const dmgOf = () => (1 + G.up.power * 0.6) * (1 + G.n / 45) * (G.laser > 0 ? 1.5 : 1);
-  const diff = () => 1 + G.t / 26;
-  const speedOf = () => Math.min(12, 5.2 + G.t * 0.035);
+  const DM = () => [1, 1.4, 1.9][PREF.dif];
+  const diff = () => 1 + G.t / 20;
+  const speedOf = () => Math.min(15, 5.8 + G.t * 0.045) * (1 + 0.06 * PREF.dif);
   const mult = () => Math.min(3, 1 + Math.floor(G.combo / 8) * 0.25);
-  const haul = () => 1 + 0.15 * SV.lv.haul;
+  const haul = () => (1 + 0.15 * SV.lv.haul) * [1, 1.5, 2][PREF.dif] * (1 + (PREF.spd - 1) * 1.0);
 
   function start() { G = fresh(); ov.hidden = true; bannerSet('Tap a lane to move. Shoot the gates, then run through them!', 4); updHud(); }
   function bannerSet(t, s = 2.4) { G.banner = t; G.bannerT = s; }
@@ -92,13 +96,13 @@ export function createRush({ onExit } = {}) {
   function spawnEnemy(lane = 1, force, hpMul = 1) {
     const d = diff(), t = G.t, r = Math.random();
     let kind = force;
-    if (!kind) kind = lane !== 1 ? (r < 0.4 ? 'runner' : 'grunt') : (r < 0.14 + Math.min(0.2, t / 400) && t > 18) ? 'tank' : r < 0.38 ? 'runner' : (t > 25 && r < 0.48) ? 'bomber' : (t > 30 && r < 0.58 && G.objs.filter(o => o.kind === 'archer' && !o.dead).length < 2) ? 'archer' : 'grunt';
-    const base = 1.7 * Math.pow(d, 1.45), m = { tank: 4, runner: 0.7, bomber: 1.3, archer: 1.1, grunt: 1 }[kind], hp = Math.max(1, Math.round(base * m * hpMul * (0.85 + Math.random() * 0.3)));
-    G.objs.push({ k: 'enemy', kind, lane, d: FAR, hp, hp0: hp, sp: { runner: 1.5, tank: 0.7, archer: 1, bomber: 1.05, grunt: 1 }[kind], fire: 2.2 });
+    if (!kind) kind = lane !== 1 ? (r < 0.4 ? 'runner' : 'grunt') : (r < 0.14 + Math.min(0.2, t / 400) && t > 18) ? 'tank' : r < 0.38 ? 'runner' : (t > 25 && r < 0.46) ? 'bomber' : (t > 30 && r < 0.54 && G.objs.filter(o => o.kind === 'archer' && !o.dead).length < 2) ? 'archer' : (t > 35 && r < 0.64) ? 'charger' : (t > 45 && r < 0.74) ? 'splitter' : 'grunt';
+    const base = 2.1 * DM() * Math.pow(d, 1.45), m = { tank: 4, runner: 0.7, bomber: 1.3, archer: 1.1, grunt: 1, charger: 1.6, splitter: 1.5 }[kind], hp = Math.max(1, Math.round(base * m * hpMul * (0.85 + Math.random() * 0.3)));
+    G.objs.push({ k: 'enemy', kind, lane, d: FAR, hp, hp0: hp, sp: { runner: 1.5, tank: 0.7, archer: 1, bomber: 1.05, grunt: 1, charger: 0.9, splitter: 0.95 }[kind], fire: 2.2 });
   }
   function spawnGate() {
     const lane = G.gateSide ? 2 : 0; G.gateSide ^= 1;
-    const neg = Math.random() < Math.min(0.35, G.t / 260), v = neg ? -Math.round(6 + Math.random() * 6 + G.t / 12) : 2 + Math.floor(Math.random() * 4 + G.t / 22);
+    const neg = Math.random() < Math.min(0.45, 0.08 + G.t / 200), v = neg ? -Math.round(6 + Math.random() * 6 + G.t / 9) : 2 + Math.floor(Math.random() * 3 + G.t / 28);
     G.objs.push({ k: 'gate', lane, d: FAR, v, sp: 1 });
   }
   function spawnCrate(lane) { const u = UPS[Math.floor(Math.random() * UPS.length)]; G.objs.push({ k: 'crate', lane: lane == null ? (Math.random() < 0.5 ? 0 : 2) : lane, d: FAR, up: u, sp: 1 }); }
@@ -119,6 +123,7 @@ export function createRush({ onExit } = {}) {
     if (o.k === 'proj') { burstAt(o, '#cccccc', 6); return; }
     G.kills++; G.combo++; G.score += (5 + Math.round(o.hp0 / 4)) * mult(); burstAt(o, o.kind === 'bomber' ? '#ffd24a' : '#d83a3a', 12); sfx('pop');
     if (o.kind === 'tank') addPearls(3, o.lane, o.d); else if (Math.random() < 0.15) addPearls(1, o.lane, o.d);
+    if (o.kind === 'splitter') { for (let i = 0; i < 2; i++) { spawnEnemy(o.lane, 'runner', 0.5); const q = G.objs[G.objs.length - 1]; q.d = o.d + 0.6 + i * 1.2; } floatAt(o.lane, o.d, 'SPLIT', '#ffb84a'); }
     if (o.kind === 'bomber') {
       floatAt(o.lane, o.d, 'BOOM', '#ffd24a'); G.shake = Math.max(G.shake, 0.4);
       for (const q of G.objs) if (!q.dead && (q.k === 'enemy' || q.k === 'proj') && Math.abs(q.d - o.d) < 7) { q.hp -= o.hp0 * 1.2; if (q.hp <= 0) kill(q); }
@@ -143,7 +148,10 @@ export function createRush({ onExit } = {}) {
         o.hp -= power; o.flash = 0.08;
         if (o.hp <= 0) { if (o.k === 'boss') killBoss(o); else kill(o); }
       }
-      G.shots.push({ lane: ln, d: 1, end: Math.min(endD, 40), life: 1, col: laser ? '#ff8aff' : TIER[Math.min(TIER.length - 1, G.nUp)], w: laser ? 3.2 : 1 });
+      if (laser) G.shots.push({ lane: ln, d: 1, end: Math.min(endD, 40), life: 1, col: '#ff8aff', w: 3.2 });
+      const nb = Math.min(7, 1 + Math.floor(Math.sqrt(G.n) / 1.6)), col = TIER[Math.min(TIER.length - 1, G.nUp)];
+      for (let i = 0; i < nb; i++) G.bul.push({ lane: ln, ox: (Math.random() - 0.5) * 0.5, d: 0.6 + Math.random() * 0.4, end: Math.min(endD, 45), col });
+      G.muz = 0.07;
     }
     if (G.t - G.sfxT > 0.22) { G.sfxT = G.t; sfx('blip'); }
   }
@@ -151,7 +159,7 @@ export function createRush({ onExit } = {}) {
   // ---------- bosses ----------
   function spawnBoss() {
     const def = BOSSES[G.bossN % 4], cyc = Math.floor(G.bossN / 4), name = (['', 'Elder ', 'Ancient ', 'Mythic '][Math.min(3, cyc)]) + def.name;
-    const hp = Math.round(100 * (1 + 0.7 * G.bossN) * (1 + G.t / 240));
+    const hp = Math.round(130 * DM() * (1 + 0.8 * G.bossN) * (1 + G.t / 200));
     const b = { k: 'boss', type: def.type, name, hp, hp0: hp, d: FAR, lane: 1, px: LX[1], state: 'in', t: 0, flash: 0, a1: 2.2, a2: 5, tl: 1, tlT: 2.4, wind: 0, rage: false };
     G.objs.push(b); G.boss = b; G.ev = null; G.eventT = 30; bigAt('BOSS', name, 3.2); bannerSet('Shoot it. Dodge what it throws!', 4); G.shake = 0.8; sfx('boom');
   }
@@ -159,8 +167,8 @@ export function createRush({ onExit } = {}) {
     b.t += dt; b.flash = Math.max(0, b.flash - dt); b.wind = Math.max(0, b.wind - dt); const hpf = b.hp / b.hp0;
     if (hpf < 0.5 && !b.rage) { b.rage = true; bigAt('ENRAGED', b.name, 1.8); G.shake = 0.7; sfx('boom'); }
     if (b.state === 'in') { b.d -= 7 * dt; if (b.d <= DOCK) { b.d = DOCK; b.state = 'fight'; b.t = 0; } return; }
-    if (b.t > 34) { b.d -= 0.8 * dt * fz; if (b.d <= 2) { hurt(Math.ceil(G.n * 0.4)); b.d = DOCK; b.t = 24; bigAt('SHOVED BACK', '', 1.6); } }
-    const rate = b.rage ? 0.7 : 1; b.a1 -= dt * fz; b.a2 -= dt * fz;
+    if (b.t > 30) { b.d -= 0.8 * dt * fz; if (b.d <= 2) { hurt(Math.ceil(G.n * 0.4)); b.d = DOCK; b.t = 24; bigAt('SHOVED BACK', '', 1.6); } }
+    const rate = (b.rage ? 0.7 : 1) * (1 - 0.06 * PREF.dif) * Math.max(0.6, 1 - 0.04 * G.bossN); b.a1 -= dt * fz; b.a2 -= dt * fz;
     const cur = Math.round(clamp((b.px + 0.93) / 0.93, 0, 2)); b.lane = cur;
     if (b.type === 'chief') {
       b.px += (LX[1] - b.px) * Math.min(1, dt * 3);
@@ -188,15 +196,16 @@ export function createRush({ onExit } = {}) {
     for (const q of G.objs) if (!q.dead && q !== b && (q.k === 'enemy' || q.k === 'proj')) { q.dead = true; burstAt(q, '#ffd24a', 8); }
     for (let i = 0; i < 6; i++) burstAt({ lane: b.lane, d: b.d + i * 0.3 }, ['#ffd24a', '#ff8a3a', '#fff'][i % 3], 24);
     G.flash = 0.9; G.shake = 1; sfx('win'); bigAt('BOSS DOWN', `+${fmt(400 * G.bossN)} score`, 3); bannerSet('Two crates dropped. Grab them!', 4);
-    spawnCrate(0); spawnCrate(2); G.bossAt = G.t + Math.max(40, 58 - 3 * G.bossN); G.eventT = 22; persist();
+    spawnCrate(0); spawnCrate(2); G.bossAt = G.t + Math.max(34, 52 - 3 * G.bossN); G.eventT = 22; persist();
   }
 
   // ---------- events ----------
   function startEvent() {
-    const pool = ['stampede', 'ambush', 'storm', 'goldrush', 'supply'], k = pool[Math.floor(Math.random() * pool.length)];
-    const E = { stampede: ['STAMPEDE', 'Runners charging the centre', 8], ambush: ['AMBUSH', 'Flankers in the side lanes. Watch your lane!', 10], storm: ['LIGHTNING STORM', 'Leave the lane that flashes red', 9], goldrush: ['PEARL RUSH', 'Grab them all', 8], supply: ['SUPPLY DROP', 'Crates in both side lanes', 0.1] }[k];
+    const pool = ['stampede', 'ambush', 'storm', 'goldrush', 'supply', 'barrage', 'elite'], k = pool[Math.floor(Math.random() * pool.length)];
+    const E = { stampede: ['STAMPEDE', 'Runners charging the centre', 8], ambush: ['AMBUSH', 'Flankers in the side lanes. Watch your lane!', 10], storm: ['LIGHTNING STORM', 'Leave the lane that flashes red', 9], goldrush: ['PEARL RUSH', 'Grab them all', 8], supply: ['SUPPLY DROP', 'Crates in both side lanes', 0.1], barrage: ['ROCK BARRAGE', 'Shoot them or find the gap', 11], elite: ['ELITE GUARD', 'Heavy rivals incoming', 0.1] }[k];
     G.ev = { k, t: 0, dur: E[2], tick: 0 }; bigAt(E[0], E[1], 2.6); sfx('magic');
     if (k === 'supply') { spawnCrate(0); spawnCrate(2); }
+    if (k === 'elite') for (let i = 0; i < 3; i++) { spawnEnemy(1, 'tank', 1.5); G.objs[G.objs.length - 1].d = FAR + i * 7; }
   }
   function eventStep(dt) {
     const e = G.ev; e.t += dt; e.tick -= dt;
@@ -204,6 +213,7 @@ export function createRush({ onExit } = {}) {
       if (e.k === 'stampede') { e.tick = 0.42; spawnEnemy(1, 'runner', 0.6); }
       else if (e.k === 'ambush') { e.tick = 1.0; spawnEnemy(Math.random() < 0.5 ? 0 : 2); }
       else if (e.k === 'storm') { e.tick = 0.95; G.strikes.push({ lane: Math.random() < 0.5 ? G.lane : Math.floor(Math.random() * 3), t: 1.1 }); }
+      else if (e.k === 'barrage') { e.tick = 2.4; const safe = Math.floor(Math.random() * 3); for (let ln = 0; ln < 3; ln++) if (ln !== safe) spawnProj('rock', ln, FAR * 0.6, 9, 2 + G.bossN, hitDmg(0.08)); }
       else if (e.k === 'goldrush') { e.tick = 0.5; G.objs.push({ k: 'pearl', lane: Math.floor(Math.random() * 3), d: FAR, sp: 1 }); }
     }
     if (e.t >= e.dur) { G.ev = null; G.eventT = 24 + Math.random() * 14; }
@@ -221,6 +231,7 @@ export function createRush({ onExit } = {}) {
     G.t += dt; G.run += speedOf() * dt; G.flash = Math.max(0, G.flash - dt * 2.5); G.shake = Math.max(0, G.shake - dt * 3); G.bannerT -= dt; G.bigT -= dt;
     G.floats.forEach(f => { f.life -= dt; f.y -= 40 * dt; }); G.floats = G.floats.filter(f => f.life > 0);
     G.parts.forEach(p => { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; }); G.parts = G.parts.filter(p => p.life > 0);
+    G.muz = Math.max(0, G.muz - dt); G.bul.forEach(b => { b.d += 75 * dt; }); G.bul = G.bul.filter(b => { if (b.d >= b.end) { G.parts.push({ x: sx(LX[b.lane] + b.ox, b.end), y: sy(0.9, b.end), vx: (Math.random() - 0.5) * 80, vy: -Math.random() * 90, col: b.col, life: 0.25 }); return false; } return true; });
     G.shots.forEach(s => { s.life -= dt * 7; s.d += (s.end - s.d) * Math.min(1, dt * 18); }); G.shots = G.shots.filter(s => s.life > 0);
     G.shown += (G.n - G.shown) * Math.min(1, dt * 10); if (Math.abs(G.n - G.shown) < 0.5) G.shown = G.n;
     G.x += (LX[G.lane] - G.x) * Math.min(1, dt * 12);
@@ -229,7 +240,7 @@ export function createRush({ onExit } = {}) {
     G.laser = Math.max(0, G.laser - dt); G.over = Math.max(0, G.over - dt); G.freeze = Math.max(0, G.freeze - dt);
     const fz = G.freeze > 0 ? 0.3 : 1, w = 1 + Math.floor(G.t / 30); if (w > G.wave) { G.wave = w; if (!G.boss) bannerSet(`Wave ${w}. They are getting stronger`, 2.4); }
     const bossOn = !!G.boss;
-    G.enT -= dt; if (G.enT <= 0) { spawnEnemy(); G.enT = Math.max(0.45, (2.1 - G.t * 0.011) * (0.7 + Math.random() * 0.6)) * (bossOn ? 1.9 : 1); if (G.t > 40 && Math.random() < 0.25) G.enT *= 0.45; }
+    G.enT -= dt; if (G.enT <= 0) { spawnEnemy(); G.enT = Math.max(0.32, (1.8 - G.t * 0.013) * (0.7 + Math.random() * 0.6)) / (1 + 0.22 * PREF.dif) * (bossOn ? 1.7 : 1); if (G.t > 35 && Math.random() < 0.3) G.enT *= 0.4; }
     G.gateT -= dt; if (G.gateT <= 0) { spawnGate(); G.gateT = Math.max(3.4, 6.2 - G.t * 0.02) * (0.8 + Math.random() * 0.4); }
     G.crateT -= dt; if (G.crateT <= 0) { spawnCrate(); G.crateT = (17 + Math.random() * 8) * (1 - 0.04 * SV.lv.luck); }
     G.pearlT -= dt; if (G.pearlT <= 0) { spawnPearls(Math.floor(Math.random() * 3), 3 + Math.floor(Math.random() * 3)); G.pearlT = 7 + Math.random() * 5; }
@@ -242,7 +253,7 @@ export function createRush({ onExit } = {}) {
       if (o.k === 'boss') { bossStep(o, dt, fz); continue; }
       if (o.flash) o.flash = Math.max(0, o.flash - dt);
       let v = sp * (o.sp || 1);
-      if (o.k === 'proj') v = o.v * fz; else if (o.k === 'enemy') { v *= fz; if (o.kind === 'archer' && o.d <= 18) { v = 0; o.fire -= dt * fz; if (o.fire <= 0) { o.fire = 2.4; spawnProj('arrow', G.lane, o.d - 0.5, 11, 1, hitDmg(0.05)); } } }
+      if (o.k === 'proj') v = o.v * fz; else if (o.k === 'enemy') { v *= fz; if (o.kind === 'charger' && o.d < 22) v *= 2.6; if (o.kind === 'archer' && o.d <= 18) { v = 0; o.fire -= dt * fz; if (o.fire <= 0) { o.fire = 2.4; spawnProj('arrow', G.lane, o.d - 0.5, 11, 1, hitDmg(0.05)); } } }
       o.d -= v * dt;
       if (o.d > 0.5 || o.done) continue;
       if (o.k === 'enemy' && !o.dead) { o.dead = true; if (o.lane === 1 || o.lane === G.lane) hurt(Math.ceil(o.hp)); }
@@ -272,6 +283,9 @@ export function createRush({ onExit } = {}) {
     ov.innerHTML = `<div class="rcard rcamp"><h2>Tribe Rush</h2><p class="note">${acct ? 'Your camp is saved to your account.' : 'Playing as a guest: saved on this device only. Log in to keep your camp on every device.'}</p>
       <div class="rstat"><span>◉ ${fmt(SV.pearls)}</span><span>Best ${fmt(SV.best)}</span><span>Bosses ${SV.bosses}</span><span>Runs ${SV.runs}</span></div>
       <p>Tap a lane or swipe to move. <b>Side lanes:</b> shoot the gates, run through them. <b>Centre:</b> gun down rivals. Grab crates, dodge rocks and lightning, and beat the bosses.</p>
+      <div class="rseg"><small>Speed</small>${[1, 1.5, 2].map(v => `<button class="btn sm ${PREF.spd === v ? '' : 'ghost'}" data-spd="${v}">${v}×</button>`).join('')}</div>
+      <div class="rseg"><small>Difficulty</small>${['Normal', 'Hard', 'Insane'].map((n, i) => `<button class="btn sm ${PREF.dif === i ? '' : 'ghost'}" data-dif="${i}">${n}</button>`).join('')}</div>
+      <p class="note">Faster and harder runs earn more pearls.</p>
       <button class="btn" id="rhGo">Start the run</button><h3>Tribe camp</h3>${rows}</div>`;
     ov.querySelector('#rhGo').onclick = start; if (hud) hud.innerHTML = '';
   }
@@ -293,7 +307,7 @@ export function createRush({ onExit } = {}) {
     cx.fillStyle = col; cx.beginPath(); cx.roundRect(x - w / 2, y - fz * 0.8, w, fz * 1.5, fz * 0.75); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.stroke();
     cx.fillStyle = '#fff'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(txt, x, y - fz * 0.05);
   }
-  function drawCrowd(n, wx, z, col, dark, t, label, lcol, size, seed, flash) {
+  function drawCrowd(n, wx, z, col, dark, t, label, lcol, size, seed, flash, gun) {
     const m = Math.min(Math.round(n), 130); if (m <= 0) return;
     const k = sc(z), px = sx(wx, z), py = sy(0, z), fs = Math.max(3, k * 0.24 * size), pts = [];
     for (let i = 0; i < m; i++) { const a = i * 2.399, rr = 0.075 * Math.sqrt(i + 1) * size; pts.push([Math.cos(a) * rr, Math.sin(a) * rr * 0.8, i]); }
@@ -304,6 +318,11 @@ export function createRush({ onExit } = {}) {
       cx.fillStyle = flash ? '#fff' : dark; cx.fillRect(x - fs * 0.27, y - fs * 0.62, fs * 0.54, fs * 0.62);
       cx.fillStyle = flash ? '#fff' : col; cx.fillRect(x - fs * 0.27, y - fs * 0.62, fs * 0.54, fs * 0.4);
       cx.fillStyle = '#f2c9a0'; cx.beginPath(); cx.arc(x, y - fs * 0.82, fs * 0.28, 0, 7); cx.fill();
+      if (gun) {
+        cx.fillStyle = '#4a5a2a'; cx.beginPath(); cx.arc(x, y - fs * 0.9, fs * 0.3, Math.PI, 0); cx.fill(); cx.fillRect(x - fs * 0.34, y - fs * 0.92, fs * 0.68, fs * 0.07);
+        cx.fillStyle = '#1c1c1c'; cx.fillRect(x + fs * 0.12, y - fs * 1.32, fs * 0.13, fs * 0.82); cx.fillStyle = '#6b4a2a'; cx.fillRect(x + fs * 0.1, y - fs * 0.62, fs * 0.17, fs * 0.2);
+        if (G.muz > 0 && (i + seed) % 3 !== 0) { cx.fillStyle = '#fff2a0'; cx.beginPath(); cx.arc(x + fs * 0.185, y - fs * 1.4, fs * 0.2, 0, 7); cx.fill(); cx.fillStyle = '#ff9a2a'; cx.beginPath(); cx.arc(x + fs * 0.185, y - fs * 1.4, fs * 0.1, 0, 7); cx.fill(); }
+      }
     }
     if (label) pill(px, py - (Math.sqrt(m) * 0.075 * 0.8 * size * k * 0.45) - fs * 1.4, label, lcol);
   }
@@ -333,7 +352,7 @@ export function createRush({ onExit } = {}) {
     else { cx.fillStyle = '#7ad6ff'; cx.beginPath(); cx.moveTo(x, y - r * 1.6); cx.lineTo(x + r, y + r * 0.6); cx.lineTo(x - r, y + r * 0.6); cx.fill(); }
   }
   function drawBoss(b) {
-    const k = sc(b.d), x = sx(b.px, b.d), y = sy(0, b.d), t = G.t, bob = Math.sin(t * 3) * k * 0.05, F = b.flash > 0;
+    const k = sc(b.d) * 1.5, x = sx(b.px, b.d), y = sy(0, b.d), t = G.t, bob = Math.sin(t * 3) * k * 0.05, F = b.flash > 0;
     cx.fillStyle = 'rgba(0,0,0,.28)'; cx.beginPath(); cx.ellipse(x, y, k * 1.8, k * 0.45, 0, 0, 7); cx.fill();
     const col = (a, f) => F ? '#fff' : (b.rage && f ? f : a);
     if (b.type === 'chief') {
@@ -363,11 +382,11 @@ export function createRush({ onExit } = {}) {
       cx.strokeStyle = '#6b4a2a'; cx.lineWidth = Math.max(2, k * 0.12); cx.beginPath(); cx.moveTo(x + k * 1.3, fy); cx.lineTo(x + k * 1.3, fy - k * 3.2); cx.stroke();
       const or = k * (0.3 + 0.08 * Math.sin(t * 8) + (b.wind > 0 ? 0.2 : 0)); cx.fillStyle = '#b48bff'; cx.beginPath(); cx.arc(x + k * 1.3, fy - k * 3.3, or, 0, 7); cx.fill(); cx.strokeStyle = 'rgba(180,139,255,.5)'; cx.lineWidth = 2; cx.beginPath(); cx.arc(x + k * 1.3, fy - k * 3.3, or * 1.8, 0, 7); cx.stroke();
     }
-    pill(x, y - k * 4.6 - (b.type === 'chief' ? k * 0.2 : 0), b.name, b.rage ? '#c0152a' : '#7a2aa0');
+
   }
   function drawEnemy(o, t) {
     const lane = o.lane, wx = LX[lane], flash = o.flash > 0;
-    const colr = { tank: ['#8a2a8a', '#4a1450'], runner: ['#e8742a', '#7a3a10'], bomber: ['#f2d02a', '#8a5a10'], archer: ['#3a8ad8', '#143a6a'], grunt: ['#d83a3a', '#7a1d1d'] }[o.kind];
+    const colr = { tank: ['#8a2a8a', '#4a1450'], runner: ['#e8742a', '#7a3a10'], bomber: ['#f2d02a', '#8a5a10'], archer: ['#3a8ad8', '#143a6a'], grunt: ['#d83a3a', '#7a1d1d'], charger: ['#2ad8a8', '#0a5a4a'], splitter: ['#d8d82a', '#5a5a0a'] }[o.kind];
     drawCrowd(Math.min(o.hp, o.kind === 'tank' ? 60 : o.kind === 'archer' ? 8 : 30), wx, o.d, colr[0], colr[1], t, fmt(Math.ceil(o.hp)), colr[0], o.kind === 'tank' ? 1.5 : 1, o.d * 3, flash);
   }
   const mixc = (a, b, k) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',')})`;
@@ -387,7 +406,7 @@ export function createRush({ onExit } = {}) {
     cx.fillStyle = '#b89c5c'; const off = G.run % 4;
     for (let z0 = -off - 4; z0 < 140; z0 += 4) { const z1 = z0 + 2; if (z0 < zn + 0.3) continue; for (const dxv of [-0.466, 0.466]) { cx.beginPath(); cx.moveTo(sx(dxv - 0.025, z0), sy(0, z0)); cx.lineTo(sx(dxv + 0.025, z0), sy(0, z0)); cx.lineTo(sx(dxv + 0.025, z1), sy(0, z1)); cx.lineTo(sx(dxv - 0.025, z1), sy(0, z1)); cx.fill(); } }
     const things = [], po = G.run % 9;
-    for (let z = -po; z < 140; z += 9) { things.push({ d: z, k: 'palm', s: -1 }); things.push({ d: z + 4.5, k: 'palm', s: 1 }); }
+    
     G.objs.forEach(o => { if (!o.dead) things.push(o); }); things.push({ d: 0, k: 'me' }); things.sort((a, b) => b.d - a.d);
     for (const o of things) {
       if (o.d < -1 || o.d > 140) continue;
@@ -395,10 +414,11 @@ export function createRush({ onExit } = {}) {
       else if (o.k === 'gate') drawGate(o); else if (o.k === 'crate') drawCrate(o); else if (o.k === 'pearl') drawPearl(o); else if (o.k === 'proj') drawProj(o);
       else if (o.k === 'enemy') drawEnemy(o, t); else if (o.k === 'boss') drawBoss(o);
       else if (o.k === 'me') {
-        drawCrowd(G.shown, G.x, 0.01, '#ff8a3a', '#7a3a10', t, fmt(G.shown), '#2f7dff', 1, 0, false);
+        drawCrowd(G.shown, G.x, 0.01, '#ff8a3a', '#7a3a10', t, fmt(G.shown), '#2f7dff', 1, 0, false, true);
         if (G.shield > 0) { const k = sc(0.01), px = sx(G.x, 0.01), py = sy(0, 0.01); cx.strokeStyle = 'rgba(127,227,255,.8)'; cx.lineWidth = 3; cx.fillStyle = 'rgba(127,227,255,.12)'; cx.beginPath(); cx.ellipse(px, py - k * 0.5, k * 0.9, k * 0.7, 0, 0, 7); cx.fill(); cx.stroke(); }
       }
     }
+    G.bul.forEach(b => { const x = sx(LX[b.lane] + b.ox, b.d), y = sy(0.9, b.d), x2 = sx(LX[b.lane] + b.ox, b.d - 1.8), y2 = sy(0.9, b.d - 1.8); cx.strokeStyle = b.col; cx.lineWidth = Math.max(1.5, sc(b.d) * 0.035); cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(x2, y2); cx.lineTo(x, y); cx.stroke(); cx.lineCap = 'butt'; });
     G.shots.forEach(s => { cx.strokeStyle = s.col; cx.globalAlpha = clamp(s.life, 0, 1); cx.lineWidth = Math.max(2, sc(2) * 0.05 * s.w); cx.beginPath(); cx.moveTo(sx(LX[s.lane], 0.6), sy(0.9, 0.6)); cx.lineTo(sx(LX[s.lane], s.d), sy(0.9, s.d)); cx.stroke(); cx.globalAlpha = 1; });
     cx.textAlign = 'center'; cx.textBaseline = 'middle';
     G.floats.forEach(f => { cx.globalAlpha = clamp(f.life * 1.6, 0, 1); cx.font = `900 ${clamp(H * 0.045, 16, 36)}px system-ui,sans-serif`; cx.fillStyle = f.col; cx.strokeStyle = 'rgba(0,0,0,.6)'; cx.lineWidth = 4; cx.strokeText(f.txt, f.x, f.y); cx.fillText(f.txt, f.x, f.y); cx.globalAlpha = 1; });
@@ -412,7 +432,7 @@ export function createRush({ onExit } = {}) {
       cx.textAlign = 'center';
     }
     if (G.bannerT > 0 && G.phase === 'play') { cx.globalAlpha = clamp(G.bannerT, 0, 1); cx.font = `800 ${clamp(H * 0.03, 13, 22)}px system-ui,sans-serif`; cx.fillStyle = '#fff'; cx.strokeStyle = 'rgba(0,0,0,.65)'; cx.lineWidth = 4; cx.strokeText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.fillText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.globalAlpha = 1; }
-    if (G.bigT > 0 && G.phase === 'play') { const a = clamp(G.bigT * 2, 0, 1), sz = clamp(H * 0.075, 28, 64); cx.globalAlpha = a; cx.font = `900 ${sz}px system-ui,sans-serif`; cx.lineWidth = 6; cx.strokeStyle = 'rgba(0,0,0,.7)'; cx.fillStyle = '#ffe14a'; cx.strokeText(G.big, W / 2, H * 0.34); cx.fillText(G.big, W / 2, H * 0.34); if (G.bigSub) { cx.font = `800 ${sz * 0.34}px system-ui,sans-serif`; cx.fillStyle = '#fff'; cx.lineWidth = 4; cx.strokeText(G.bigSub, W / 2, H * 0.34 + sz * 0.8); cx.fillText(G.bigSub, W / 2, H * 0.34 + sz * 0.8); } cx.globalAlpha = 1; }
+    if (G.bigT > 0 && G.phase === 'play') { const a = clamp(G.bigT * 2, 0, 1); let sz = clamp(H * 0.075, 28, 64); cx.font = `900 ${sz}px system-ui,sans-serif`; while (cx.measureText(G.big).width > W * 0.92 && sz > 16) { sz -= 2; cx.font = `900 ${sz}px system-ui,sans-serif`; } cx.globalAlpha = a; cx.lineWidth = 6; cx.strokeStyle = 'rgba(0,0,0,.7)'; cx.fillStyle = '#ffe14a'; cx.strokeText(G.big, W / 2, H * 0.34); cx.fillText(G.big, W / 2, H * 0.34); if (G.bigSub) { cx.font = `800 ${sz * 0.34}px system-ui,sans-serif`; cx.fillStyle = '#fff'; cx.lineWidth = 4; cx.strokeText(G.bigSub, W / 2, H * 0.34 + sz * 0.8); cx.fillText(G.bigSub, W / 2, H * 0.34 + sz * 0.8); } cx.globalAlpha = 1; }
     if (G.phase === 'play') { cx.fillStyle = 'rgba(255,255,255,.6)'; cx.font = `700 ${clamp(H * 0.024, 10, 16)}px system-ui,sans-serif`; ['GATES', 'RIVALS', 'GATES'].forEach((tx, i) => cx.fillText(tx, sx(LX[i], 0.2), H - H * 0.03)); }
     cx.restore();
   }
@@ -426,15 +446,16 @@ export function createRush({ onExit } = {}) {
   const setLane = l => { if (G && G.phase === 'play') G.lane = clamp(l, 0, 2); };
   function resize() { if (!cv) return; const r = root.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); W = Math.max(200, r.width); H = Math.max(300, r.height); cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); }
   function loop(ts) {
-    if (!running) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (ts - lastT) / 1000 || 0); lastT = ts;
+    if (!running) return; raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (ts - lastT) / 1000 || 0) * (G && G.phase === 'play' ? PREF.spd : 1); lastT = ts;
     if (G) { if (G.phase !== 'menu') step(dt); else { G.t += dt; G.run += 2 * dt; } draw(); }
   }
   function build() {
     root = document.createElement('div'); root.id = 'rushc'; root.hidden = true;
-    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><div class="rov" id="rhOv" hidden></div>';
+    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><div class="rov" id="rhOv" hidden></div>';
     document.body.appendChild(root); cv = root.querySelector('#rushcv'); cx = cv.getContext('2d'); ov = root.querySelector('#rhOv'); hud = root.querySelector('#rhHud');
+    const sb = root.querySelector('#rhSpd'); sb.onclick = () => { PREF.spd = PREF.spd === 1 ? 1.5 : PREF.spd === 1.5 ? 2 : 1; savePref(); sb.textContent = PREF.spd + '×'; };
     root.querySelector('#rhBack').onclick = () => { stop(); if (onExit) onExit(); };
-    ov.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-up]'); if (b && !b.disabled) buy(b.getAttribute('data-up')); });
+    ov.addEventListener('click', e => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.dataset.up && !t.disabled) buy(t.dataset.up); else if (t.dataset.spd) { PREF.spd = +t.dataset.spd; savePref(); menu(); } else if (t.dataset.dif) { PREF.dif = +t.dataset.dif; savePref(); menu(); } });
     let sX = null, moved = false;
     cv.addEventListener('pointerdown', e => { sX = e.clientX; moved = false; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } });
     cv.addEventListener('pointermove', e => { if (sX == null || !G) return; const dx = e.clientX - sX; if (Math.abs(dx) > 34) { setLane(G.lane + (dx > 0 ? 1 : -1)); sX = e.clientX; moved = true; } });
@@ -443,7 +464,7 @@ export function createRush({ onExit } = {}) {
     window.addEventListener('keydown', e => { if (!running || !G) return; if (e.key === 'ArrowLeft' || e.key === 'a') setLane(G.lane - 1); else if (e.key === 'ArrowRight' || e.key === 'd') setLane(G.lane + 1); else if (e.key === 'ArrowUp' || e.key === 'w') setLane(1); });
     window.addEventListener('resize', () => { if (running) resize(); });
   }
-  function open() { if (!root) build(); root.hidden = false; document.body.classList.add('rhOn'); running = true; resize(); menu(); sync(); cancelAnimationFrame(raf); lastT = performance.now(); raf = requestAnimationFrame(loop); }
+  function open() { if (!root) build(); root.querySelector('#rhSpd').textContent = PREF.spd + '×'; root.hidden = false; document.body.classList.add('rhOn'); running = true; resize(); menu(); sync(); cancelAnimationFrame(raf); lastT = performance.now(); raf = requestAnimationFrame(loop); }
   function stop() { bank(); running = false; cancelAnimationFrame(raf); if (root) root.hidden = true; document.body.classList.remove('rhOn'); }
   if (typeof location !== 'undefined' && /rushdebug/.test(location.hash)) window.__RUSH = { G: () => G, SV: () => SV, boss: n => { G.bossN = n || 0; G.bossAt = 0; }, ev: () => startEvent(), spawnBoss: () => spawnBoss(), step: dt => step(dt), give: (id, c) => { const u = UPS.find(x => x.id === id); for (let i = 0; i < (c || 1); i++) takeUp(u); }, acct: () => acct };
   return { open, stop };
