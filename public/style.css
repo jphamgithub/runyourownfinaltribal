@@ -729,10 +729,20 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rback{position:absolute;left:10px;top:10px}
 #rushc .rov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,24,18,.62)}
 #rushc .rov[hidden]{display:none}
-#rushc .rcard{width:min(340px,86vw);background:#14301f;border:2px solid #3a8a5a;border-radius:16px;padding:20px;text-align:center;display:grid;gap:10px}
+#rushc .rcard{width:min(360px,90vw);max-height:88vh;overflow:auto;-webkit-overflow-scrolling:touch;background:#14301f;border:2px solid #3a8a5a;border-radius:16px;padding:20px;text-align:center;display:grid;gap:10px}
 #rushc .rcard h2{margin:0;font-size:26px}
 #rushc .rcard p{margin:0;opacity:.85;line-height:1.4}
 #rushc .rhud{flex-direction:column;gap:0;align-items:center;padding:6px 18px}
 #rushc .rhud b{font-size:1.5em;color:#fff}
 #rushc .rhud .rs{font-size:.8em;opacity:.8}
 #rushc .rhud small{font-size:.7em;opacity:.8}
+
+#rushc .rcard h3{margin:6px 0 0;font-size:16px;text-align:left;opacity:.9}
+#rushc .rcard .rp{color:#ffe9a0;font-weight:800}
+#rushc .rstat{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-weight:800;font-size:13px}
+#rushc .rstat span{background:rgba(0,0,0,.35);padding:4px 10px;border-radius:999px}
+#rushc .rup{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;background:rgba(0,0,0,.25);border-radius:10px;padding:8px 10px}
+#rushc .rup div{display:grid;gap:2px}
+#rushc .rup small{opacity:.75}
+#rushc .rup i{font-style:normal;letter-spacing:2px;color:#ffd24a;font-size:11px}
+#rushc .rup button{min-width:68px}

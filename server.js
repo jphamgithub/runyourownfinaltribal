@@ -61,6 +61,7 @@ const nodemailer = require('nodemailer');
     CREATE TABLE IF NOT EXISTS wordplays (user_id TEXT NOT NULL, seed TEXT NOT NULL, points INTEGER NOT NULL, words INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (user_id, seed));
     CREATE TABLE IF NOT EXISTS rangescores (user_id TEXT NOT NULL, mode TEXT NOT NULL, day TEXT NOT NULL, score INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, mode, day));
     CREATE TABLE IF NOT EXISTS wordstate (user_id TEXT PRIMARY KEY, reveals INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS rushsave (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, exp INTEGER NOT NULL);
   `);
   // Columns added after the first release: add them to databases that predate them.
@@ -367,6 +368,36 @@ const nodemailer = require('nodemailer');
       if (!cur) await run('INSERT INTO rangescores (user_id, mode, day, score, at) VALUES (?, ?, ?, ?, ?)', me.id, md, day, score, nowMs);
       else if (score > cur.score) await run('UPDATE rangescores SET score = ?, at = ? WHERE user_id = ? AND mode = ? AND day = ?', score, nowMs, me.id, md, day);
       res.json({ ok: true });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  // ---- Tribe Rush: your camp (pearls, upgrades, bests) follows your login. Only plain numbers are kept, each clamped. ----
+  const rushClean = o => {
+    o = o && typeof o === 'object' ? o : {}; const n = (v, hi) => Math.max(0, Math.min(hi, Math.floor(Number(v)) || 0)), lv = o.lv && typeof o.lv === 'object' ? o.lv : {};
+    return { best: n(o.best, 9e6), bestT: n(o.bestT, 86400), bestBoss: n(o.bestBoss, 999), runs: n(o.runs, 1e6), bosses: n(o.bosses, 1e5), pearls: n(o.pearls, 1e7), rev: n(o.rev, 1e9),
+      lv: { crew: n(lv.crew, 8), arms: n(lv.arms, 8), shield: n(lv.shield, 5), luck: n(lv.luck, 8), haul: n(lv.haul, 8) } };
+  };
+  const rushMerge = (a, b) => {
+    const hi = (x, y) => Math.max(x, y), pick = a.rev > b.rev || (a.rev === b.rev && a.pearls >= b.pearls) ? a : b;
+    return { best: hi(a.best, b.best), bestT: hi(a.bestT, b.bestT), bestBoss: hi(a.bestBoss, b.bestBoss), runs: hi(a.runs, b.runs), bosses: hi(a.bosses, b.bosses), pearls: pick.pearls, rev: hi(a.rev, b.rev),
+      lv: { crew: hi(a.lv.crew, b.lv.crew), arms: hi(a.lv.arms, b.lv.arms), shield: hi(a.lv.shield, b.lv.shield), luck: hi(a.lv.luck, b.lv.luck), haul: hi(a.lv.haul, b.lv.haul) } };
+  };
+  const rushGap = new Map();
+  app.get('/api/rush', async (req, res) => {
+    try {
+      const me = await currentUser(req); res.set('Cache-Control', 'no-store'); if (!me) return res.json({ me: false, save: null });
+      const r = await one('SELECT data FROM rushsave WHERE user_id = ?', me.id); let save = null; if (r) { try { save = rushClean(JSON.parse(r.data)); } catch (e) { save = null; } }
+      res.json({ me: true, uid: crypto.createHash('sha256').update('rush' + me.id).digest('hex').slice(0, 12), save });
+    } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
+  });
+  app.post('/api/rush/save', async (req, res) => {
+    try {
+      const me = await currentUser(req); if (!me) return res.status(401).json({ error: 'Log in to keep your tribe across devices.' });
+      if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+      const nowMs = Date.now(); if (nowMs - (rushGap.get(me.id) || 0) < 800) return res.status(429).json({ error: 'Slow down a little.' }); rushGap.set(me.id, nowMs);
+      let inc = rushClean((req.body || {}).save); const r = await one('SELECT data FROM rushsave WHERE user_id = ?', me.id);
+      if (r) { try { inc = rushMerge(inc, rushClean(JSON.parse(r.data))); } catch (e) { /* keep incoming */ } }
+      await run('INSERT INTO rushsave (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, at = excluded.at', me.id, JSON.stringify(inc), nowMs);
+      res.json({ ok: true, save: inc });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Server error.' }); }
   });
   app.get('/api/words', async (req, res) => {
