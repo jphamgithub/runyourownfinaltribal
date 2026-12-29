@@ -25,8 +25,6 @@ export function createFinale(env) {
   const MOON0 = V(-210, 170, -330), SPLASH = V(-58, -0.45, -150);
 
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
-  let FR = null;   // set when the vote is tied: the winner is one body, left half one player and right half the other
-  const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3();
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
@@ -147,16 +145,7 @@ export function createFinale(env) {
   const fl_hide = tc => { tc.userData.fl.visible = false; };
 
   /* ------------ people ------------ */
-  function makeFrank(id, x, z, gy, yaw, sc, swim) {
-    const A = FR.A, B = FR.B, a = makeActor(id, A.color, A.look, x, z, gy, yaw, sc, swim), b = makeActor(id + '-r', B.color, B.look, x, z, gy, yaw, sc, swim);
-    const pa = new THREE.Plane(), pb = new THREE.Plane();
-    const clipOn = (av, pl) => av.traverse(o => { if (o.material) { const one = m => { const c = m.clone(); c.clippingPlanes = [pl]; c.clipShadows = true; return c; }; o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); } });
-    clipOn(a.av, pa); clipOn(b.av, pb); a.twin = b; b.twinOf = a; a.clipA = pa; a.clipB = pb; b.c = a.c; b.w = a.w;
-    a.hold = col => { const t = makeTorch(col); b.av.userData.armsG[1].add(t); t.position.set(0, -0.62, 0.05); a.torch = t; a.swingR = false; return t; };   // the torch is in the right half's hand
-    return a;
-  }
   function makeActor(id, color, look, x, z, gy = 0.01, yaw = Math.PI, sc = curScene, swim = false) {
-    if (FR && color === FR.color) return makeFrank(id, x, z, gy, yaw, sc, swim);
     const av = makeAvatar(id, color, look, 'walker', swim); sc.add(av);
     const a = { av, sc, x, z, gy, yaw, tx: null, tz: null, sp: 2.4, step: Math.random() * 6, mv: 0, bounce: 0, hx: 0, pend: null, torch: null, swingL: true, swingR: true,
       c: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, w: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, wave: 0, clap: 0, cheer: 0, ph: Math.random() * 6 };
@@ -199,11 +188,7 @@ export function createFinale(env) {
     for (const w of waits.slice()) { w.t -= dt; if (w.t <= 0) { waits.splice(waits.indexOf(w), 1); w.res(); } }
     for (const o of tweens.slice()) { o.t += dt; const u = Math.min(1, o.t / o.dur); o.fn(o.ez(u)); if (u >= 1) { tweens.splice(tweens.indexOf(o), 1); o.res(); } }
     ticks = ticks.filter(fn => !fn(dt, T));
-    for (const a of actors) {
-      if (a.twinOf) { const m = a.twinOf; for (const k of ['x', 'z', 'gy', 'yaw', 'step', 'mv', 'bounce', 'hx', 'wave', 'clap', 'cheer', 'ph', 'pitch', 'roll', 'swingL', 'swingR', 'leg', 'drive']) a[k] = m[k]; a.tx = null; a.av.visible = m.av.visible && !!m.av.parent; a.av.scale.copy(m.av.scale); }
-      updateActor(a, dt, T);
-      if (a.twin) { a.av.updateMatrixWorld(true); a.av.getWorldQuaternion(tmpQ); a.av.getWorldPosition(tmpP); tmpN.set(1, 0, 0).applyQuaternion(tmpQ); a.clipA.setFromNormalAndCoplanarPoint(tmpN.clone().negate(), tmpP); a.clipB.setFromNormalAndCoplanarPoint(tmpN, tmpP); }
-    }
+    for (const a of actors) updateActor(a, dt, T);
     for (const tc of torches) {
       const u = tc.userData, f = u.lit * (1 + Math.sin(T * 17 + u.ph) * 0.12 + Math.sin(T * 29 + u.ph) * 0.07);
       u.fl.scale.set(f, f * (1 + Math.sin(T * 11 + u.ph) * 0.1), f); u.glow.material.opacity = 0.95 * u.lit;
@@ -760,7 +745,7 @@ export function createFinale(env) {
     }
   }
   const lightsFor = (sc, sky, hemi = 0xffd2a0, dir = 0xffc890) => { sc.background = new THREE.Color(sky); sc.add(new THREE.HemisphereLight(hemi, 0x2a3350, 1.7)); const d = new THREE.DirectionalLight(dir, 2.2); d.position.set(-30, 40, 30); sc.add(d); };
-  async function checkReveal(win, fd, jur) {
+  async function checkReveal(win, fd, jur, others = []) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x07080f); sc.fog = new THREE.Fog(0x07080f, 40, 120);
     sc.add(new THREE.HemisphereLight(0x8fa6ff, 0x1a1a2a, 0.7));
     const key = new THREE.SpotLight(0xfff0c8, 380, 90, 0.55, 0.5, 1.2); key.position.set(0, 22, 14); key.target.position.set(0, 2, -2); sc.add(key, key.target);
@@ -776,33 +761,33 @@ export function createFinale(env) {
     g.fillStyle = '#f4f1dc'; g.fillRect(0, 0, 1024, 420); g.strokeStyle = '#2a7a52'; g.lineWidth = 10; g.strokeRect(14, 14, 996, 392);
     g.fillStyle = '#2a7a52'; g.font = '700 38px Georgia, serif'; g.textAlign = 'left'; g.fillText('FINAL TRIBAL BANK OF FIJI', 44, 74);
     g.fillStyle = '#333'; g.font = '28px Georgia, serif'; g.fillText('PAY TO THE ORDER OF', 44, 148);
-    const nm = (win.name || 'The Winner').toUpperCase(); let fs = 66; g.font = `700 ${fs}px Georgia, serif`; while (g.measureText(nm).width > 700 && fs > 28) { fs -= 3; g.font = `700 ${fs}px Georgia, serif`; }
+    const nm = [win, ...others].map(x => x.name || 'The Winner').join(' & ').toUpperCase(); let fs = 66; g.font = `700 ${fs}px Georgia, serif`; while (g.measureText(nm).width > 700 && fs > 28) { fs -= 3; g.font = `700 ${fs}px Georgia, serif`; }
     g.fillStyle = '#111'; g.fillText(nm, 44, 224); g.fillRect(44, 236, 720, 3);
-    g.font = '700 30px Georgia, serif'; g.fillText('ONE MILLION DOLLARS AND 00/100', 44, 296);
+    g.font = '700 30px Georgia, serif'; g.fillText(others.length ? 'ONE MILLION DOLLARS EACH' : 'ONE MILLION DOLLARS AND 00/100', 44, 296);
     g.fillStyle = '#ffffff'; g.fillRect(790, 100, 190, 100); g.strokeStyle = '#2a7a52'; g.lineWidth = 4; g.strokeRect(790, 100, 190, 100); g.fillStyle = '#111'; g.font = '700 40px Georgia, serif'; g.textAlign = 'center'; g.fillText('$1,000,000', 885, 162);
     g.textAlign = 'left'; g.font = 'italic 52px cursive'; g.fillText('Jim Post', 640, 370); g.fillRect(630, 378, 300, 2); g.font = '20px Georgia, serif'; g.fillText('(before taxes)', 44, 380);
     const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
     const chk = new THREE.Mesh(new THREE.PlaneGeometry(15, 6.15), new THREE.MeshBasicMaterial({ map: ct })); chk.position.set(0, 6.2, -4.2); sc.add(chk);
     const cur = new THREE.Mesh(new THREE.PlaneGeometry(15.6, 6.8), new THREE.MeshStandardMaterial({ color: 0x9a7a18, metalness: 0.3, roughness: 0.7, emissive: 0x2a1e00, side: THREE.DoubleSide })); cur.position.set(0, 6.2, -4.0); sc.add(cur);
     const crowd = (jur || []).slice(0, 8).map((j, i) => { const a = makeActor('ck-' + j.id, j.color, j.look, (i % 2 ? 1 : -1) * (7.5 + (i >> 1) * 2.4), 6.5 + (i >> 1) * 0.5, 0.01, Math.PI, sc); a.clap = 1; a.ph = Math.random() * 6; return a; });
-    const w = makeActor('ck-win', win.color, fd && fd.look, -1.4, 3.0, 0.01, Math.PI, sc), jm = makeActor('ck-jim', '#86a9d2', JIM_LOOK, 2.2, 3.0, 0.01, Math.PI + 0.35, sc);
+    const w = makeActor('ck-win', win.color, fd && fd.look, -1.4, 3.0, 0.01, Math.PI, sc), exW = others.map((o, i) => makeActor('ck-win' + i, o.color, (data.finalists.find(q => q.id === o.id) || {}).look, -1.4 - 1.5 * (i + 1), 3.0, 0.01, Math.PI, sc)), jm = makeActor('ck-jim', '#86a9d2', JIM_LOOK, 2.2, 3.0, 0.01, Math.PI + 0.35, sc);
     await fadeTo('#000', 1, 0.2);
     shot(() => ({ p: V(0, 4.6, 17), l: V(0, 4.4, -2), fov: 56 }), { cut: true });
     await fadeTo('#000', 0, 0.8);
     mood(2); sfx('boom'); await title('Live from New York', 'The million dollars', 2.4).catch(() => {});
     await jim('Good evening, America. We are live.', 2.6);
-    await jim(`One million dollars. ${win.name}, step up.`, 2.6);
+    await jim(`One million dollars${others.length ? ' each' : ''}. ${[win, ...others].map(x => x.name).join(' and ')}, step up.`, 2.6);
     shot(() => ({ p: V(-1, 3.4, 11), l: V(-1.2, 3.0, 3), fov: 46 }), { rate: 1.4 });
-    w.cheer = 0; w.pose({ lx: -0.3, rx: -0.3 }); mood(3); hit('riser');
+    [w, ...exW].forEach(a => { a.cheer = 0; }); [w, ...exW].forEach(a => a.pose({ lx: -0.3, rx: -0.3 })); mood(3); hit('riser');
     for (let i = 0; i < 4; i++) { sfx('tap'); await sleep(0.45); }
     say('Jim Post', 'Ladies and gentlemen. The check.'); sfx('boom'); await sleep(1.2);
     shot(() => ({ p: V(0, 6.4, 20), l: V(0, 5.6, -3), fov: 56 }), { rate: 1.6 });
     sfx('whoosh'); await tween(2.2, u => { cur.position.y = 6.2 + u * u * 9; cur.rotation.z = u * 0.5; });
-    cur.visible = false; hit('impact'); mood(4); sfx('win'); flash('#fff8d0', 0.8, 0.8); w.cheer = 1;
+    cur.visible = false; hit('impact'); mood(4); sfx('win'); flash('#fff8d0', 0.8, 0.8); [w, ...exW].forEach(a => { a.cheer = 1; });
     for (let i = 0; i < 6; i++) { sparks(V((Math.random() - 0.5) * 20, 8 + Math.random() * 6, 2), 40, [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a][i % 4], 14); await sleep(0.25); }
-    await jim(`${win.name}. One million dollars.`, 3.0);
+    await jim(`${[win, ...others].map(x => x.name).join(' and ')}. One million dollars${others.length ? ' each' : ''}.`, 3.0);
     shot(() => ({ p: V(-1.4, 3.6, 8.5), l: V(-1.4, 3.3, 3), fov: 46 }), { rate: 1.5 });
-    await jim('Before taxes.', 2.0); w.cheer = 0;
+    await jim('Before taxes.', 2.0); [w, ...exW].forEach(a => { a.cheer = 0; });
     say('Jim Post', 'Now. Let us go for a walk in the park.'); await sleep(2.4); hush();
     await fadeTo('#000', 1, 0.9);
   }
@@ -998,18 +983,13 @@ export function createFinale(env) {
     // the final standings, worked out up front so the story is told in the right order
     const total = {}; R.forEach(r => { total[r.finalistId] = (total[r.finalistId] || 0) + 1; });
     const top = Math.max(0, ...Object.values(total)), leaders = D.cast.filter(c => (total[c.id] || 0) === top && top > 0);
-    const tie = leaders.length > 1;
+    // a tie is simple: every tied finalist wins, equally, and each scene plays out for all of them
+    const tie = leaders.length > 1, wins = leaders.slice(0, 4), win = wins[0] || null, isWin = id => wins.some(x => x.id === id);
     const fdOf = id => D.finalists.find(f => f.id === id) || {};
-    const hexRgb = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '')); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : [176, 122, 216]; };
-    const blendColor = '#' + [0, 1, 2].map(i => Math.round(leaders.reduce((t, l) => t + hexRgb(l.color)[i], 0) / (leaders.length || 1)).toString(16).padStart(2, '0')).join('');
-    const blendName = leaders.map((l, i) => { const w = String(l.name || '').trim().split(/\s+/)[0] || 'X', n = leaders.length; return w.slice(Math.round(w.length * i / n), Math.round(w.length * (i + 1) / n)); }).join('').replace(/^./, ch => ch.toUpperCase());
-    const win = leaders.length === 1 ? leaders[0] : tie ? { ...leaders[0], name: blendName, color: blendColor, merged: leaders } : null;
-    FR = tie ? { color: blendColor, A: { color: leaders[0].color, look: fdOf(leaders[0].id).look || null }, B: { color: leaders[1].color, look: fdOf(leaders[1].id).look || null } } : null;
-    const gone = new Set(tie ? leaders.slice(1).map(l => l.id) : []), dropMerged = () => { D.cast = D.cast.filter(c => !gone.has(c.id)); };   // the other tied player is now part of the winner
-    if (tie && from !== 'read') dropMerged();
-    let frankSeat = null;
+    const winNames = wins.map(x => x.name).join(' and '), winNamesAmp = wins.map(x => x.name).join(' & ');
+    const offs = (i, n = wins.length, gap = 1.4) => (i - (n - 1) / 2) * gap;
     { const pl = plan(D.seed, D.jurors, D.cast, win && win.id); facts_.victim = pl.victim; facts_.hat = pl.hat; }
-    const losers = D.cast.filter(c => !win || c.id !== win.id).filter(c => !(leaders.length > 1 && leaders.includes(c))).sort((a, b) => (total[a.id] || 0) - (total[b.id] || 0));
+    const losers = D.cast.filter(c => !win || !isWin(c.id)).filter(c => !isWin(c.id)).sort((a, b) => (total[a.id] || 0) - (total[b.id] || 0));
     fateIds = losers.map(l => l.id); fateSeed = Math.abs(hash(String(D.seed)));
     const jimA = makeActor('jim-post', '#86a9d2', { build: 'm', skin: 1, hair: 0, hairColor: 5 }, J.x, J.z, 0.01, Math.PI);
     hostMan.visible = false;
@@ -1159,46 +1139,15 @@ export function createFinale(env) {
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('That is all of the votes. Let me tally them up.', 2.4);
       if (!win) { await jim('No votes were cast tonight.', 3.2); return 'end'; }
-      if (tie) try {
-        // a tie: the two leaders are stitched into one winner, left half one player and right half the other
-        const A = leaders[0], B = leaders[1], sA = seat(A.id), sB = seat(B.id), fA = fdOf(A.id), fB = fdOf(B.id), CZ = 5.6;
-        stageNow = 'frank'; hit('impact'); mood(2); sfx('boom');
-        shot(() => ({ p: V(0, 2.6, -0.4), l: V(0, 1.5, 5), fov: 58 }), { cut: true, rate: 1.4 });
-        await jim(`A tie. ${leaders.map(l => l.name).join(' and ')}. The jury could not split you.`, 3.4);
-        await jim('There is nothing in the rulebook for this. So the network has called in a specialist.', 3.2);
-        for (const sx of [sA, sB]) { if (sx.av) sx.av.visible = false; if (hotTorches[sx.i]) hotTorches[sx.i].g.visible = false; }
-        const FRs = FR; FR = null;   // the two stand-ins are still two people
-        const a1 = makeActor('tie-' + A.id, A.color, fA.look, sA.x, 5, 0.35, Math.PI), a2 = makeActor('tie-' + B.id, B.color, fB.look, sB.x, 5, 0.35, Math.PI); FR = FRs;
-        const tube = add(new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 3.8, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))); tube.position.set(0, 1.9, CZ);
-        const plate = add(mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.14, 28), std(0x2a2f38), 0, 0.07, CZ, false));
-        const posts = [-3.2, 3.2].map(px => { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.1, 0.18, 3.2, 10), std(0x3b414c), 0, 1.6, 0, false)); const ball = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), new THREE.MeshBasicMaterial({ color: 0xbfffe0, fog: false })); ball.position.y = 3.35; g.add(ball); g.position.set(px, 0, CZ + 0.2); add(g); return g; });
-        shot(() => ({ p: V(4.6, 3.0, 1.0), l: V(0, 1.8, CZ), fov: 54 }), { rate: 2 });
-        await jim('Please step into the machine.', 2.2);
-        await Promise.all([a1.walk(-0.75, CZ, 2.6), a2.walk(0.75, CZ, 2.6)]); a1.yaw = a2.yaw = Math.PI; sfx('magic');
-        await jim('Please do not touch anything.', 2.0);
-        const bolts = [];
-        for (let k = 0; k < 7; k++) {
-          for (const g of posts) { const pts = [V(g.position.x, 3.35, g.position.z)]; for (let j = 1; j < 6; j++) pts.push(V(lerp(g.position.x, 0, j / 6) + (Math.random() - 0.5) * 0.7, lerp(3.35, 2.0, j / 6) + (Math.random() - 0.5) * 0.7, CZ + (Math.random() - 0.5) * 0.5)); pts.push(V(0, 2.0, CZ)); const ln = add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xdfffee, fog: false }))); bolts.push(ln); }
-          flash('#cfffe0', 0.22, 0.8); sfx(k % 2 ? 'hit' : 'boom'); sparks(V(0, 2.0, CZ), 40, 0x9dffb0, 5); smoke(V(0, 0.5, CZ), 4);
-          a1.roll = (k % 2 ? 1 : -1) * 0.16; a2.roll = -a1.roll; await sleep(0.32); bolts.splice(0).forEach(dropObj); a1.roll = a2.roll = 0; await sleep(0.25);
-        }
-        flash('#ffffff', 1.0, 1); sfx('win'); sparks(V(0, 1.8, CZ), 160, 0xc9ffd8, 7); smoke(V(0, 1.2, CZ), 30);
-        a1.av.visible = false; a2.av.visible = false;
-        const fz = makeActor('frank-tmp', win.color, null, 0, CZ, 0.01, Math.PI); fz.cheer = 1; hush();
-        shot(() => ({ p: V(2.6, 2.4, 2.2), l: V(0, 1.6, CZ), fov: 52 }), { rate: 2.2, cut: true });
-        await sleep(1.0);
-        await title('One winner', win.name, 3.0);
-        await jim(`Left half, ${A.name}. Right half, ${B.name}. Stitched together fair and square.`, 3.6);
-        await jim(`The tribe has spoken. Twice. ${win.name} is the only one the jury needs.`, 3.0);
-        fz.av.visible = false; [tube, plate, ...posts].forEach(dropObj);
-        if (hotTorches[sA.i]) hotTorches[sA.i].g.visible = true;
-        frankSeat = makeActor('frank-seat', win.color, null, sA.x, 5, 0.35, Math.PI);   // the winner takes the first player's chair
-        dropMerged();
-      } catch (e) {
-        if (e === ABORT) throw e;
-        console.error('tie scene', e); window.__tieErr = String((e && e.stack) || e);   // never let a stitching problem end the show: carry on with the winner as one ordinary person
-        FR = null; dropMerged(); hush();
-        for (const sx of [seat(leaders[0].id)]) { if (sx.av) sx.av.visible = true; if (hotTorches[sx.i]) hotTorches[sx.i].g.visible = true; }
+      if (tie) {
+        // a tie: nobody is left out. Every tied finalist wins, and the rest of the show is for all of them.
+        stageNow = 'tie'; hit('impact'); mood(2); sfx('boom');
+        const sx0 = seat(wins[0].id), sx1 = seat(wins[wins.length - 1].id), mid = (sx0.x + sx1.x) / 2;
+        shot(() => ({ p: V(mid * 0.7, 2.3, 1.6), l: V(mid, 1.5, 5), fov: 56 }), { cut: true, rate: 1.4 });
+        await jim(`A tie! ${winNames}. The jury could not split you.`, 3.4);
+        await jim(wins.length > 2 ? 'So there is no tie-breaker. All of you win. Every one of you is a Sole Survivor.' : 'So there is no tie-breaker. Both of you win. Each of you is a Sole Survivor.', 3.6);
+        for (const x of wins) { const sx = seat(x.id); if (hotTorches[sx.i]) hotTorches[sx.i].g.visible = true; sparks(V(sx.x, 1.8, 5), 30, 0xffe08a, 5); }
+        sfx('win'); flash('#fff6d0', 0.5, 0.6); await sleep(0.8);
       }
       hit('impact'); mood(2); await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
     }
@@ -1261,49 +1210,55 @@ export function createFinale(env) {
     if (at('moon') && from !== 'boat' && from !== 'globe' && from !== 'nyc') {
       stageNow = 'winner';
       mood(2);
-      const s = seat(win.id), fd = D.finalists.find(f => f.id === win.id), col = win.color;
-      let w, tc;
+      const s = { ...seat(win.id) }, fd = D.finalists.find(f => f.id === win.id), col = win.color;
+      const S_ = wins.map(x => seat(x.id)), nW = wins.length, wz = i => L.z + offs(i, nW, 1.3);
+      s.x = S_.reduce((t, q) => t + q.x, 0) / nW;
+      let w, tc, W = [], TC = [];
+      const eachW = fn => Promise.all(W.map(fn));
       if (from === 'moon') {
-        w = makeActor('win-' + win.id, col, fd && fd.look, L.x - 0.5, L.z, 0.01, Math.PI); bye[win.id] = w; tc = w.hold(col); w.pose({ rx: -1.25, rz: -0.05 });
+        W = wins.map((x, i) => { const a = makeActor('win-' + x.id, x.color, fdOf(x.id).look, L.x - 0.5, wz(i), 0.01, Math.PI); bye[x.id] = a; return a; });
+        TC = W.map((a, i) => a.hold(wins[i].color)); W.forEach(a => a.pose({ rx: -1.25, rz: -0.05 })); w = W[0]; tc = TC[0];
         shot(() => ({ p: V(-5.2, 1.2, 1.2), l: V(L.x - 0.5, 2.5, L.z), fov: 60 }), { cut: true }); await sleep(0.6);
       } else {
       if (from !== 'winner') {
         shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.6 });
-        await jim(`${win.name}. You are the only torch still burning.`, 2.6);
+        await jim(tie ? `${winNames}. Your torches are still burning.` : `${win.name}. You are the only torch still burning.`, 2.6);
       } else { shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true }); }
-      if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false; if (frankSeat) frankSeat.av.visible = false;
-      w = makeActor('win-' + win.id, col, fd && fd.look, s.x, 5, 0.35, Math.PI); bye[win.id] = w;
-      w.hx = 0.2; await tween(0.4, u => { w.bounce = Math.sin(u * Math.PI) * 0.22; }); sfx('win');
-      w.cheer = 1; await sleep(1.4); w.cheer = 0;
-      const y0 = w.yaw; w.pose({ lz: -0.9, rz: 0.9 }); sfx('magic'); await tween(2.0, u => { w.yaw = y0 + u * Math.PI * 2; }); w.pose(null); w.hx = 0; hush();
-      await card(win.name, col, fd && fd.victory ? fd.victory : VICTORY[Math.abs(hash(win.id)) % VICTORY.length]);
-      tc = w.hold(col); w.pose({ rx: -1.25, rz: -0.05 }); sfx('blip');
+      for (const q of S_) { if (q.av) q.av.visible = false; if (hotTorches[q.i]) hotTorches[q.i].g.visible = false; }
+      W = wins.map((x, i) => { const a = makeActor('win-' + x.id, x.color, fdOf(x.id).look, S_[i].x, 5, 0.35, Math.PI); bye[x.id] = a; return a; }); w = W[0];
+      W.forEach(a => { a.hx = 0.2; }); await tween(0.4, u => { W.forEach(a => { a.bounce = Math.sin(u * Math.PI) * 0.22; }); }); sfx('win');
+      W.forEach(a => { a.cheer = 1; }); await sleep(1.4); W.forEach(a => { a.cheer = 0; });
+      const y0 = w.yaw; W.forEach(a => a.pose({ lz: -0.9, rz: 0.9 })); sfx('magic'); await tween(2.0, u => { W.forEach(a => { a.yaw = y0 + u * Math.PI * 2; }); }); W.forEach(a => { a.pose(null); a.hx = 0; }); hush();
+      for (const x of wins) await card(x.name, x.color, fdOf(x.id).victory ? fdOf(x.id).victory : VICTORY[Math.abs(hash(x.id)) % VICTORY.length]);
+      TC = W.map((a, i) => a.hold(wins[i].color)); tc = TC[0]; W.forEach(a => a.pose({ rx: -1.25, rz: -0.05 })); sfx('blip');
       shot(() => ({ p: V(w.x + 3.4, 2.1, w.z - 2.6), l: V(w.x, 1.4, w.z), fov: 55 }), { rate: 2.4 });
-      await w.walk(s.x * 0.4, 3.9, 2.2); await w.walk(L.x - 0.5, L.z, 2.2);
-      await w.turn(Math.PI, 0.6); jimA.turn(-Math.PI / 2, 0.5).catch(() => {});
+      await eachW((a, i) => a.walk(S_[i].x * 0.4, 3.9, 2.2)); await eachW((a, i) => a.walk(L.x - 0.5, wz(i), 2.2));
+      await eachW(a => a.turn(Math.PI, 0.6)); jimA.turn(-Math.PI / 2, 0.5).catch(() => {});
       shot(() => ({ p: V(-5.2, 1.2, 1.2), l: V(L.x - 0.5, 2.5, L.z), fov: 60 }), { rate: 1.6 });
       await jim('Raise your torch. Show the tribe, and the sky, who you are.', 3.0); hush();
       }
       // the torch goes up, the flame goes up with it
-      w.pose({ rx: -3.0, rz: -0.12 }); sfx('magic'); await sleep(0.7);
+      W.forEach(a => a.pose({ rx: -3.0, rz: -0.12 })); sfx('magic'); await sleep(0.7);
       const m = getMoon(), M0 = m.sprite ? m.sprite.position.clone() : MOON0.clone();
-      const tip = torchTip(tc), dir = M0.clone().sub(tip).normalize(), dist = M0.distanceTo(tip);
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(beam);
-      const beam2 = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(beam2);
-      const qn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
-      const setBeam = len => { for (const b of [beam, beam2]) { b.quaternion.copy(qn); b.scale.set(1, Math.max(0.01, len), 1); b.position.copy(tip).addScaledVector(dir, len / 2); } };
-      const tipNow = () => torchTip(tc);
-      const reach = V(0, 0, 0);
+      const mkBeams = t => {
+        const tip = torchTip(t), dir = M0.clone().sub(tip).normalize(), dist = M0.distanceTo(tip);
+        const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(b1);
+        const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); add(b2);
+        const qn = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
+        const set = len => { for (const b of [b1, b2]) { b.quaternion.copy(qn); b.scale.set(1, Math.max(0.01, len), 1); b.position.copy(tip).addScaledVector(dir, len / 2); } };
+        return { tip, dir, dist, set, drop: () => { dropObj(b1); dropObj(b2); } };
+      };
+      const BM = TC.map(mkBeams), reach = V(0, 0, 0);
       sfx('whoosh');
-      await tween(2.2, u => { const len = easeIn(u) * dist; setBeam(len); reach.copy(tip).addScaledVector(dir, len); tc.userData.lit = 1 + u * 0.4; }, u => u);
+      await tween(2.2, u => { BM.forEach((b, i) => { const len = easeIn(u) * b.dist; b.set(len); if (!i) reach.copy(b.tip).addScaledVector(b.dir, len); TC[i].userData.lit = 1 + u * 0.4; }); }, u => u);
       // the moon is struck
       sfx('boom'); flash('#fff6d0', 0.9, 1);
       const moonDepth = m.sprite ? m.sprite.material.depthTest : false;
       const fogD = env.scene.fog ? env.scene.fog.density : 0; if (env.scene.fog) env.scene.fog.density = 0.0035;
       if (m.sprite) { m.sprite.visible = true; m.sprite.material.opacity = 1; m.sprite.material.fog = false; m.sprite.material.depthTest = true; }
       sparks(M0, 60, 0xffe08a, 40);
-      setBeam(0.01); dropObj(beam); dropObj(beam2); tc.userData.lit = 1;
-      w.pose({ rx: -3.0, rz: -0.12 });
+      BM.forEach((b, i) => { b.set(0.01); b.drop(); TC[i].userData.lit = 1; });
+      W.forEach(a => a.pose({ rx: -3.0, rz: -0.12 }));
       const camHome = V(0, 3.2, 4.5);
       shot(() => ({ p: camHome, l: m.sprite ? m.sprite.position.clone().multiplyScalar(0.55).add(V(0, 8, 0)) : V(-60, 60, -150), fov: 62 }), { rate: 3, cut: false });
       hit('impact'); mood(1); say('Jim Post', 'Did that torch just hit the MOON?!'); await sleep(1.4);
@@ -1355,8 +1310,8 @@ export function createFinale(env) {
       await tween(2.2, u => { rocket.position.addScaledVector(travel, 1.5 + u * 5); rocket.scale.setScalar(2.6 * (1 - u * 0.9)); }, u => u);
       dropObj(rocket); dropObj(rope);
       shot(() => ({ p: V(L.x - 1.6, 1.2, L.z - 3.2), l: V(L.x - 0.5, 2.2, L.z), fov: 55 }), { rate: 1.6 });
-      mood(3); hit('impact'); w.cheer = 1; sfx('win'); await sleep(1.4); w.cheer = 0; w.pose({ rx: -3.0, rz: -0.12 }); hush();
-      await jim(`${win.name}. You are the Sole Survivor!`, 3.2);
+      mood(3); hit('impact'); W.forEach(a => { a.cheer = 1; }); sfx('win'); await sleep(1.4); W.forEach(a => { a.cheer = 0; a.pose({ rx: -3.0, rz: -0.12 }); }); hush();
+      await jim(tie ? `${winNames}. You are all Sole Survivors!` : `${win.name}. You are the Sole Survivor!`, 3.2);
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('What a Final Tribal that was!', 3.0);
       await jim('The one million dollars? Revealed live on national television.', 3.2);
@@ -1367,20 +1322,19 @@ export function createFinale(env) {
     /* ===== 4. the boat ===== */
     mood(2);
     const castIds = [...D.cast.map(c => c.id)], jurors = D.jurors;
-    let boat, jet, jimSeat, wTorchActor = null;
+    let boat, jet, jimSeat, wTorchActor = null, wTorchActors = [];
     let legends = null;
     if (at('boat')) {
       stageNow = 'boat';
       const dirV = V(0.6, 0, 0.8).normalize(), yawB = Math.atan2(dirV.x, dirV.z);
-      const crowd = [...D.cast.filter(c => !win || c.id !== win.id).map(c => ({ ...c })), ...jurors];
+      const crowd = [...D.cast.filter(c => !win || !isWin(c.id)).map(c => ({ ...c })), ...jurors];
       boat = makeBoat(Math.max(4, crowd.length)); add(boat);
       const shore = dirV.clone().multiplyScalar(74); boat.position.set(shore.x, -0.15, shore.z); boat.rotation.y = yawB;
       const bl = boat.userData;
       const boatAv = {}; const PL = plan(D.seed, jurors, D.cast, win && win.id); facts_.victim = PL.victim; facts_.hat = PL.hat;
       crowd.forEach((p, i) => { const sp = bl.seats[i]; if (!sp) return; const av = makeAvatar(p.id + '-b', p.color, p.look, 'player', true); av.position.set(...sp); av.visible = false; boat.add(av); boatAv[p.id] = av; });
-      wTorchActor = makeActor('win-b', win ? win.color : '#ffd966', win ? (D.finalists.find(f => f.id === win.id) || {}).look : null, 0, bl.len / 2 + 0.5, 0.0, 0, boat, true);
-      wTorchActor.av.visible = false; wTorchActor.gy = 0.55; wTorchActor.x = 0; wTorchActor.z = bl.len / 2 + 0.35; wTorchActor.yaw = 0;
-      const wt = wTorchActor.hold(win ? win.color : '#ffd966'); wTorchActor.pose({ rx: -3.0, rz: -0.12 });
+      wTorchActors = wins.map((x, i) => { const a = makeActor('win-b' + i, x.color, fdOf(x.id).look, offs(i, wins.length, 1.0), bl.len / 2 + 0.5, 0.0, 0, boat, true); a.av.visible = false; a.gy = 0.55; a.x = offs(i, wins.length, 1.0); a.z = bl.len / 2 + 0.35; a.yaw = 0; a.hold(x.color); a.pose({ rx: -3.0, rz: -0.12 }); return a; });
+      wTorchActor = wTorchActors[0];
       jet = makeJetski(); add(jet);
       jimSeat = makeAvatar('jim-jet', '#86a9d2', { build: 'm', skin: 1, hair: 0, hairColor: 5 }); jimSeat.position.set(0, 0.7, -0.35); jet.add(jimSeat);
       const rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(), V()]), new THREE.LineBasicMaterial({ color: 0xf0e0b0, fog: false })); rope.frustumCulled = false; add(rope);
@@ -1533,7 +1487,7 @@ export function createFinale(env) {
         cm(new THREE.BoxGeometry(2.8, 0.2, 7.8), wood2, q0, 3.5, 61.1); for (const r2 of [58.4, 63.6]) for (const s2 of [-1, 1]) cm(new THREE.BoxGeometry(0.2, 3.5, 0.2), wood3, q0 + s2 * 1.1, 1.75, r2);
         cm(new THREE.BoxGeometry(1.2, 0.12, 1.5), wood2, q0, 3.58, 65.2);
         for (const [r2, c2] of [[52, 0xfff2d0], [61, 0xfff2d0]]) { const L2 = new THREE.PointLight(c2, 60, 34); L2.position.set(q0, 7, r2); course.add(L2); }
-        const people = [...crowd, win ? { id: win.id + '-c', color: win.color, look: (D.finalists.find(f => f.id === win.id) || {}).look, win: true } : null].filter(Boolean);
+        const people = [...crowd, ...wins.map((x, wi) => ({ id: x.id + '-c', color: x.color, look: fdOf(x.id).look, win: true, wi }))];
         const N = people.length, seatPos = i => { const sp = bl.seats[i]; return sp ? { q: sp[0], r: 74 + sp[2] } : { q: -0.8, r: 74 }; };
         // the Congo path: out through the real gate in the bamboo fence (east side), then round to the course entrance
         const cpts = [V(-14, 0, 0), V(-4, 0, 0), V(5, 0, 0), V(12, 0, 0), V(18.5, 0, 0), V(24, 0, 4), V(25, 0, 12), V(23, 0, 22), PT(36, q0).clone().setY(0), PT(41, q0).clone().setY(0), PT(44.5, q0).clone().setY(0)];
@@ -1603,7 +1557,7 @@ export function createFinale(env) {
             else if (t < DUR) {
               const u = (t - 11.6) / (DUR - 11.6); set(sp.r, lerp3(-2.5, sp.q, u), lerp3(-1.5, 0.45, u), Math.atan2(sp.q + 2.5, 0.001)); a.pitch = 1.35 * (1 - clamp(u * 1.6, 0, 1)); a.drive = 4; w.rx = w.lx = -2.6; w.lz = 0.2; w.rz = -0.2;
             }
-            else { S.done = true; a.av.visible = false; const bv = people[i].win ? wTorchActor.av : boatAv[people[i].id]; if (bv) bv.visible = true; sfx('blip'); sparks(PT(sp.r, sp.q, 1.2), 8, 0xffe9b0, 3); }
+            else { S.done = true; a.av.visible = false; const bv = people[i].win ? wTorchActors[people[i].wi].av : boatAv[people[i].id]; if (bv) bv.visible = true; sfx('blip'); sparks(PT(sp.r, sp.q, 1.2), 8, 0xffe9b0, 3); }
           });
           return all && now - ct0 > N * GAPT + DUR + 0.2;
         });
@@ -1777,9 +1731,10 @@ export function createFinale(env) {
       if (boat) { ns.add(boat); ns.add(jet); const jimN = jimSeat; if (jimN) jet.add(jimN); boat.position.set(-120, -0.15, 66); boat.rotation.y = Math.PI / 2 + 0.1; boat.rotation.z = 0; const b2 = V(1, 0, -0.1).normalize(); jet.rotation.y = boat.rotation.y; }
       const cast = [];
       const nycPos = i => { const row = Math.floor(i / 8), col = i % 8, n = 8, ang = (col - (n - 1) / 2) * 0.27; return [Math.sin(ang) * (9 + row * 2.8) , 14.5 + Math.cos(ang) * (9 + row * 2.8) * 0.45 + row * 2]; };
-      const crowd = [...D.cast.filter(c => !win || c.id !== win.id), ...jurors];
+      const crowd = [...D.cast.filter(c => !win || !isWin(c.id)), ...jurors];
       crowd.forEach((p, i) => { const [x, z] = nycPos(i); const a = makeActor('n-' + p.id, p.color, p.look, x, z, 4.8, 0, ns); a.yaw = 0; a.av.visible = false; cast.push(a); });
-      const wn = makeActor('n-win', win ? win.color : '#ffd966', win ? (D.finalists.find(f => f.id === win.id) || {}).look : null, 0, 17.5, 4.8, 0, ns); if (Q() >= 2 && env.shadowsOn && env.shadowsOn()) { cast.concat([wn]).forEach(a2 => shadowize(a2.av)); } wn.av.visible = false; const wtc = wn.hold(win ? win.color : '#ffd966'); wn.pose({ rx: -3.0, rz: -0.12 });
+      const wns = wins.map((x, i) => makeActor('n-win' + i, x.color, fdOf(x.id).look, offs(i, wins.length, 2.2), 17.5, 4.8, 0, ns)), wn = wns[0];
+      if (Q() >= 2 && env.shadowsOn && env.shadowsOn()) { cast.concat(wns).forEach(a2 => shadowize(a2.av)); } wns.forEach((a, i) => { a.av.visible = false; a.hold(wins[i].color); a.pose({ rx: -3.0, rz: -0.12 }); });
       cine.fov = 55;
       if (boat) {
         shot(() => ({ p: V(-26, 3.0, 74), l: V(-8, 22, 0), fov: 62 }), { cut: true });
@@ -1794,20 +1749,20 @@ export function createFinale(env) {
       if (at('nyc')) { await montage(legends); setScene(ns); curScene = ns; hostMan.visible = false; await fadeTo('#000', 1, 0.5); }
       stageNow = 'party';
       // everyone at the base of the statue
-      for (const a of cast.concat([wn])) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }
+      for (const a of cast.concat(wns)) a.av.visible = true; if (boat) { boat.visible = false; jet.visible = false; }
       shot(() => ({ p: V(0, 6.4, 33), l: V(0, 9, 16), fov: 58 }), { cut: true });
       await fadeTo('#000', 0, 0.9);
       if (!late) {
-      hit('impact'); mood(3); await jim('Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
+      hit('impact'); mood(3); await jim(tie ? 'Ladies and gentlemen: your Sole Survivors.' : 'Ladies and gentlemen: your Sole Survivor.', 2.6); hush();
       shot(() => ({ p: V(0, 5.0, 25), l: V(0, 8.5, 16.5), fov: 52 }), { rate: 1.3 });
       cast.forEach(a => { a.pose(null); }); sfx('win');
-      wn.pose({ rx: -3.0, rz: -0.12 });
+      wns.forEach(a => a.pose({ rx: -3.0, rz: -0.12 }));
       await sleep(1.0);
       for (const a of cast) { a.clap = 1; a.ph = Math.random() * 6; }
       const burst = (p, col) => { for (let i = 0; i < 80; i++) { const a = Math.random() * 6.283, e = Math.acos(2 * Math.random() - 1), sp = 14 + Math.random() * 12; spawn(p, { color: col, add: true, life: 1.8 + Math.random(), a: 1.6, b: 0.2, v: V(Math.sin(e) * Math.cos(a) * sp, Math.cos(e) * sp, Math.sin(e) * Math.sin(a) * sp), g: -9, op: 1 }); } sfx('pop'); };
       let nb = 0; frame((dt, t) => { nb += dt; if (nb > 0.55) { nb = 0; burst(V((Math.random() - 0.5) * 80, 62 + Math.random() * 40, -10 - Math.random() * 40), [0xffd966, 0xff5a8a, 0x66d9ff, 0xa3ff8a, 0xffffff][Math.floor(Math.random() * 5)]); } return !live; });
       let clapS = 0; frame((dt) => { clapS += dt; if (clapS > 0.26) { clapS = 0; sfx('tap'); } return T > 1e9; });
-      await jim(`${win ? win.name : 'Our winner'} raises the torch one last time.`, 3.4);
+      await jim(win ? (tie ? `${winNames} raise their torches one last time.` : `${win.name} raises the torch one last time.`) : 'Our winner raises the torch one last time.', 3.4);
       shot(() => ({ p: V(0, 24, 40), l: V(3, 56, 0), fov: 60 }), { rate: 0.9 });
       sfx('magic'); await sleep(3.0);
       shot(() => ({ p: V(-5, 6.5, 33), l: V(-3, 8, 17), fov: 56 }), { rate: 1.3 });
@@ -1829,7 +1784,7 @@ export function createFinale(env) {
         hA.cheer = 0; hA.clap = 1; dropObj(bird); hush();
       }
       // the snuffed get arrested
-      const lost = D.cast.filter(c => !win || c.id !== win.id), lostA = lost.map(c => cast[crowd.findIndex(p => p.id === c.id)]).filter(Boolean);
+      const lost = D.cast.filter(c => !win || !isWin(c.id)), lostA = lost.map(c => cast[crowd.findIndex(p => p.id === c.id)]).filter(Boolean);
       if (lostA.length) {
         facts_.arrested = lost.map(c => c.name);
         shot(() => ({ p: V(-4, 9, 40), l: V(-6, 5.5, 20), fov: 58 }), { rate: 1.2 });
@@ -1882,13 +1837,13 @@ export function createFinale(env) {
       await sleep(3.2); hush();
       shot(() => ({ p: V(-36, 12, 78), l: V(70, 48, -230), fov: 56 }), { rate: 0.5, raw: true });
       await sleep(2.0);
-      hit('impact'); await title(D.name, win ? `Sole Survivor: ${win.name}` : '', 3.6).catch(() => {});
+      hit('impact'); await title(D.name, win ? `${tie ? 'Sole Survivors' : 'Sole Survivor'}: ${winNamesAmp}` : '', 3.6).catch(() => {});
       }
       // the Statue of Liberty becomes the winner
       if (win && from !== 'park') {
         stageNow = 'wave';
-        const S = 22, PED = 27.4, fd2 = D.finalists.find(f => f.id === win.id), eio = u => u * u * (3 - 2 * u);
-        mood(2); say('Jim Post', 'Wait… the statue. Something is happening to the statue.'); sfx('magic');
+        const S = 22, PED = 27.4, eio = u => u * u * (3 - 2 * u);
+        mood(2); say('Jim Post', tie ? 'Wait… the statue. Something is happening to the statue. Statues. Plural.' : 'Wait… the statue. Something is happening to the statue.'); sfx('magic');
         shot(() => ({ p: V(0, 44, 128), l: V(0, 50, 0), fov: 58 }), { rate: 1.6, raw: true }); await sleep(1.8);
         const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff0b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); aura.position.set(0, 48, 3); add(aura, ns);
         const pillar = add(mesh(new THREE.CylinderGeometry(3, 11, 300, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 0, 150, 0, false), ns);
@@ -1897,35 +1852,41 @@ export function createFinale(env) {
         flash('#ffffff', 1.4, 1); hit('impact'); sfx('boom');
         lib.children.forEach(c => { if (c.position.y > 27.5) c.visible = false; });
         const gold = std(0xe9b838, { metalness: 0.85, roughness: 0.3 }); gold.emissive = new THREE.Color(0x4a3000);
-        const ws = makeActor('liberty-' + win.id, win.color, fd2 && fd2.look, 0, 0, 0, Math.PI, ns);
-        ws.av.traverse(o => { if (o.isMesh) o.material = gold; });
-        ws.hold(win.color); ws.pose({ rx: -3.05, rz: -0.12 }); ws.av.scale.setScalar(S); ws.gy = PED + 0.93 * (S - 1);
-        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 380; const g2 = cv.getContext('2d');
-        g2.fillStyle = '#948f82'; g2.fillRect(0, 0, 512, 380); for (let i = 0; i < 900; i++) { g2.fillStyle = `rgba(${60 + Math.random() * 80},${55 + Math.random() * 80},${50 + Math.random() * 70},.18)`; g2.fillRect(Math.random() * 512, Math.random() * 380, 3, 3); }
-        g2.textAlign = 'center'; g2.textBaseline = 'middle';
-        const carve = (txt, y, size) => { let fs = size; g2.font = `700 ${fs}px Georgia, serif`; while (g2.measureText(txt).width > 450 && fs > 24) { fs -= 3; g2.font = `700 ${fs}px Georgia, serif`; } g2.fillStyle = 'rgba(255,255,255,.55)'; g2.fillText(txt, 257, y + 3); g2.fillStyle = '#2b2722'; g2.fillText(txt, 256, y); };
-        carve('SOLE SURVIVOR', 70, 44); carve(win.name.toUpperCase(), 190, 78); carve((D.name || '').toUpperCase(), 310, 34);
-        const ptex = new THREE.CanvasTexture(cv); ptex.colorSpace = THREE.SRGBColorSpace;
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 8.5), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.95 })); plate.position.set(0, 19.8, 7.6); add(plate, ns);
+        // every co-winner becomes a statue: the real one on the island, and an extra pedestal beside it for each other winner
+        const xS = i => i === 0 ? 0 : (i % 2 ? 1 : -1) * 27 * Math.ceil(i / 2);
+        const WS = wins.map((x, i) => {
+          const g = makeActor('liberty-' + x.id, x.color, fdOf(x.id).look, xS(i), 0, 0, Math.PI, ns); g.x0 = xS(i);
+          g.av.traverse(o => { if (o.isMesh) o.material = gold; });
+          g.hold(x.color); g.pose({ rx: -3.05, rz: -0.12 }); g.av.scale.setScalar(S); g.gy = PED + 0.93 * (S - 1);
+          if (i) add(mesh(new THREE.BoxGeometry(13, PED, 13), std(0x948f82, { roughness: 0.95 }), xS(i), PED / 2, 0, false), ns);
+          const cv = document.createElement('canvas'); cv.width = 512; cv.height = 380; const g2 = cv.getContext('2d');
+          g2.fillStyle = '#948f82'; g2.fillRect(0, 0, 512, 380); for (let q = 0; q < 900; q++) { g2.fillStyle = `rgba(${60 + Math.random() * 80},${55 + Math.random() * 80},${50 + Math.random() * 70},.18)`; g2.fillRect(Math.random() * 512, Math.random() * 380, 3, 3); }
+          g2.textAlign = 'center'; g2.textBaseline = 'middle';
+          const carve = (txt, y, size) => { let fs = size; g2.font = `700 ${fs}px Georgia, serif`; while (g2.measureText(txt).width > 450 && fs > 24) { fs -= 3; g2.font = `700 ${fs}px Georgia, serif`; } g2.fillStyle = 'rgba(255,255,255,.55)'; g2.fillText(txt, 257, y + 3); g2.fillStyle = '#2b2722'; g2.fillText(txt, 256, y); };
+          carve('SOLE SURVIVOR', 70, 44); carve(x.name.toUpperCase(), 190, 78); carve((D.name || '').toUpperCase(), 310, 34);
+          const ptex = new THREE.CanvasTexture(cv); ptex.colorSpace = THREE.SRGBColorSpace;
+          const plate = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 8.5), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.95 })); plate.position.set(xS(i), 19.8, 7.6); add(plate, ns);
+          return g;
+        });
+        const ws = WS[0];
         const spot = new THREE.PointLight(0xffe2a0, 900, 160); spot.position.set(0, 55, 30); add(spot, ns);
         await tween(1.6, u => { aura.material.opacity = 1 - u; pillar.material.opacity = 0.55 * (1 - u); aura.scale.setScalar(200 + u * 120); }, u => u);
-        sfx('win'); say('Jim Post', `${win.name}. Sole Survivor. Forever.`);
+        sfx('win'); say('Jim Post', tie ? `${winNames}. Sole Survivors. Forever.` : `${win.name}. Sole Survivor. Forever.`);
         shot(() => ({ p: V(Math.sin(T * 0.25) * 40, 36, 124 + Math.cos(T * 0.25) * 8), l: V(0, 52, 0), fov: 62 }), { rate: 1.2, raw: true }); await sleep(4.2);
         say('Jim Post', '…is it moving?!'); sfx('pop');
-        await ws.turn(Math.PI / 2, 1.3); await sleep(0.5);
+        await Promise.all(WS.map(g => g.turn(Math.PI / 2, 1.3))); await sleep(0.5);
         let wading = true, tt = 0, nextStep = 0;
         frame(dt => {
           if (!wading) return true; tt += dt;
-          const k = Math.min(1, Math.max(0, (ws.x - 12) / 16)), sink = ws.x > 38 ? Math.min(10, (ws.x - 38) * 0.45) : 0;
-          ws.gy = lerp(PED, 0, eio(k)) + 0.93 * (S - 1) - sink;
-          if (tt > nextStep && ws.mv > 0.5) { nextStep = tt + 0.85; sfx('boom'); if (ws.x > 30) sparks(V(ws.x + 2, 1, 0), 26, 0xcfeaff, 12); }
+          for (const g of WS) { const gx = g.x - g.x0, k = Math.min(1, Math.max(0, (gx - 12) / 16)), sink = gx > 38 ? Math.min(10, (gx - 38) * 0.45) : 0; g.gy = lerp(PED, 0, eio(k)) + 0.93 * (S - 1) - sink; }
+          if (tt > nextStep && ws.mv > 0.5) { nextStep = tt + 0.85; sfx('boom'); if (ws.x > 30) for (const g of WS) sparks(V(g.x + 2, 1, 0), 26, 0xcfeaff, 12); }
           return false;
         });
         shot(() => ({ p: V(ws.x * 0.42, 42, 150), l: V(ws.x * 0.7 + 4, 38, 0), fov: 60 }), { rate: 1.2, raw: true });
         hit('riser'); mood(3);
         say('Jim Post', 'Lady Liberty never did that. Walk it off, champ!');
-        await ws.walk(72, 0, 6.2);
-        say('Jim Post', 'Is he… going into the ocean?'); ws.walk(140, 0, 5.4).catch(() => {});
+        await Promise.all(WS.map(g => g.walk(72 + g.x0, 0, 6.2)));
+        say('Jim Post', tie ? 'Are they… going into the ocean?' : 'Is he… going into the ocean?'); WS.forEach(g => g.walk(140 + g.x0, 0, 5.4).catch(() => {}));
         const wv = new THREE.Group(), wmat = new THREE.MeshBasicMaterial({ color: 0x2a7fc8, transparent: true, opacity: 0.9, side: THREE.DoubleSide, fog: false });
         const wbody = new THREE.Mesh(new THREE.BoxGeometry(26, 1, 620), wmat), crest = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 620), new THREE.MeshBasicMaterial({ color: 0xf2fbff, side: THREE.DoubleSide, fog: false }));
         wv.add(wbody, crest); add(wv, ns); wv.position.set(260, 0, 0);
@@ -1939,14 +1900,14 @@ export function createFinale(env) {
       if (win) {
         stageNow = 'park';
         hook(''); if (from !== 'park') { say('Jim Post', 'Let us get dry. The network says we are live in three, two, one…'); sfx('whoosh'); await sleep(2.8); hush(); }
-        try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
+        try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors, wins.slice(1)); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
         // ---- the walk through the park ----
         hook('Stay for the credits: thank-yous, parting words and one last surprise');
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
-        const everyone = [...D.cast, ...(tie ? leaders.slice(1) : []), ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
+        const everyone = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
         // the park path is about 290 long: slow the walk when the credits run long, so nobody reaches the end of the path before the credits do
-        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - 1) + (tie ? 1 : 0), cd0 = nCards > 14 ? 1.7 : 2.3, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
+        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - wins.length) + wins.length - 1, cd0 = nCards > 14 ? 1.7 : 2.3, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
         const walkers = everyone.map((p, i) => {
           const fdp = D.finalists.find(ff => ff.id === p.id), pair = i >> 1, side = i % 2 ? 1 : -1, off = (pair % 4 - 1.5) * 2.4 + side * 0.7 + (Math.floor(pair / 4) * 0.5);
           const z0 = 38 - pair * 1.6 - (i % 2) * 0.8, a = makeActor('park-' + p.id, p.color, (fdp && fdp.look) || p.look, pathX(z0) + off, z0, 0.01, Math.PI, park);
@@ -1982,14 +1943,14 @@ export function createFinale(env) {
         let vi = 0; shot(views[0], { cut: true, rate: 1.1, raw: true });
         await fadeTo('#1b6fb4', 0, 2.6);
         const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
-        const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() })), fn = D.cast.filter(c => c.id !== win.id).map(c => ({ n: c.name, s: 'Thank you' }));
-        const cards = [...names, ...jr, ...fn, { n: win.name, s: 'Your Sole Survivor' }, { n: 'Jim Post', s: 'Hosted by' }];
+        const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() })), fn = D.cast.filter(c => !isWin(c.id)).map(c => ({ n: c.name, s: 'Thank you' }));
+        const cards = [...names, ...jr, ...fn, ...wins.map(x => ({ n: x.name, s: 'Your Sole Survivor' })), { n: 'Jim Post', s: 'Hosted by' }];
         const dur = cards.length > 14 ? 1.5 : 2.1, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
         // credits: the camera goes to each person in turn, with "Thank you", their name and any parting words
         {
           const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
-          const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim(), id: j.id })), fn = [...D.cast.filter(c => c.id !== win.id), ...(tie ? leaders.slice(1) : [])].filter(c => !tie || !leaders.includes(c)).map(c => ({ n: c.name, s: 'Thank you', id: c.id }));
-          const winCards = tie ? leaders.map(l => ({ n: l.name, s: 'Half of your Sole Survivor', id: l.id })) : [{ n: win.name, s: 'Your Sole Survivor', id: win.id }];
+          const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim(), id: j.id })), fn = D.cast.filter(c => !isWin(c.id)).map(c => ({ n: c.name, s: 'Thank you', id: c.id }));
+          const winCards = wins.map(l => ({ n: l.name, s: tie ? 'One of your Sole Survivors' : 'Your Sole Survivor', id: l.id }));
           const cards = [...names, ...jr, ...fn, ...winCards, { n: 'Jim Post', s: 'Hosted by' }];
           const dur = cards.length > 14 ? 1.7 : 2.3, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
           for (let i = 0; i < cards.length; i++) {
@@ -2028,7 +1989,7 @@ export function createFinale(env) {
         await credit('One more thing', 'After the credits', 2.6);
         await credit('A tiger is still full', 'Somewhere in Central Park', 3.0);
         await credit('A rat finished the pizza', 'Somewhere in New York', 3.0);
-        await credit('And bought a very small boat', `${win.name} cashed the check`, 3.2);
+        await credit('And bought a very small boat', `${winNames} cashed the check${tie ? 's' : ''}`, 3.2);
         await credit('See you at the next Final Tribal', 'Thanks for staying to the end', 3.6);
       } else await fadeTo('#000', 1, 1.6);
     }
@@ -2045,9 +2006,9 @@ export function createFinale(env) {
     if (live) return;
     const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
     data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [] };
-    FR = null; live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
+    live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
     saved = { hostVis: hostMan.visible };
-    opts_ = opts; buildUi(); env.beginCine(); if (env.enableClip) env.enableClip();
+    opts_ = opts; buildUi(); env.beginCine();
     let res = 'done';
     let from = opts.from, resume = false;
     for (;;) {

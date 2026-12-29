@@ -2687,9 +2687,11 @@ function demoFinale(tie, o2 = {}) {
   const COLS = ['#e86a5a', '#5aa9e8', '#e8c45a', '#7ad07a', '#c07ae8', '#e89a5a', '#5ae8c4'];
   for (let i = 0; jur.length < 5; i++) jur.push({ id: 'demo_j' + i, name: 'Demo juror ' + (i + 1), color: COLS[i % COLS.length], look: null, words: '' });
   let R;
-  if (tie) {   // two random finalists get exactly the same number of votes, so the finale has to stitch them together
-    const idx = fins.map((_, i) => i).sort(() => Math.random() - 0.5), A = fins[idx[0]], B = fins[idx[1]], rest = fins.filter(f => f !== A && f !== B), k = Math.floor(jur.length / 2);
-    const picks = [...Array(k).fill(A), ...Array(k).fill(B)]; while (picks.length < jur.length) picks.push(rest.length ? rest[picks.length % rest.length] : A);
+  let three = false;
+  if (tie) {   // two (sometimes three) random finalists get exactly the same number of votes: every one of them wins
+    three = fins.length >= 3 && jur.length >= 6 && (o2.three !== undefined ? !!o2.three : Math.random() < 0.5);
+    const idx = fins.map((_, i) => i).sort(() => Math.random() - 0.5), tied = idx.slice(0, three ? 3 : 2).map(i => fins[i]), rest = fins.filter(f => !tied.includes(f)), k = Math.floor(jur.length / tied.length);
+    const picks = []; tied.forEach(t => { for (let q = 0; q < k; q++) picks.push(t); }); while (picks.length < jur.length) picks.push(rest.length ? rest[picks.length % rest.length] : tied[0]);
     for (let i = picks.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [picks[i], picks[j]] = [picks[j], picks[i]]; }
     R = picks.map(f => ({ finalistId: f.id, finalistName: f.name, drawing: null }));
   } else {
@@ -2698,7 +2700,7 @@ function demoFinale(tie, o2 = {}) {
   for (let i = picks.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [picks[i], picks[j]] = [picks[j], picks[i]]; }
   R = picks.map(f => ({ finalistId: f.id, finalistName: f.name, drawing: null }));
   }
-  toast(tie ? 'Demo tie finale. Nothing will be saved or changed.' : 'Demo finale. Nothing will be saved or changed.');
+  toast(tie ? (three ? 'Demo three-way tie finale' : 'Demo tie finale') + '. Everyone tied wins. Nothing will be saved or changed.' : 'Demo finale. Nothing will be saved or changed.');
   finale.start({
     seed: S.season.id + '-demo' + Math.floor(Math.random() * 1e6), name: S.season.name, results: R, finalists: fins, jurors: jur, questions: S.questions || [], confessions: (S.season && S.season.confessions) || [], ended: false,
     onDone: (res, err) => { toast(res === 'error' ? 'Demo hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.' : res === 'skipped' ? 'Demo skipped. Nothing was changed.' : 'Demo finished. Everything is exactly as it was.'); }
@@ -2719,7 +2721,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__demoTie = (speed, from) => demoFinale(true, { speed: speed || 1, from }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__demoTie = (speed, from, three) => demoFinale(true, { speed: speed || 1, from, three }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
@@ -2980,7 +2982,7 @@ function openHost() {
     ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI, plus four AI jurors<br><small>Stand-in castaways for rehearsing alone, off unless you press Add. Four sit in the hot seats and four join the jury; one juror always asks a sample question, and the others leave confessionals and parting words. They never vote and they answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
     <h3>Demo the finale</h3>
     <div class="hrow"><span>Watch the finale with your live data, any time<br><small>Plays on this device only, using your real finalists, jurors, cases, questions and confessions. Votes are made up for the demo. It changes nothing: no results, no vote state, no "seen" flag.</small></span><button class="btn gold sm" id="finDemo">🎬 Play demo</button></div>
-    <div class="hrow"><span>Demo a tie (two players stitched into one winner)<br><small>Same rules: this device only, nothing saved. Two finalists get equal votes, so the finale combines them into one winner, left half one player, right half the other.</small></span><button class="btn gold sm" id="finDemoTie">🧟 Play tie demo</button></div>
+    <div class="hrow"><span>Demo a tie (everyone tied wins)<br><small>Same rules: this device only, nothing saved. Two or three finalists get equal votes, and every one of them wins: all shoot the moon, all get a Statue of Liberty, all cash a check.</small></span><button class="btn gold sm" id="finDemoTie">🤝 Play tie demo</button></div>
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
