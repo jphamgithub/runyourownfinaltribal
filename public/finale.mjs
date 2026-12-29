@@ -1909,7 +1909,7 @@ export function createFinale(env) {
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
         const everyone = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
         // the park path is about 290 long: slow the walk when the credits run long, so nobody reaches the end of the path before the credits do
-        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - wins.length) + wins.length - 1, cd0 = nCards > 14 ? 1.7 : 2.3, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
+        const nCards = 4 + jurors.length + Math.max(0, D.cast.length - wins.length) + wins.length - 1, cd0 = nCards > 14 ? 1.7 : 2.3, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
         const walkers = everyone.map((p, i) => {
           const fdp = D.finalists.find(ff => ff.id === p.id), pair = i >> 1, side = i % 2 ? 1 : -1, off = (pair % 4 - 1.5) * 2.4 + side * 0.7 + (Math.floor(pair / 4) * 0.5);
           const z0 = 38 - pair * 1.6 - (i % 2) * 0.8, a = makeActor('park-' + p.id, p.color, (fdp && fdp.look) || p.look, pathX(z0) + off, z0, 0.01, Math.PI, park);
@@ -1953,7 +1953,7 @@ export function createFinale(env) {
           const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
           const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim(), id: j.id })), fn = D.cast.filter(c => !isWin(c.id)).map(c => ({ n: c.name, s: 'Thank you', id: c.id }));
           const winCards = wins.map(l => ({ n: l.name, s: tie ? 'One of your Sole Survivors' : 'Your Sole Survivor', id: l.id }));
-          const cards = [...names, ...jr, ...fn, ...winCards, { n: 'Jim Post', s: 'Hosted by' }];
+          const cards = [...names, ...jr, ...fn, ...winCards, { n: 'Every single step', s: 'Made possible by' }, { n: 'Jim Post', s: 'Hosted by' }];
           const dur = cards.length > 14 ? 1.7 : 2.3, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
           for (let i = 0; i < cards.length; i++) {
             const cd = cards[i], w = cd.id != null ? walkers.find(a => a.p && a.p.id === cd.id) : null;
@@ -1992,7 +1992,14 @@ export function createFinale(env) {
         await credit('A tiger is still full', 'Somewhere in Central Park', 3.0);
         await credit('A rat finished the pizza', 'Somewhere in New York', 3.0);
         await credit('And bought a very small boat', `${winNames} cashed the check${tie ? 's' : ''}`, 3.2);
-        await credit('See you at the next Final Tribal', 'Thanks for staying to the end', 3.6);
+        await credit('And the steps keep on coming… great', 'Somewhere, a step counter just ticked over', 3.4);
+        // then the pep talk, for everybody who walks, runs or hauls
+        await credit('Somebody has to carry the logs.', 'It is up to you', 3.2);
+        await credit('Nobody is coming to carry the boat.', 'Lift your end', 3.2);
+        await credit('Run when you want to. Walk when you cannot.', 'Never stop moving', 3.4);
+        await credit('Your steps are not going to take themselves.', 'Take them anyway', 3.2);
+        await credit('Soft today. Strong tomorrow. Step.', 'Stay hard', 3.2);
+        await credit('See you next season', 'Thanks for staying to the end', 4.0);
       } else await fadeTo('#000', 1, 1.6);
     }
     return 'done';
