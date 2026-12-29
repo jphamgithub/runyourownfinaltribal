@@ -1936,12 +1936,12 @@ export function createFinale(env) {
         hook(''); if (from !== 'park') { say('Jim Post', 'Let us get dry. The network says we are live in three, two, one…'); sfx('whoosh'); await sleep(2.8); hush(); }
         try { await checkReveal(win, D.finalists.find(f => f.id === win.id), jurors); } catch (e) { if (e === ABORT) throw e; console.error('checkReveal', e); window.__ckErr = String(e && e.stack || e); }
         // ---- the walk through the park ----
-        hook('Stay for the credits: your parting words roll, plus one last surprise');
+        hook('Stay for the credits: thank-yous, parting words and one last surprise');
         mood(4); hit('riser');
         const park = makePark(); setScene(park); curScene = park; hostMan.visible = false;
-        const everyone = [...D.cast, ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
+        const everyone = [...D.cast, ...(tie ? leaders.slice(1) : []), ...jurors].filter((p, i, arr) => arr.findIndex(q2 => q2.id === p.id) === i);
         // the park path is about 290 long: slow the walk when the credits run long, so nobody reaches the end of the path before the credits do
-        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - 1), cd0 = nCards > 14 ? 1.5 : 2.1, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
+        const nCards = 3 + jurors.length + Math.max(0, D.cast.length - 1) + (tie ? 1 : 0), cd0 = nCards > 14 ? 1.7 : 2.3, estT = 14 + nCards * 0.7 + jurors.reduce((t, j) => t + ((j.words || '').trim() ? Math.min(11, Math.max(cd0, 1.6 + (j.words || '').trim().length * 0.055)) : cd0), 0) + (nCards - jurors.length) * cd0, pscale = Math.min(1, 260 / (2.45 * estT));
         const walkers = everyone.map((p, i) => {
           const fdp = D.finalists.find(ff => ff.id === p.id), pair = i >> 1, side = i % 2 ? 1 : -1, off = (pair % 4 - 1.5) * 2.4 + side * 0.7 + (Math.floor(pair / 4) * 0.5);
           const z0 = 38 - pair * 1.6 - (i % 2) * 0.8, a = makeActor('park-' + p.id, p.color, (fdp && fdp.look) || p.look, pathX(z0) + off, z0, 0.01, Math.PI, park);
@@ -1980,16 +1980,19 @@ export function createFinale(env) {
         const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() })), fn = D.cast.filter(c => c.id !== win.id).map(c => ({ n: c.name, s: 'Thank you' }));
         const cards = [...names, ...jr, ...fn, { n: win.name, s: 'Your Sole Survivor' }, { n: 'Jim Post', s: 'Hosted by' }];
         const dur = cards.length > 14 ? 1.5 : 2.1, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
-        // real rolling credits: one tall column that scrolls up the screen at a steady pace over the walk
+        // credits: the camera goes to each person in turn, with "Thank you", their name and any parting words
         {
-          cards.forEach(cd => { try { window.__finLog && window.__finLog.push(['credit', cd.s, cd.n, (cd.m || '').slice(0, 40)]); } catch (e) { /* ignore */ } });
-          const roll = document.createElement('div'); roll.className = 'froll'; roll.innerHTML = '<div class="frc">' + cards.map((cd, i) => `<div class="frb${i === 0 ? ' frt' : ''}"><div class="cs">${esc(cd.s)}</div><div class="cb">${esc(cd.n)}</div>${cd.m ? `<div class="cm">“${esc(cd.m)}”</div>` : ''}</div>`).join('') + '</div>';
-          (document.getElementById('fin') || root).appendChild(roll); const col = roll.firstChild, vh = roll.clientHeight || innerHeight, H = col.offsetHeight;
-          const total = Math.max(cards.reduce((t, cd) => t + durOf(cd) + 0.7, 0), (H + vh) / 80);
-          col.style.transform = `translateY(${vh}px)`; let t0 = 0;
-          const camT = (async () => { while (live && t0 < 1) { await sleep(6.5); if (!live || t0 >= 1) break; vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.1, raw: true }); } })();
-          await tween(total, u => { t0 = u; col.style.transform = `translateY(${lerp(vh, -H, u).toFixed(1)}px)`; }, u => u);
-          t0 = 1; roll.remove(); void camT;
+          const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
+          const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim(), id: j.id })), fn = [...D.cast.filter(c => c.id !== win.id), ...(tie ? leaders.slice(1) : [])].filter(c => !tie || !leaders.includes(c)).map(c => ({ n: c.name, s: 'Thank you', id: c.id }));
+          const winCards = tie ? leaders.map(l => ({ n: l.name, s: 'Half of your Sole Survivor', id: l.id })) : [{ n: win.name, s: 'Your Sole Survivor', id: win.id }];
+          const cards = [...names, ...jr, ...fn, ...winCards, { n: 'Jim Post', s: 'Hosted by' }];
+          const dur = cards.length > 14 ? 1.7 : 2.3, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
+          for (let i = 0; i < cards.length; i++) {
+            const cd = cards[i], w = cd.id != null ? walkers.find(a => a.p && a.p.id === cd.id) : null;
+            if (w) shot(() => { const yw = w.yaw || 0; return { p: V(w.x + Math.sin(yw) * 5.3 + 0.6, 1.55, w.z + Math.cos(yw) * 5.3), l: V(w.x, 1.5, w.z), fov: 46 }; }, { cut: true, rate: 9, raw: true });
+            else { vi = (vi + 1) % views.length; shot(views[vi], { rate: 1.4, raw: true }); }
+            await credit(cd.n, cd.s, durOf(cd), cd.m || ''); if (!live) break;
+          }
         }
         // the long pull-back
         mood(4); hush();
