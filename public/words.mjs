@@ -342,7 +342,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   function paintCur() {
     const w = curWord();
     $('#wCur').innerHTML = w ? pick.map((ix, p) => `<i data-p="${p}">${pz.letters[ix]}</i>`).join('') : '<i class="ph">Swipe across the letters</i>';
-    $('#wGo').disabled = w.length < 3; paintTiles(true);
+    $('#wGo').disabled = w.length < 3; paintTiles(true); if (!dragging) drawLine(null);   // the swipe line always matches the letters picked
     clearTimeout(autoT);
     if (dragging) return;   // never register a word mid-swipe
     // a valid new word registers by itself; if it could still grow into a longer word, give a moment to keep typing
