@@ -119,9 +119,9 @@ export function createFinale(env) {
   async function card(name, color, text, hold = 1.6) {
     const k = q('fK'); if (!k) return;
     k.style.setProperty('--c', color); k.innerHTML = `<small>${esc(name)}</small><p></p>`; k.classList.add('on'); speak(name, text);
-    const p = k.querySelector('p'), full = text;
-    await tween(Math.max(1.2, full.length / 34), u => { p.textContent = full.slice(0, Math.floor(u * full.length)); }, u => u);
-    await sleep(hold + Math.min(2.5, full.length / 60)); k.classList.remove('on'); await sleep(0.3);
+    const p = k.querySelector('p'), full = text.length > 900 ? text.slice(0, 899).trimEnd() + '…' : text; if (full.length > 260) p.classList.add('long');
+    await tween(Math.max(1.2, full.length / 34), u => { p.textContent = full.slice(0, Math.floor(u * full.length)); p.scrollTop = p.scrollHeight; }, u => u);
+    await sleep(hold + Math.min(full.length > 260 ? 5 : 2.5, full.length / 60)); k.classList.remove('on'); await sleep(0.3);
   }
 
   /* ------------ the torch ------------ */
@@ -1013,6 +1013,9 @@ export function createFinale(env) {
       const cam = (px, py, pz, lx, ly, lz, fov = 46, rate = 2.4) => shot(() => ({ p: WP(px, py + Math.sin(T * 1.3) * 0.04, pz + Math.cos(T * 0.9) * 0.05), l: WP(lx, ly, lz), fov }), { cut: true, rate });
       const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); inn.style.setProperty('--mv', -Math.max(0, inn.scrollHeight - sb.clientHeight) + 'px'); inn.style.setProperty('--d', Math.max(1, dur - 1.4) + 's'); };
       const hideScr = () => { scr.className = 'fscr'; };
+      const clip = (t, n = 1100) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };   // very long writing is trimmed so the show still ends
+      const rd = t => clamp(3.5 + String(t || '').length / 24, 5, 34);   // reading time that fits the length (about 24 letters a second)
+      const tallOf = t => (String(t || '').length > 260 ? ' tall' : '');
       const mkp = (p, x, z, gy) => { const a = makeActor('pre' + (nId++), p && p.color || '#ff8a3a', p && p.look || null, C.x + x, C.z + z, gy, 0); acts.push(a); return a; };
       const babble = a => { let on = true; frame(() => { const k = T * 9; a.pose({ lx: -0.5 + Math.sin(k) * 0.55, rx: -0.5 + Math.sin(k + 2) * 0.55, lz: 0.3, rz: -0.3 }); a.yaw = Math.sin(T * 2.3) * 0.22; a.bounce = Math.abs(Math.sin(k)) * 0.04; return !on; }); return () => { on = false; a.pose(null); a.yaw = 0; a.bounce = 0; }; };
       const THROWS = [['tomato', 0xd63a2a, 's', 'A tomato! Somebody threw a tomato.'], ['pie', 0xf6f0e0, 'p', 'Is that a pie? Who brought a pie?'], ['flip-flop', 0x2f8fd0, 'b', 'A flip-flop. Impressive aim.'], ['rubber chicken', 0xf2d04a, 'c', 'A rubber chicken. Of course.'], ['coconut', 0x5a3a1e, 's', 'Another coconut. Why is it always the coconut?']]; let tk = Math.floor(Math.random() * 5);
@@ -1033,17 +1036,22 @@ export function createFinale(env) {
       await title('Before the votes', 'Cases. Questions. Confessions.', 2.6);
       mood(1);
       const onStage = async (p, head, body, dur, throwIt) => {
-        const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur);
+        const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur, tallOf(body));
         await sleep(dur * 0.55); if (throwIt) await toss(a); await sleep(dur * (throwIt ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; await sleep(0.4);
       };
       if (cases.length) {
         await jim('Before I read the votes, let us remember how we got here. First: the cases.', 3.0); sfx('boom');
-        for (let i = 0; i < cases.length; i++) { const f = cases[i], dur = clamp(4 + f.pitch.length * 0.045, 5.5, 14); say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`); await onStage(f, `${f.name} makes the case`, f.pitch, dur, i % 2 === 0 || Math.random() < 0.4); }
+        for (let i = 0; i < cases.length; i++) { const f = cases[i], pt = clip(f.pitch), dur = rd(pt) + 1.5; say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`); await onStage(f, `${f.name} makes the case`, pt, dur, i % 2 === 0 || Math.random() < 0.4); }
       }
       if (qa.length) {
         await jim('Then the jury had questions. Some of them were very pointed.', 3.0);
-        for (let i = 0; i < qa.length; i++) { const { q, a } = qa[i], f = fins.find(x => x.id === a.finalistId) || per(a.name), dur = clamp(4.5 + (q.text.length + a.text.length) * 0.04, 6, 15);
-          say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`); await onStage(f, `${q.jurorName} asks: ${q.text}`, `${a.name || (f && f.name) || 'Finalist'} answers: ${a.text}`, dur, Math.random() < 0.35); }
+        for (let i = 0; i < qa.length; i++) { const { q, a } = qa[i], f = fins.find(x => x.id === a.finalistId) || per(a.name), qT = clip(q.text), aT = clip(a.text), dq = rd(qT), da = rd(aT), who = a.name || (f && f.name) || 'Finalist';
+          say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`);
+          // the question and the answer each get their own card and their own reading time
+          const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
+          showScr(`${q.jurorName} asks ${q.toName || 'the finalists'}`, qT, dq, 'tall'); await sleep(dq);
+          say('Jim Post', `${who} answers.`); const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = Math.random() < 0.35;
+          await sleep(da * 0.55); if (th) await toss(act); await sleep(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; await sleep(0.4); }
       }
       if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening.', 3.0);
@@ -1073,9 +1081,9 @@ export function createFinale(env) {
           ['a giant clam', p => { const sh = 0xe8a0b0; M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), sh, 7, 1.1, 0.1, { r: [Math.PI, 0, 0], s: [1, 0.5, 1], ds: true }); M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), 0xf3c4cf, 7, 2.9, -1.6, { r: [-0.9, 0, 0], s: [1, 0.5, 1], ds: true });
             const pr = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); pr.position.set(C.x + 8.3, 0.8, C.z + 1.2); Q(pr); cam(7, 3.2, 6.6, 7, 2.0, 0, 42, 1.2); return sit(p, 7, 0.1, 0.62); }]
         ];
-        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), dur = clamp(3.6 + c.text.length * 0.04, 4.5, 13), [where, build] = SPOTS[i % SPOTS.length];
+        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), ct = clip(c.text, 1400), dur = rd(ct) + 1, [where, build] = SPOTS[i % SPOTS.length];
           const a = build(p); a.av.visible = true;
-          showScr(c.conf ? `Confessional: ${c.name}` : `${c.name}'s question`, c.text, dur, 'low'); const stop = babble(a); say('Jim Post', i === 0 ? `${c.name}, in the confessional, from ${where}.` : `${c.name}, from ${where}.`);
+          showScr(c.conf ? `Confessional: ${c.name}` : `${c.name}'s question`, ct, dur, 'low' + tallOf(ct)); const stop = babble(a); say('Jim Post', i === 0 ? `${c.name}, in the confessional, from ${where}.` : `${c.name}, from ${where}.`);
           await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; sp.forEach(o => { if (o.__stop) o.__stop(); }); sp = sp.filter(o => !o.__stop); kill(); await sleep(0.4); }
       }
       hush(); hideScr(); props.splice(0).forEach(dropObj); acts.forEach(x => { x.av.visible = false; x.leg = null; x.pose(null); }); lit.forEach(([o, v]) => { o.intensity = v; });
