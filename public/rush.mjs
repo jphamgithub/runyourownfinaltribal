@@ -75,7 +75,7 @@ export function createRush({ onExit } = {}) {
   // ---------- state ----------
   function fresh() {
     const L = SV.lv, n = START + 2 * L.crew;
-    return { t: 0, run: 0, n, shown: n, lane: 1, x: 0, phase: 'play', objs: [], floats: [], parts: [], shots: [], strikes: [], bul: [], muz: 0, flash: 0, shake: 0, score: 0, kills: 0, combo: 0, pearls: 0,
+    return { rsh: Math.max(4, n * 0.3), rq: 9, lost: 0, rfull: true, t: 0, run: 0, n, shown: n, lane: 1, x: 0, phase: 'play', objs: [], floats: [], parts: [], shots: [], strikes: [], bul: [], muz: 0, flash: 0, shake: 0, score: 0, kills: 0, combo: 0, pearls: 0,
       up: { rate: Math.floor(L.arms / 2), power: Math.ceil(L.arms / 2), multi: 0, wide: 0, pierce: 0 }, nUp: L.arms, shield: L.shield, laser: 0, over: 0, freeze: 0,
       fireT: 0, enT: 2.0, gateT: 1.2, crateT: 12, pearlT: 5, gateSide: 0, banner: '', bannerT: 0, big: '', bigSub: '', bigT: 0, endT: 0, sfxT: 0,
       boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false, burst: null, billT: 55 };
@@ -117,6 +117,13 @@ export function createRush({ onExit } = {}) {
   function hurt(a) {
     if (G.burst) return;
     if (G.shield > 0) { G.shield--; floatAt(G.lane, 0.8, 'BLOCKED', '#9fe0ff'); burstAt({ lane: G.lane, d: 0.8 }, '#9fe0ff', 16); G.flash = 0.35; sfx('good'); return; }
+    G.rq = 0; G.rfull = false;
+    if (G.rsh > 0) {   // Halo style: a recharging energy shield soaks the hit first
+      const ab = Math.min(a, G.rsh); G.rsh -= ab; a -= ab; G.flash = 0.3; burstAt({ lane: G.lane, d: 0.8 }, '#7fe3ff', 10);
+      if (G.rsh <= 0.001) { G.rsh = 0; floatAt(G.lane, 1.2, 'SHIELD DOWN', '#ff9a9a'); sfx('hurt'); } else sfx('pop');
+      if (a <= 0) return;
+    }
+    G.lost = Math.min(1e9, G.lost + a);
     G.n -= a; G.combo = 0; G.flash = 0.5; G.shake = 0.6; floatAt(G.lane, 0.8, `−${fmt(a)}`, '#ff8a8a'); burstAt({ lane: G.lane, d: 0.8 }, '#ff8a3a', 16); sfx('hit');
   }
   function addPearls(n, lane, d) { const v = Math.max(1, Math.round(n * haul())); G.pearls += v; if (lane != null) floatAt(lane, d, `+${v}`, '#ffe9a0'); }
@@ -286,6 +293,13 @@ export function createRush({ onExit } = {}) {
     G.score += dt * 2 * mult();
     if (!(G.n <= NMAX)) G.n = NMAX; if (!(G.score < 9e15)) G.score = 9e15; if (!(G.pearls < 9e11)) G.pearls = 9e11;
     for (const o of G.objs) if (o.k === 'gate' && !(o.v <= 1e9)) o.v = 1e9;
+    { // shield and crew recharge when you have not been hit for a few seconds
+      G.rq += dt; const cap = Math.max(4, Math.min(G.n, 1e9) * 0.3);
+      if (!(G.rsh >= 0)) G.rsh = 0;
+      if (G.rq > 3.2 && G.rsh < cap) { if (G.rsh === 0) sfx('magic'); G.rsh = Math.min(cap, G.rsh + cap * 0.55 * dt); if (G.rsh >= cap && !G.rfull) { G.rfull = true; sfx('good'); } }
+      else if (G.rsh > cap) G.rsh = cap;
+      if (G.rq > 5 && G.lost > 0 && G.n > 0 && !G.burst) { const back = Math.min(G.lost, Math.max(1, G.lost * 0.35 * dt + 0.5 * dt)); G.lost -= back; G.n += back; }
+    }
     if (G.n <= 0) lose();
     updHud();
   }
@@ -452,6 +466,7 @@ export function createRush({ onExit } = {}) {
       const b = G.boss; if (b) { const bw = W * 0.7, bx = (W - bw) / 2, by = 96; cx.fillStyle = 'rgba(0,0,0,.6)'; cx.fillRect(bx - 2, by - 2, bw + 4, 14); cx.fillStyle = b.rage ? '#e0302a' : '#c04ad0'; cx.fillRect(bx, by, bw * clamp(b.hp / b.hp0, 0, 1), 10); cx.font = '800 11px system-ui,sans-serif'; cx.fillStyle = '#fff'; cx.fillText(b.name.toUpperCase(), W / 2, by - 9); }
       cx.textAlign = 'left'; cx.font = '800 13px system-ui,sans-serif'; let ly = 62; const line = (txt, col) => { cx.fillStyle = 'rgba(0,0,0,.5)'; cx.fillRect(8, ly - 10, cx.measureText(txt).width + 12, 20); cx.fillStyle = col; cx.fillText(txt, 14, ly); ly += 23; };
       line(`◉ ${G.pearls}`, '#ffe9a0'); if (G.burst) line(`BILLION BURST ${Math.ceil(G.burst.ammo).toLocaleString('en-US')}`, '#ffd700'); if (G.shield) line(`Shield ×${G.shield}`, '#7fe3ff'); if (G.laser > 0) line(`LASER ${Math.ceil(G.laser)}s`, '#ff8aff'); if (G.over > 0) line(`OVERDRIVE ${Math.ceil(G.over)}s`, '#ffe14a'); if (G.freeze > 0) line(`FREEZE ${Math.ceil(G.freeze)}s`, '#a8e8ff'); if (G.combo >= 8) line(`Combo ${G.combo}  x${mult()}`, '#ffb84a');
+      { const bw = 120, cap = Math.max(4, Math.min(G.n, 1e9) * 0.3), f = clamp(G.rsh / cap, 0, 1), rech = G.rq > 3.2 && f < 1; cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(8, ly - 8, bw + 8, 14); cx.fillStyle = f > 0 ? (rech ? '#bff4ff' : '#4fd0ff') : '#ff6b6b'; cx.fillRect(12, ly - 5, (bw) * f, 8); if (f <= 0 && Math.floor(G.t * 4) % 2) { cx.strokeStyle = '#ff6b6b'; cx.lineWidth = 1.5; cx.strokeRect(8, ly - 8, bw + 8, 14); } cx.fillStyle = '#e8fbff'; cx.font = '700 9px system-ui,sans-serif'; cx.fillText(f <= 0 ? 'SHIELD DOWN' : rech ? 'RECHARGING' : 'SHIELD', 16, ly + 1); }
       cx.textAlign = 'center';
     }
     if (G.bannerT > 0 && G.phase === 'play') { cx.globalAlpha = clamp(G.bannerT, 0, 1); cx.font = `800 ${clamp(H * 0.03, 13, 22)}px system-ui,sans-serif`; cx.fillStyle = '#fff'; cx.strokeStyle = 'rgba(0,0,0,.65)'; cx.lineWidth = 4; cx.strokeText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.fillText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.globalAlpha = 1; }
