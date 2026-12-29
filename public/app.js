@@ -1355,17 +1355,17 @@ const stageCall = new THREE.Group(); stageCall.position.set(STAGE.x, 0, STAGE.z)
 }
 function tapStage() {
   if (!S || !S.season) return toast('Join a vote first.');
-  if (!S.season.casesShown) return openModal(`<h2>The cases stage</h2>${sealedNote()}`);
+  if (!S.season.casesShown && !(S.me && S.me.isHost)) return openModal(`<h2>The cases stage</h2>${sealedNote()}`);
   playCases();
 }
-function playCases() {
+function playCases(demo = false) {
   const fins = S.finalists || [];
   const hasPitch = fins.some(f => (f.pitch || '').trim()), hasQA = (S.questions || []).some(q => (q.answers || []).some(a => (a.text || '').trim()));
   if (!fins.length || (!hasPitch && !hasQA)) return toast('No cases or answers to show yet.');
   const sid = S.season.id;
   finale.start({
     seed: sid + '-cases', name: S.season.name, results: [], finalists: fins, jurors: S.jurors || [], questions: S.questions || [], confessions: [], ended: false,
-    onDone: (res, err) => { if (res === 'error') toast('The stage hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.'); else if (res !== 'skipped') { pref.set('ryo-cases-seen-' + sid, '1'); paintStageTag(); } }
+    onDone: (res, err) => { if (res === 'error') toast('The stage hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.'); else if (res !== 'skipped' && !demo) { pref.set('ryo-cases-seen-' + sid, '1'); paintStageTag(); } }
   }, { only: 'cases' });
 }
 function tapUrn() {
@@ -3038,6 +3038,7 @@ function openHost() {
     <h3>Demo the finale</h3>
     <div class="hrow"><span>Watch the finale with your live data, any time<br><small>Plays on this device only, using your real finalists, jurors, cases, questions and confessions. Votes are made up for the demo. It changes nothing: no results, no vote state, no "seen" flag.</small></span><button class="btn gold sm" id="finDemo">🎬 Play demo</button></div>
     <div class="hrow"><span>Demo a tie (everyone tied wins)<br><small>Same rules: this device only, nothing saved. Two or three finalists get equal votes, and every one of them wins: all shoot the moon, all get a Statue of Liberty, all cash a check.</small></span><button class="btn gold sm" id="finDemoTie">🤝 Play tie demo</button></div>
+    <div class="hrow"><span>Preview the cases stage<br><small>Plays the cases and the jury's questions and answers right now, even while they are sealed or voting is closed. This device only, nothing saved.</small></span><button class="btn gold sm" id="finDemoCases">🎬 Play cases</button></div>
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
@@ -3050,7 +3051,7 @@ function openHost() {
   sheet.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { hostTab = b.dataset.tab; sheet.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('ghost', x !== b)); sheet.querySelectorAll('.htab').forEach(t => { t.hidden = t.dataset.t !== hostTab; }); }; });
   const again = () => openHost();
   const bo = $('#botOff', sheet); if (bo) armed(bo, 'Tap again to remove them', async () => { if (await act(api.host('bots', { on: false }), 'The AI players are gone.')) again(); });
-  { const fd = $('#finDemo', sheet); if (fd) fd.onclick = () => { closeModal(); demoFinale(); }; const ft = $('#finDemoTie', sheet); if (ft) ft.onclick = () => { closeModal(); demoFinale(true); }; }
+  { const fd = $('#finDemo', sheet); if (fd) fd.onclick = () => { closeModal(); demoFinale(); }; const ft = $('#finDemoTie', sheet); if (ft) ft.onclick = () => { closeModal(); demoFinale(true); }; const fc = $('#finDemoCases', sheet); if (fc) fc.onclick = () => { closeModal(); playCases(true); }; }
   const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
   const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };
   const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };
