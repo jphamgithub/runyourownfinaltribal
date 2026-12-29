@@ -28,6 +28,7 @@ export function createFinale(env) {
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
+  const PREV = { read: 'read', losers: 'read', winner: 'losers', boat: 'winner', globe: 'boat', nyc: 'globe', party: 'nyc', wave: 'party', park: 'wave' };
   const NEXT = { read: 'losers', losers: 'winner', winner: 'boat', boat: 'globe', globe: 'nyc', nyc: 'party', party: 'wave', wave: 'park', park: null };
   let saved = null, data = null, dbgInfo = null, opts_ = {}; const facts_ = { victim: null, hat: null };
 
@@ -67,10 +68,11 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (env.isHost && env.isHost() ? '<button class="fskip fx2" id="fX" type="button">2× speed</button><button class="fskip fx2 fnext" id="fN" type="button">Next scene ⏭</button>' : '');
-    { const fx = root.querySelector('#fX'); if (fx) fx.onclick = () => { speed = speed === 1 ? 2 : 1; fx.textContent = speed === 1 ? '2× speed' : '2× on'; fx.classList.toggle('on', speed !== 1); }; };
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (opts_.noSkip ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
+    { const fx = root.querySelector('#fX'); if (fx) { const paint = () => { fx.textContent = speed + '× speed'; fx.classList.toggle('on', speed !== 1); }; paint(); fx.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 5 : 1; paint(); }; } };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
+    { const fp = root.querySelector('#fP'); if (fp) fp.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = PREV[stageNow] || 'read'; abort(); }; }
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
   const q = id => root && root.querySelector('#' + id);
@@ -1141,7 +1143,7 @@ export function createFinale(env) {
       if (!win) { await jim('No votes were cast tonight.', 3.2); return 'end'; }
       if (tie) {
         // a tie: nobody is left out. Every tied finalist wins, and the rest of the show is for all of them.
-        stageNow = 'tie'; hit('impact'); mood(2); sfx('boom');
+        hit('impact'); mood(2); sfx('boom');
         const sx0 = seat(wins[0].id), sx1 = seat(wins[wins.length - 1].id), mid = (sx0.x + sx1.x) / 2;
         shot(() => ({ p: V(mid * 0.7, 2.3, 1.6), l: V(mid, 1.5, 5), fov: 56 }), { cut: true, rate: 1.4 });
         await jim(`A tie! ${winNames}. The jury could not split you.`, 3.4);

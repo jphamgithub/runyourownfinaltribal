@@ -695,7 +695,8 @@ body.finOn #sheet,body.finOn header.bar,body.finOn #todBtn,body.finOn #roamBtn,b
 body.dream #dream{display:block}
 @keyframes dreamPulse{0%,100%{opacity:.75}50%{opacity:1}}
 .finrec{display:block;margin:6px 0;font-size:13px;opacity:.85}.finrec input{margin-right:6px}
-#fin .fnext{left:96px}
+#fin .fprev{left:112px}#fin .fnext{left:192px}
+#fin:has(.fscr.on) .fhook,#fin:has(.fcard.on) .fhook{opacity:0!important}
 
 .steps4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 14px}
 .st4{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;opacity:.78}
