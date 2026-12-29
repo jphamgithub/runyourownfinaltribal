@@ -1159,7 +1159,7 @@ export function createFinale(env) {
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('That is all of the votes. Let me tally them up.', 2.4);
       if (!win) { await jim('No votes were cast tonight.', 3.2); return 'end'; }
-      if (tie) {
+      if (tie) try {
         // a tie: the two leaders are stitched into one winner, left half one player and right half the other
         const A = leaders[0], B = leaders[1], sA = seat(A.id), sB = seat(B.id), fA = fdOf(A.id), fB = fdOf(B.id), CZ = 5.6;
         stageNow = 'frank'; hit('impact'); mood(2); sfx('boom');
@@ -1194,6 +1194,11 @@ export function createFinale(env) {
         if (hotTorches[sA.i]) hotTorches[sA.i].g.visible = true;
         frankSeat = makeActor('frank-seat', win.color, null, sA.x, 5, 0.35, Math.PI);   // the winner takes the first player's chair
         dropMerged();
+      } catch (e) {
+        if (e === ABORT) throw e;
+        console.error('tie scene', e); window.__tieErr = String((e && e.stack) || e);   // never let a stitching problem end the show: carry on with the winner as one ordinary person
+        FR = null; dropMerged(); hush();
+        for (const sx of [seat(leaders[0].id)]) { if (sx.av) sx.av.visible = true; if (hotTorches[sx.i]) hotTorches[sx.i].g.visible = true; }
       }
       hit('impact'); mood(2); await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
     }
@@ -2049,11 +2054,11 @@ export function createFinale(env) {
       try { res = await show({ ...opts, from, resume }); break; }
       catch (e) {
         if (e === ABORT && skipTo) { const nx = skipTo; skipTo = null; if (nx === 'END') { res = 'done'; break; } softReset(); from = nx; resume = true; continue; }
-        if (e !== ABORT) { console.error(e); res = 'error'; } else res = 'skipped'; break;
+        if (e !== ABORT) { console.error(e); res = 'error'; window.__finErr = String((e && e.stack) || e); try { d.errMsg = String((e && e.message) || e).slice(0, 140) + ' @' + (typeof stageNow !== 'undefined' ? stageNow : '?'); } catch (e2) { /* ignore */ } } else res = 'skipped'; break;
       }
     }
     cleanup(); live = false; voStop();
-    if (d.onDone) d.onDone(res);
+    if (d.onDone) d.onDone(res, d.errMsg);
     return res;
   }
   // the host's "next scene" button: tidy the stage and start again at the following scene

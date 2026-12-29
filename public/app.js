@@ -2701,7 +2701,7 @@ function demoFinale(tie, o2 = {}) {
   toast(tie ? 'Demo tie finale. Nothing will be saved or changed.' : 'Demo finale. Nothing will be saved or changed.');
   finale.start({
     seed: S.season.id + '-demo' + Math.floor(Math.random() * 1e6), name: S.season.name, results: R, finalists: fins, jurors: jur, questions: S.questions || [], confessions: (S.season && S.season.confessions) || [], ended: false,
-    onDone: res => { toast(res === 'skipped' ? 'Demo skipped. Nothing was changed.' : 'Demo finished. Everything is exactly as it was.'); }
+    onDone: (res, err) => { toast(res === 'error' ? 'Demo hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.' : res === 'skipped' ? 'Demo skipped. Nothing was changed.' : 'Demo finished. Everything is exactly as it was.'); }
   }, o2);
 }
 function playFinale(opts = {}) {
