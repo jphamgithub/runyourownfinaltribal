@@ -3278,3 +3278,37 @@ setInterval(async () => {
   if (api.demo || document.hidden || modal.classList.contains('open')) return;
   try { adopt(await api.state()); render(); } catch (e) { /* offline for a moment */ }
 }, 15000);
+
+/* ---- movable floating buttons: drag the sound, chat, time-of-day and free-roam buttons out of the way; the spot is remembered ---- */
+(() => {
+  const SEL = '#todBtn,#roamBtn,#lcBtn,.kitBtn', KEY = 'ryo-btnpos';
+  let pos = {}; try { pos = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { pos = {}; }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pos)); } catch (e) { /* private mode */ } };
+  const idOf = el => el.id || (el.classList.contains('kitBtn') ? 'kitBtn' : '');
+  const clamp = (el, x, y) => { const r = el.getBoundingClientRect(), w = r.width || 44, h = r.height || 44; return [Math.max(4, Math.min(innerWidth - w - 4, x)), Math.max(4, Math.min(innerHeight - h - 4, y))]; };
+  const apply = (el, x, y) => {
+    [x, y] = clamp(el, x, y); const st = el.style;
+    st.setProperty('left', x + 'px', 'important'); st.setProperty('top', y + 'px', 'important'); st.setProperty('right', 'auto', 'important'); st.setProperty('bottom', 'auto', 'important');
+    const pop = el.classList.contains('kitBtn') && el.parentNode && el.parentNode.querySelector('.kitPop');
+    if (pop) { const pw = pop.offsetWidth || 200; pop.style.setProperty('top', Math.min(innerHeight - 160, y + 52) + 'px', 'important'); pop.style.setProperty('bottom', 'auto', 'important'); pop.style.setProperty('right', 'auto', 'important'); pop.style.setProperty('left', Math.max(4, Math.min(innerWidth - pw - 4, x + 44 - pw)) + 'px', 'important'); }
+  };
+  const wire = el => {
+    if (el.__mv) return; el.__mv = 1; el.style.touchAction = 'none';
+    const id = idOf(el); if (pos[id]) apply(el, pos[id][0], pos[id][1]);
+    let st = null, moved = false;
+    el.addEventListener('pointerdown', e => { if (e.button) return; const r = el.getBoundingClientRect(); st = { x: e.clientX, y: e.clientY, ox: r.left, oy: r.top, t: performance.now() }; moved = false; });
+    el.addEventListener('pointermove', e => {
+      if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!moved && Math.hypot(dx, dy) < 9) return;
+      if (!moved) { moved = true; try { el.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } el.style.opacity = '.85'; }
+      e.preventDefault(); apply(el, st.ox + dx, st.oy + dy);
+    });
+    const end = () => { if (!st) return; if (moved) { const r = el.getBoundingClientRect(); pos[id] = [Math.round(r.left), Math.round(r.top)]; save(); el.style.opacity = ''; } st = null; };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('click', e => { if (moved) { e.stopImmediatePropagation(); e.preventDefault(); moved = false; } }, true);
+  };
+  const scan = root => { if (root.nodeType !== 1) return; if (root.matches && root.matches(SEL)) wire(root); root.querySelectorAll && root.querySelectorAll(SEL).forEach(wire); };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
+  scan(document.body);
+  addEventListener('resize', () => document.querySelectorAll(SEL).forEach(el => { const id = idOf(el); if (pos[id]) apply(el, pos[id][0], pos[id][1]); }));
+})();
