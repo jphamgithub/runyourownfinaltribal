@@ -25,6 +25,8 @@ export function createFinale(env) {
   const MOON0 = V(-210, 170, -330), SPLASH = V(-58, -0.45, -150);
 
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
+  let FR = null;   // set when the vote is tied: the winner is one body, left half one player and right half the other
+  const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3();
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
@@ -145,7 +147,16 @@ export function createFinale(env) {
   const fl_hide = tc => { tc.userData.fl.visible = false; };
 
   /* ------------ people ------------ */
+  function makeFrank(id, x, z, gy, yaw, sc, swim) {
+    const A = FR.A, B = FR.B, a = makeActor(id, A.color, A.look, x, z, gy, yaw, sc, swim), b = makeActor(id + '-r', B.color, B.look, x, z, gy, yaw, sc, swim);
+    const pa = new THREE.Plane(), pb = new THREE.Plane();
+    const clipOn = (av, pl) => av.traverse(o => { if (o.material) { const one = m => { const c = m.clone(); c.clippingPlanes = [pl]; c.clipShadows = true; return c; }; o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); } });
+    clipOn(a.av, pa); clipOn(b.av, pb); a.twin = b; b.twinOf = a; a.clipA = pa; a.clipB = pb; b.c = a.c; b.w = a.w;
+    a.hold = col => { const t = makeTorch(col); b.av.userData.armsG[1].add(t); t.position.set(0, -0.62, 0.05); a.torch = t; a.swingR = false; return t; };   // the torch is in the right half's hand
+    return a;
+  }
   function makeActor(id, color, look, x, z, gy = 0.01, yaw = Math.PI, sc = curScene, swim = false) {
+    if (FR && color === FR.color) return makeFrank(id, x, z, gy, yaw, sc, swim);
     const av = makeAvatar(id, color, look, 'walker', swim); sc.add(av);
     const a = { av, sc, x, z, gy, yaw, tx: null, tz: null, sp: 2.4, step: Math.random() * 6, mv: 0, bounce: 0, hx: 0, pend: null, torch: null, swingL: true, swingR: true,
       c: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, w: { lx: 0, lz: 0.07, rx: 0, rz: -0.07 }, wave: 0, clap: 0, cheer: 0, ph: Math.random() * 6 };
@@ -188,7 +199,11 @@ export function createFinale(env) {
     for (const w of waits.slice()) { w.t -= dt; if (w.t <= 0) { waits.splice(waits.indexOf(w), 1); w.res(); } }
     for (const o of tweens.slice()) { o.t += dt; const u = Math.min(1, o.t / o.dur); o.fn(o.ez(u)); if (u >= 1) { tweens.splice(tweens.indexOf(o), 1); o.res(); } }
     ticks = ticks.filter(fn => !fn(dt, T));
-    for (const a of actors) updateActor(a, dt, T);
+    for (const a of actors) {
+      if (a.twinOf) { const m = a.twinOf; for (const k of ['x', 'z', 'gy', 'yaw', 'step', 'mv', 'bounce', 'hx', 'wave', 'clap', 'cheer', 'ph', 'pitch', 'roll', 'swingL', 'swingR', 'leg', 'drive']) a[k] = m[k]; a.tx = null; a.av.visible = m.av.visible && !!m.av.parent; a.av.scale.copy(m.av.scale); }
+      updateActor(a, dt, T);
+      if (a.twin) { a.av.updateMatrixWorld(true); a.av.getWorldQuaternion(tmpQ); a.av.getWorldPosition(tmpP); tmpN.set(1, 0, 0).applyQuaternion(tmpQ); a.clipA.setFromNormalAndCoplanarPoint(tmpN.clone().negate(), tmpP); a.clipB.setFromNormalAndCoplanarPoint(tmpN, tmpP); }
+    }
     for (const tc of torches) {
       const u = tc.userData, f = u.lit * (1 + Math.sin(T * 17 + u.ph) * 0.12 + Math.sin(T * 29 + u.ph) * 0.07);
       u.fl.scale.set(f, f * (1 + Math.sin(T * 11 + u.ph) * 0.1), f); u.glow.material.opacity = 0.95 * u.lit;
@@ -983,7 +998,16 @@ export function createFinale(env) {
     // the final standings, worked out up front so the story is told in the right order
     const total = {}; R.forEach(r => { total[r.finalistId] = (total[r.finalistId] || 0) + 1; });
     const top = Math.max(0, ...Object.values(total)), leaders = D.cast.filter(c => (total[c.id] || 0) === top && top > 0);
-    const win = leaders.length === 1 ? leaders[0] : null;
+    const tie = leaders.length > 1;
+    const fdOf = id => D.finalists.find(f => f.id === id) || {};
+    const hexRgb = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '')); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : [176, 122, 216]; };
+    const blendColor = '#' + [0, 1, 2].map(i => Math.round(leaders.reduce((t, l) => t + hexRgb(l.color)[i], 0) / (leaders.length || 1)).toString(16).padStart(2, '0')).join('');
+    const blendName = leaders.map((l, i) => { const w = String(l.name || '').trim().split(/\s+/)[0] || 'X', n = leaders.length; return w.slice(Math.round(w.length * i / n), Math.round(w.length * (i + 1) / n)); }).join('').replace(/^./, ch => ch.toUpperCase());
+    const win = leaders.length === 1 ? leaders[0] : tie ? { ...leaders[0], name: blendName, color: blendColor, merged: leaders } : null;
+    FR = tie ? { color: blendColor, A: { color: leaders[0].color, look: fdOf(leaders[0].id).look || null }, B: { color: leaders[1].color, look: fdOf(leaders[1].id).look || null } } : null;
+    const gone = new Set(tie ? leaders.slice(1).map(l => l.id) : []), dropMerged = () => { D.cast = D.cast.filter(c => !gone.has(c.id)); };   // the other tied player is now part of the winner
+    if (tie && from !== 'read') dropMerged();
+    let frankSeat = null;
     { const pl = plan(D.seed, D.jurors, D.cast, win && win.id); facts_.victim = pl.victim; facts_.hat = pl.hat; }
     const losers = D.cast.filter(c => !win || c.id !== win.id).filter(c => !(leaders.length > 1 && leaders.includes(c))).sort((a, b) => (total[a.id] || 0) - (total[b.id] || 0));
     fateIds = losers.map(l => l.id); fateSeed = Math.abs(hash(String(D.seed)));
@@ -1134,7 +1158,43 @@ export function createFinale(env) {
       hush();
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { rate: 1.6 });
       await jim('That is all of the votes. Let me tally them up.', 2.4);
-      if (!win) { await jim(top ? `We have a tie between ${leaders.map(l => l.name).join(' and ')}. The host will break it.` : 'No votes were cast tonight.', 3.2); return 'end'; }
+      if (!win) { await jim('No votes were cast tonight.', 3.2); return 'end'; }
+      if (tie) {
+        // a tie: the two leaders are stitched into one winner, left half one player and right half the other
+        const A = leaders[0], B = leaders[1], sA = seat(A.id), sB = seat(B.id), fA = fdOf(A.id), fB = fdOf(B.id), CZ = 5.6;
+        stageNow = 'frank'; hit('impact'); mood(2); sfx('boom');
+        shot(() => ({ p: V(0, 2.6, -0.4), l: V(0, 1.5, 5), fov: 58 }), { cut: true, rate: 1.4 });
+        await jim(`A tie. ${leaders.map(l => l.name).join(' and ')}. The jury could not split you.`, 3.4);
+        await jim('There is nothing in the rulebook for this. So the network has called in a specialist.', 3.2);
+        for (const sx of [sA, sB]) { if (sx.av) sx.av.visible = false; if (hotTorches[sx.i]) hotTorches[sx.i].g.visible = false; }
+        const FRs = FR; FR = null;   // the two stand-ins are still two people
+        const a1 = makeActor('tie-' + A.id, A.color, fA.look, sA.x, 5, 0.35, Math.PI), a2 = makeActor('tie-' + B.id, B.color, fB.look, sB.x, 5, 0.35, Math.PI); FR = FRs;
+        const tube = add(new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 3.8, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))); tube.position.set(0, 1.9, CZ);
+        const plate = add(mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.14, 28), std(0x2a2f38), 0, 0.07, CZ, false));
+        const posts = [-3.2, 3.2].map(px => { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.1, 0.18, 3.2, 10), std(0x3b414c), 0, 1.6, 0, false)); const ball = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), new THREE.MeshBasicMaterial({ color: 0xbfffe0, fog: false })); ball.position.y = 3.35; g.add(ball); g.position.set(px, 0, CZ + 0.2); add(g); return g; });
+        shot(() => ({ p: V(4.6, 3.0, 1.0), l: V(0, 1.8, CZ), fov: 54 }), { rate: 2 });
+        await jim('Please step into the machine.', 2.2);
+        await Promise.all([a1.walk(-0.75, CZ, 2.6), a2.walk(0.75, CZ, 2.6)]); a1.yaw = a2.yaw = Math.PI; sfx('magic');
+        await jim('Please do not touch anything.', 2.0);
+        const bolts = [];
+        for (let k = 0; k < 7; k++) {
+          for (const g of posts) { const pts = [V(g.position.x, 3.35, g.position.z)]; for (let j = 1; j < 6; j++) pts.push(V(lerp(g.position.x, 0, j / 6) + (Math.random() - 0.5) * 0.7, lerp(3.35, 2.0, j / 6) + (Math.random() - 0.5) * 0.7, CZ + (Math.random() - 0.5) * 0.5)); pts.push(V(0, 2.0, CZ)); const ln = add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xdfffee, fog: false }))); bolts.push(ln); }
+          flash('#cfffe0', 0.22, 0.8); sfx(k % 2 ? 'hit' : 'boom'); sparks(V(0, 2.0, CZ), 40, 0x9dffb0, 5); smoke(V(0, 0.5, CZ), 4);
+          a1.roll = (k % 2 ? 1 : -1) * 0.16; a2.roll = -a1.roll; await sleep(0.32); bolts.splice(0).forEach(dropObj); a1.roll = a2.roll = 0; await sleep(0.25);
+        }
+        flash('#ffffff', 1.0, 1); sfx('win'); sparks(V(0, 1.8, CZ), 160, 0xc9ffd8, 7); smoke(V(0, 1.2, CZ), 30);
+        a1.av.visible = false; a2.av.visible = false;
+        const fz = makeActor('frank-tmp', win.color, null, 0, CZ, 0.01, Math.PI); fz.cheer = 1; hush();
+        shot(() => ({ p: V(2.6, 2.4, 2.2), l: V(0, 1.6, CZ), fov: 52 }), { rate: 2.2, cut: true });
+        await sleep(1.0);
+        await title('One winner', win.name, 3.0);
+        await jim(`Left half, ${A.name}. Right half, ${B.name}. Stitched together fair and square.`, 3.6);
+        await jim(`The tribe has spoken. Twice. ${win.name} is the only one the jury needs.`, 3.0);
+        fz.av.visible = false; [tube, plate, ...posts].forEach(dropObj);
+        if (hotTorches[sA.i]) hotTorches[sA.i].g.visible = true;
+        frankSeat = makeActor('frank-seat', win.color, null, sA.x, 5, 0.35, Math.PI);   // the winner takes the first player's chair
+        dropMerged();
+      }
       hit('impact'); mood(2); await jim('It is time for me to snuff the torches of the rest of the finalists.', 3);
     }
 
@@ -1206,7 +1266,7 @@ export function createFinale(env) {
         shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true, rate: 1.6 });
         await jim(`${win.name}. You are the only torch still burning.`, 2.6);
       } else { shot(() => ({ p: V(s.x * 0.8, 2.0, 1.7), l: V(s.x, 1.5, 5), fov: 50 }), { cut: true }); }
-      if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false;
+      if (s.av) s.av.visible = false; if (hotTorches[s.i]) hotTorches[s.i].g.visible = false; if (frankSeat) frankSeat.av.visible = false;
       w = makeActor('win-' + win.id, col, fd && fd.look, s.x, 5, 0.35, Math.PI); bye[win.id] = w;
       w.hx = 0.2; await tween(0.4, u => { w.bounce = Math.sin(u * Math.PI) * 0.22; }); sfx('win');
       w.cheer = 1; await sleep(1.4); w.cheer = 0;
@@ -1977,9 +2037,9 @@ export function createFinale(env) {
     if (live) return;
     const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
     data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [] };
-    live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
+    FR = null; live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
     saved = { hostVis: hostMan.visible };
-    opts_ = opts; buildUi(); env.beginCine();
+    opts_ = opts; buildUi(); env.beginCine(); if (env.enableClip) env.enableClip();
     let res = 'done';
     let from = opts.from, resume = false;
     for (;;) {
