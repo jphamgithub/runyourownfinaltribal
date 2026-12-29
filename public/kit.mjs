@@ -213,6 +213,8 @@ export function createKit() {
     whoosh: () => noise(0.16, 0.14, 3500),
     snip: () => { noise(0.05, 0.3, 6000); tone(1800, 0.04, 'square', 0.1, -600); },
     bad: () => { tone(220, 0.14, 'sawtooth', 0.2, -80); tone(165, 0.22, 'sawtooth', 0.2, -60, 0.12); },
+    gun: () => { for (let i = 0; i < 3; i++) { noise(0.04, 0.2, 2800 + i * 300, i * 0.045); tone(150 - i * 10, 0.05, 'square', 0.09, -70, i * 0.045); } },
+    burst: () => { noise(0.6, 0.35, 1500); tone(70, 0.5, 'sawtooth', 0.3, 160); },
     boom: () => { noise(0.4, 0.4, 700); tone(90, 0.35, 'sawtooth', 0.3, -50); },
     win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 'triangle', 0.2, 0, i * 0.09)),
     lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.2, 'triangle', 0.2, 0, i * 0.13)),

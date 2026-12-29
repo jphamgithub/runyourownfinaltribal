@@ -17,7 +17,8 @@ export function createRush({ onExit } = {}) {
     { id: 'bomb', name: 'COCONUT BOMB', desc: 'Blasts every rival on screen', col: '#ff5a3a' },
     { id: 'freeze', name: 'FREEZE', desc: 'Everything crawls for 6s', col: '#a8e8ff' },
     { id: 'over', name: 'OVERDRIVE', desc: 'Double fire rate for 9s', col: '#ffe14a' },
-    { id: 'laser', name: 'LASER', desc: 'A piercing beam for 8s', col: '#ff6aff' }
+    { id: 'laser', name: 'LASER', desc: 'A piercing beam for 8s', col: '#ff6aff' },
+    { id: 'billion', name: 'BILLION BURST', desc: 'A billion bullets, launched', col: '#ffd700' }
   ];
   const CAP = { rate: 10, power: 12, multi: 4, wide: 1, pierce: 5 };
   const CAMP = [
@@ -77,7 +78,7 @@ export function createRush({ onExit } = {}) {
     return { t: 0, run: 0, n, shown: n, lane: 1, x: 0, phase: 'play', objs: [], floats: [], parts: [], shots: [], strikes: [], bul: [], muz: 0, flash: 0, shake: 0, score: 0, kills: 0, combo: 0, pearls: 0,
       up: { rate: Math.floor(L.arms / 2), power: Math.ceil(L.arms / 2), multi: 0, wide: 0, pierce: 0 }, nUp: L.arms, shield: L.shield, laser: 0, over: 0, freeze: 0,
       fireT: 0, enT: 2.0, gateT: 1.2, crateT: 12, pearlT: 5, gateSide: 0, banner: '', bannerT: 0, big: '', bigSub: '', bigT: 0, endT: 0, sfxT: 0,
-      boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false };
+      boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false, burst: null, billT: 55 };
   }
   const rateOf = () => (3.2 + G.up.rate * 1.1) * (G.over > 0 ? 1.9 : 1);
   const dmgOf = () => (1 + G.up.power * 0.6) * (1 + G.n / 45) * (G.laser > 0 ? 1.5 : 1);
@@ -105,7 +106,7 @@ export function createRush({ onExit } = {}) {
     const neg = Math.random() < Math.min(0.45, 0.08 + G.t / 200), v = neg ? -Math.round(6 + Math.random() * 6 + G.t / 9) : 2 + Math.floor(Math.random() * 3 + G.t / 28);
     G.objs.push({ k: 'gate', lane, d: FAR, v, sp: 1 });
   }
-  function spawnCrate(lane) { const u = UPS[Math.floor(Math.random() * UPS.length)]; G.objs.push({ k: 'crate', lane: lane == null ? (Math.random() < 0.5 ? 0 : 2) : lane, d: FAR, up: u, sp: 1 }); }
+  function spawnCrate(lane, special) { const pool = UPS.filter(x => x.id !== 'billion'), u = special ? UPS.find(x => x.id === 'billion') : pool[Math.floor(Math.random() * pool.length)]; G.objs.push({ k: 'crate', lane: lane == null ? (Math.random() < 0.5 ? 0 : 2) : lane, d: FAR, up: u, sp: 1 }); }
   function spawnPearls(lane, n = 4) { for (let i = 0; i < n; i++) G.objs.push({ k: 'pearl', lane, d: FAR + i * 2.2, sp: 1 }); }
   function spawnProj(kind, lane, d, v, hp, dmg) { G.objs.push({ k: 'proj', kind, lane, d, v, hp, hp0: hp, dmg }); }
   const hitDmg = f => Math.max(3, Math.ceil(G.n * f));
@@ -114,6 +115,7 @@ export function createRush({ onExit } = {}) {
   const burstAt = (o, col, n = 10) => { const x = sx(LX[o.lane], o.d), y = sy(0.8, o.d); for (let i = 0; i < n; i++) G.parts.push({ x, y, vx: (Math.random() - 0.5) * 260, vy: -Math.random() * 240, col, life: 0.6 + Math.random() * 0.4 }); };
   const floatAt = (lane, d, txt, col) => G.floats.push({ txt, col, x: sx(LX[lane], d), y: sy(1.8, d), life: 0.9 });
   function hurt(a) {
+    if (G.burst) return;
     if (G.shield > 0) { G.shield--; floatAt(G.lane, 0.8, 'BLOCKED', '#9fe0ff'); burstAt({ lane: G.lane, d: 0.8 }, '#9fe0ff', 16); G.flash = 0.35; sfx('good'); return; }
     G.n -= a; G.combo = 0; G.flash = 0.5; G.shake = 0.6; floatAt(G.lane, 0.8, `−${fmt(a)}`, '#ff8a8a'); burstAt({ lane: G.lane, d: 0.8 }, '#ff8a3a', 16); sfx('hit');
   }
@@ -153,7 +155,23 @@ export function createRush({ onExit } = {}) {
       for (let i = 0; i < nb; i++) G.bul.push({ lane: ln, ox: (Math.random() - 0.5) * 0.5, d: 0.6 + Math.random() * 0.4, end: Math.min(endD, 45), col });
       G.muz = 0.07;
     }
-    if (G.t - G.sfxT > 0.22) { G.sfxT = G.t; sfx('blip'); }
+    if (G.t - G.sfxT > 0.08) { G.sfxT = G.t; sfx('gun'); }
+  }
+
+  function burstStep(dt) {
+    const B = G.burst, spend = Math.min(B.ammo, 6.7e7 * dt); B.ammo -= spend; B.front = Math.min(FAR + 6, B.front + 75 * dt); G.muz = 0.07;
+    for (let ln = 0; ln < 3; ln++) {
+      let budget = spend / 3;
+      const tg = G.objs.filter(o => o.lane === ln && !o.dead && o.d <= B.front && o.d > 0.3 && (o.k === 'enemy' || o.k === 'proj' || o.k === 'boss' || o.k === 'gate')).sort((a, b) => a.d - b.d);
+      for (const o of tg) {
+        if (o.k === 'gate') { o.v += 2; o.flash = 0.05; continue; }
+        if (budget <= 0) break; const dmg = Math.min(budget, o.hp); o.hp -= dmg; budget -= dmg; o.flash = 0.08;
+        if (o.hp <= 0) { if (o.k === 'boss') killBoss(o); else kill(o); }
+      }
+      if (G.bul.length < 500) for (let i = 0; i < 6; i++) G.bul.push({ lane: ln, ox: (Math.random() - 0.5) * 0.7, d: 0.6 + Math.random() * 3, end: Math.min(B.front, 55), col: i % 2 ? '#ffd700' : '#fff6b0' });
+    }
+    if (G.t - G.sfxT > 0.05) { G.sfxT = G.t; sfx('gun'); }
+    if (B.ammo <= 0) { G.burst = null; bannerSet('Out of bullets', 2.5); sfx('good'); }
   }
 
   // ---------- bosses ----------
@@ -224,7 +242,7 @@ export function createRush({ onExit } = {}) {
     G.score += 25; sfx('win'); G.flash = 0.5; floatAt(G.lane, 1, u.name, u.col);
     if (CAP[u.id] && G.up[u.id] >= CAP[u.id]) { G.n += 8; bannerSet(`${u.name} is maxed. +8 people instead`, 2.6); return; }
     if (u.id === 'recruit') G.n += 10; else if (CAP[u.id]) { G.up[u.id]++; G.nUp++; }
-    else if (u.id === 'shield') G.shield = Math.min(5, G.shield + 1); else if (u.id === 'bomb') bomb(); else if (u.id === 'freeze') G.freeze = 6; else if (u.id === 'over') G.over = 9; else if (u.id === 'laser') G.laser = 8;
+    else if (u.id === 'shield') G.shield = Math.min(5, G.shield + 1); else if (u.id === 'bomb') bomb(); else if (u.id === 'freeze') G.freeze = 6; else if (u.id === 'over') G.over = 9; else if (u.id === 'laser') G.laser = 8; else if (u.id === 'billion') { G.burst = { ammo: 1e9, front: 0 }; G.flash = 1; G.shake = 1; bigAt('BILLION BURST', '1,000,000,000 bullets', 3); sfx('burst'); }
     bannerSet(`${u.name}! ${u.desc}`, 2.6);
   }
   function step(dt) {
@@ -244,6 +262,8 @@ export function createRush({ onExit } = {}) {
     G.gateT -= dt; if (G.gateT <= 0) { spawnGate(); G.gateT = Math.max(3.4, 6.2 - G.t * 0.02) * (0.8 + Math.random() * 0.4); }
     G.crateT -= dt; if (G.crateT <= 0) { spawnCrate(); G.crateT = (17 + Math.random() * 8) * (1 - 0.04 * SV.lv.luck); }
     G.pearlT -= dt; if (G.pearlT <= 0) { spawnPearls(Math.floor(Math.random() * 3), 3 + Math.floor(Math.random() * 3)); G.pearlT = 7 + Math.random() * 5; }
+    G.billT -= dt; if (G.billT <= 0) { if (!G.burst) spawnCrate(Math.random() < 0.5 ? 0 : 2, true); G.billT = 70 + Math.random() * 25; }
+    if (G.burst) burstStep(dt);
     if (!G.boss && G.t >= G.bossAt) spawnBoss();
     if (G.ev) eventStep(dt); else if (!G.boss) { G.eventT -= dt; if (G.eventT <= 0) startEvent(); }
     G.fireT -= dt; const iv = 1 / rateOf(); let guard = 0; while (G.fireT <= 0 && guard++ < 3) { shoot(); G.fireT += iv; }
@@ -399,6 +419,7 @@ export function createRush({ onExit } = {}) {
     const zn = -4.2, zf = 140; cx.fillStyle = mixc([228, 207, 147], [150, 140, 120], night); cx.beginPath(); cx.moveTo(sx(-ROAD, zn), sy(0, zn)); cx.lineTo(sx(-ROAD, zf), sy(0, zf)); cx.lineTo(sx(ROAD, zf), sy(0, zf)); cx.lineTo(sx(ROAD, zn), sy(0, zn)); cx.fill();
     const lanePoly = (l, col) => { cx.fillStyle = col; cx.beginPath(); cx.moveTo(sx(LX[l] - 0.46, zn), sy(0, zn)); cx.lineTo(sx(LX[l] - 0.46, zf), sy(0, zf)); cx.lineTo(sx(LX[l] + 0.46, zf), sy(0, zf)); cx.lineTo(sx(LX[l] + 0.46, zn), sy(0, zn)); cx.fill(); };
     if (G.phase === 'play') {
+      if (G.burst) for (let l = 0; l < 3; l++) lanePoly(l, `rgba(255,215,0,${0.16 + 0.1 * Math.sin(t * 30)})`);
       lanePoly(G.lane, 'rgba(255,255,255,.16)');
       for (const o of G.objs) if (o.k === 'proj' && o.lane === G.lane && o.d < 16) { lanePoly(o.lane, `rgba(255,50,50,${0.1 + 0.08 * Math.sin(t * 18)})`); break; }
       for (const s of G.strikes) lanePoly(s.lane, `rgba(255,${60 + Math.round(120 * (1 - s.t))},40,${0.15 + 0.3 * (1 - s.t / 1.1) + 0.1 * Math.sin(t * 24)})`);
@@ -428,7 +449,7 @@ export function createRush({ onExit } = {}) {
     if (G.phase === 'play') {
       const b = G.boss; if (b) { const bw = W * 0.7, bx = (W - bw) / 2, by = 96; cx.fillStyle = 'rgba(0,0,0,.6)'; cx.fillRect(bx - 2, by - 2, bw + 4, 14); cx.fillStyle = b.rage ? '#e0302a' : '#c04ad0'; cx.fillRect(bx, by, bw * clamp(b.hp / b.hp0, 0, 1), 10); cx.font = '800 11px system-ui,sans-serif'; cx.fillStyle = '#fff'; cx.fillText(b.name.toUpperCase(), W / 2, by - 9); }
       cx.textAlign = 'left'; cx.font = '800 13px system-ui,sans-serif'; let ly = 62; const line = (txt, col) => { cx.fillStyle = 'rgba(0,0,0,.5)'; cx.fillRect(8, ly - 10, cx.measureText(txt).width + 12, 20); cx.fillStyle = col; cx.fillText(txt, 14, ly); ly += 23; };
-      line(`◉ ${G.pearls}`, '#ffe9a0'); if (G.shield) line(`Shield ×${G.shield}`, '#7fe3ff'); if (G.laser > 0) line(`LASER ${Math.ceil(G.laser)}s`, '#ff8aff'); if (G.over > 0) line(`OVERDRIVE ${Math.ceil(G.over)}s`, '#ffe14a'); if (G.freeze > 0) line(`FREEZE ${Math.ceil(G.freeze)}s`, '#a8e8ff'); if (G.combo >= 8) line(`Combo ${G.combo}  x${mult()}`, '#ffb84a');
+      line(`◉ ${G.pearls}`, '#ffe9a0'); if (G.burst) line(`BILLION BURST ${Math.ceil(G.burst.ammo).toLocaleString('en-US')}`, '#ffd700'); if (G.shield) line(`Shield ×${G.shield}`, '#7fe3ff'); if (G.laser > 0) line(`LASER ${Math.ceil(G.laser)}s`, '#ff8aff'); if (G.over > 0) line(`OVERDRIVE ${Math.ceil(G.over)}s`, '#ffe14a'); if (G.freeze > 0) line(`FREEZE ${Math.ceil(G.freeze)}s`, '#a8e8ff'); if (G.combo >= 8) line(`Combo ${G.combo}  x${mult()}`, '#ffb84a');
       cx.textAlign = 'center';
     }
     if (G.bannerT > 0 && G.phase === 'play') { cx.globalAlpha = clamp(G.bannerT, 0, 1); cx.font = `800 ${clamp(H * 0.03, 13, 22)}px system-ui,sans-serif`; cx.fillStyle = '#fff'; cx.strokeStyle = 'rgba(0,0,0,.65)'; cx.lineWidth = 4; cx.strokeText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.fillText(G.banner, W / 2, H * 0.17 + (G.boss ? 22 : 0)); cx.globalAlpha = 1; }
