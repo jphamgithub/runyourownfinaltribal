@@ -2678,6 +2678,23 @@ function openSaveVideo(blob, then) {
   $('#svGo', sheet).onclick = async () => { try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: S.season.name || 'Final Tribal' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } $('#svDl', sheet).click(); };
   $('#svNext', sheet).onclick = () => { closeModal(); then && then(); };
 }
+// host preview: runs the real finale on the live roster with invented votes, and touches nothing on the server or in the saved "seen" flag
+function demoFinale() {
+  const fins = S.finalists || [];
+  if (fins.length < 2) { toast('Needs at least two finalists in the hot seats first.'); return; }
+  let jur = (S.jurors || []).slice();
+  const COLS = ['#e86a5a', '#5aa9e8', '#e8c45a', '#7ad07a', '#c07ae8', '#e89a5a', '#5ae8c4'];
+  for (let i = 0; jur.length < 5; i++) jur.push({ id: 'demo_j' + i, name: 'Demo juror ' + (i + 1), color: COLS[i % COLS.length], look: null, words: '' });
+  const favourite = Math.floor(Math.random() * fins.length), n = jur.length, win = Math.floor(n / 2) + 1;   // a different random winner every time, with a clear majority so there is no tie
+  const others = fins.filter((_, i) => i !== favourite), picks = Array.from({ length: n }, (_, i) => i < win ? fins[favourite] : others[Math.floor(Math.random() * others.length)]);
+  for (let i = picks.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [picks[i], picks[j]] = [picks[j], picks[i]]; }
+  const R = picks.map(f => ({ finalistId: f.id, finalistName: f.name, drawing: null }));
+  toast('Demo finale. Nothing will be saved or changed.');
+  finale.start({
+    seed: S.season.id + '-demo' + Math.floor(Math.random() * 1e6), name: S.season.name, results: R, finalists: fins, jurors: jur, questions: S.questions || [], confessions: (S.season && S.season.confessions) || [], ended: false,
+    onDone: res => { toast(res === 'skipped' ? 'Demo skipped. Nothing was changed.' : 'Demo finished. Everything is exactly as it was.'); }
+  }, {});
+}
 function playFinale(opts = {}) {
   const R = S.results || [], ended = !!S.season.endedAt;
   const must = ended && !seenResults() && !opts.from;
@@ -2693,7 +2710,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;
@@ -2952,6 +2969,8 @@ function openHost() {
     ${S.me.isAdmin ? '<p style="margin:-6px 0 12px"><button class="btn ghost sm" id="allv">All votes · start a new one</button></p>' : ''}
     <div class="codebox rnbox"><span>Name</span><input id="rnm" maxlength="60" value="${esc(s.name)}" aria-label="Tribal name"><button class="btn ghost sm" id="rnb">Rename</button></div>
     ${lockSeats ? '' : `<h3>AI test players</h3><div class="hrow"><span>Boston Rob AI, Sandra AI, Rupert AI, Parvati AI, plus four AI jurors<br><small>Stand-in castaways for rehearsing alone, off unless you press Add. Four sit in the hot seats and four join the jury; one juror always asks a sample question, and the others leave confessionals and parting words. They never vote and they answer jury questions automatically.</small></span><span class="acts"><button class="btn sm" id="botAdd">Add</button>${mem.some(m => /^ai_/.test(m.username)) ? '<button class="btn ghost sm" id="botDel">Remove</button>' : ''}</span></div>`}
+    <h3>Demo the finale</h3>
+    <div class="hrow"><span>Watch the finale with your live data, any time<br><small>Plays on this device only, using your real finalists, jurors, cases, questions and confessions. Votes are made up for the demo. It changes nothing: no results, no vote state, no "seen" flag.</small></span><button class="btn gold sm" id="finDemo">🎬 Play demo</button></div>
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
@@ -2964,6 +2983,7 @@ function openHost() {
   sheet.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { hostTab = b.dataset.tab; sheet.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('ghost', x !== b)); sheet.querySelectorAll('.htab').forEach(t => { t.hidden = t.dataset.t !== hostTab; }); }; });
   const again = () => openHost();
   const bo = $('#botOff', sheet); if (bo) armed(bo, 'Tap again to remove them', async () => { if (await act(api.host('bots', { on: false }), 'The AI players are gone.')) again(); });
+  { const fd = $('#finDemo', sheet); if (fd) fd.onclick = () => { closeModal(); demoFinale(); }; }
   const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
   const bd = $('#botDel', sheet); if (bd) bd.onclick = async () => { if (await act(api.host('bots', { on: false }), 'The AI test players head home.')) again(); };
   const wx = $('#wx', sheet); if (wx) wx.onchange = async () => { if (await act(api.host('weather', { kind: wx.value }), 'The weather is changing…')) { applyTod(); again(); } };
