@@ -46,7 +46,7 @@ export function createRush({ onExit } = {}) {
     return blank();
   };
   const PK = KEY + '-p', SPDS = [1, 1.5, 2, 5, 10, 25, 100];
-  const PREF = (() => { try { const v = JSON.parse(localStorage.getItem(PK)); return { spd: SPDS.includes(v.spd) ? v.spd : 1, dif: [0, 1, 2].includes(v.dif) ? v.dif : 0 }; } catch (e) { return { spd: 1, dif: 0 }; } })();
+  const PREF = (() => { try { const v = JSON.parse(localStorage.getItem(PK)); return { spd: SPDS.includes(v.spd) ? v.spd : 1, dif: [0, 1, 2].includes(v.dif) ? v.dif : 0, auto: v.auto !== false }; } catch (e) { return { spd: 1, dif: 0, auto: true }; } })();
   const savePref = () => { try { localStorage.setItem(PK, JSON.stringify(PREF)); } catch (e) { /* ignore */ } };
   let SV = load(), acct = false, netBusy = false, netDirty = false, netTry = 0;
   const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(SV)); } catch (e) { /* ignore */ } };
@@ -88,7 +88,8 @@ export function createRush({ onExit } = {}) {
   const mult = () => Math.min(3, 1 + Math.floor(G.combo / 8) * 0.25);
   const haul = () => (1 + 0.15 * SV.lv.haul) * [1, 1.5, 2][PREF.dif] * (1 + Math.min(2, PREF.spd - 1));
 
-  function start() { G = fresh(); ov.hidden = true; bannerSet('Tap a lane to move. Shoot the gates, then run through them!', 4); updHud(); }
+  let fireHeld = 0, stickTick = null;
+  function start() { fireHeld = 0; G = fresh(); ov.hidden = true; bannerSet('Tap a lane to move. Shoot the gates, then run through them!', 4); updHud(); }
   function bannerSet(t, s = 2.4) { G.banner = t; G.bannerT = s; }
   function bigAt(t, sub = '', s = 2.6) { G.big = t; G.bigSub = sub; G.bigT = s; }
   function updHud() { if (!hud) return; hud.innerHTML = G && G.phase !== 'menu' ? `<span class="rs">${fmt(G.score)}${mult() > 1 ? ' x' + mult() : ''}</span><b>${fmt(G.shown)}</b><small>${WEAPONS[Math.min(WEAPONS.length - 1, G.nUp)]}</small>` : ''; }
@@ -273,7 +274,9 @@ export function createRush({ onExit } = {}) {
     if (G.burst) burstStep(dt);
     if (!G.boss && G.t >= G.bossAt) spawnBoss();
     if (G.ev) eventStep(dt); else if (!G.boss) { G.eventT -= dt; if (G.eventT <= 0) startEvent(); }
-    G.fireT -= dt; const iv = 1 / rateOf(); let guard = 0; while (G.fireT <= 0 && guard++ < 3) { shoot(); G.fireT += iv; }
+    G.fireT -= dt; const held = fireHeld > 0, iv = 1 / (rateOf() * (held ? 1.6 : 1));   // holding the screen or the FIRE button shoots faster; with AUTO off it only shoots while held (or on a tap)
+    const aimed = PREF.auto || G.burst || G.objs.some(o2 => !o2.dead && (o2.k === 'boss' || ((o2.k === 'enemy' || o2.k === 'proj' || o2.k === 'gate') && o2.lane === G.lane && o2.d > 0.5)));   // AUTO: always shooting. AIM: shoots whenever something is in your crosshair lane
+    if (aimed || held || G.tapShots > 0) { let guard = 0; while (G.fireT <= 0 && guard++ < 3) { shoot(); G.fireT += iv; if (!aimed && !held && G.tapShots > 0) G.tapShots--; } } else if (G.fireT < 0) G.fireT = 0;
     for (const s of G.strikes) { s.t -= dt; if (s.t <= 0 && !s.done) { s.done = true; G.flash = Math.max(G.flash, 0.45); sfx('boom'); if (G.lane === s.lane) { hurt(hitDmg(0.09)); } else floatAt(s.lane, 1, 'miss', '#ddd'); for (let i = 0; i < 12; i++) G.parts.push({ x: sx(LX[s.lane], 3), y: sy(0, 3) - Math.random() * H * 0.5, vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 120, col: '#fff7a0', life: 0.5 }); } }
     G.strikes = G.strikes.filter(s => !s.done);
     for (const o of G.objs) {
@@ -485,23 +488,36 @@ export function createRush({ onExit } = {}) {
   function resize() { if (!cv) return; const r = root.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); W = Math.max(200, r.width); H = Math.max(300, r.height); cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); }
   function loop(ts) {
     if (!running) return; raf = requestAnimationFrame(loop); const dt0 = Math.min(0.05, (ts - lastT) / 1000 || 0); lastT = ts;
-    if (G) { if (G.phase !== 'menu') { const tot = dt0 * (G.phase === 'play' ? PREF.spd : 1), n = clamp(Math.ceil(tot / 0.05), 1, 130); for (let i = 0; i < n && G.phase !== 'menu'; i++) step(tot / n); } else { G.t += dt0; G.run += 2 * dt0; } draw(); }
+    if (stickTick) stickTick(ts); if (G) { if (G.phase !== 'menu') { const tot = dt0 * (G.phase === 'play' ? PREF.spd : 1), n = clamp(Math.ceil(tot / 0.05), 1, 130); for (let i = 0; i < n && G.phase !== 'menu'; i++) step(tot / n); } else { G.t += dt0; G.run += 2 * dt0; } draw(); }
   }
   function build() {
     root = document.createElement('div'); root.id = 'rushc'; root.hidden = true;
-    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><div class="rspdbar" id="rhSpdBar" hidden></div><div class="rov" id="rhOv" hidden></div>';
+    root.innerHTML = '<canvas id="rushcv"></canvas><div class="rhud" id="rhHud"></div><button class="btn ghost sm rback" id="rhBack">← Games</button><button class="btn ghost sm rspd" id="rhSpd">1×</button><button class="btn ghost sm rauto" id="rhAuto">AUTO</button><div class="rspdbar" id="rhSpdBar" hidden></div><div class="rstick" id="rhStick"><i id="rhKnob"></i></div><button class="rfire" id="rhFire">FIRE</button><div class="rov" id="rhOv" hidden></div>';
     document.body.appendChild(root); cv = root.querySelector('#rushcv'); cx = cv.getContext('2d'); ov = root.querySelector('#rhOv'); hud = root.querySelector('#rhHud');
     const sb = root.querySelector('#rhSpd'), sbar = root.querySelector('#rhSpdBar');
     setSpd = v => { PREF.spd = v; savePref(); sb.textContent = v + '×'; sbar.hidden = true; };
+    const au = root.querySelector('#rhAuto'), fb = root.querySelector('#rhFire');
+    const paintAuto = () => { au.textContent = PREF.auto ? 'AUTO ✓' : 'AIM'; au.classList.toggle('ghost', PREF.auto); };
+    paintAuto(); au.onclick = e => { e.stopPropagation(); PREF.auto = !PREF.auto; savePref(); paintAuto(); };
+    const fireOn = e => { e.preventDefault(); e.stopPropagation(); fireHeld++; fb.classList.add('on'); if (G) { G.tapShots = (G.tapShots || 0) + 1; } try { fb.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } };
+    const fireOff = e => { e.stopPropagation(); if (fireHeld > 0) fireHeld--; if (!fireHeld) fb.classList.remove('on'); };
+    // an on-screen joystick for the left thumb: push left or right to change lane, while the right thumb holds FIRE
+    const stk = root.querySelector('#rhStick'), knob = root.querySelector('#rhKnob'); let sid = null, sx0 = 0, lastStep = 0;
+    const stickMove = e => { if (e.pointerId !== sid) return; const R = stk.getBoundingClientRect(), cx0 = R.left + R.width / 2, dx = clamp(e.clientX - cx0, -R.width / 2, R.width / 2), dy = clamp(e.clientY - (R.top + R.height / 2), -R.height / 2, R.height / 2); knob.style.transform = `translate(${dx}px,${dy}px)`; sx0 = dx; };
+    const stickEnd = e => { if (e.pointerId !== sid) return; sid = null; sx0 = 0; knob.style.transform = ''; };
+    stk.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); sid = e.pointerId; try { stk.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } stickMove(e); });
+    stk.addEventListener('pointermove', stickMove); stk.addEventListener('pointerup', stickEnd); stk.addEventListener('pointercancel', stickEnd); stk.addEventListener('contextmenu', e => e.preventDefault());
+    stickTick = now => { if (sid != null && G && Math.abs(sx0) > 18 && now - lastStep > 260) { lastStep = now; setLane(G.lane + (sx0 > 0 ? 1 : -1)); } };
+    fb.addEventListener('pointerdown', fireOn); fb.addEventListener('pointerup', fireOff); fb.addEventListener('pointercancel', fireOff); fb.addEventListener('contextmenu', e => e.preventDefault());
     sb.onclick = e => { e.stopPropagation(); sbar.innerHTML = SPDS.map(v => `<button class="btn sm ${PREF.spd === v ? '' : 'ghost'}" data-sp="${v}">${v}×</button>`).join(''); sbar.hidden = !sbar.hidden; };
     sbar.onclick = e => { const t = e.target.closest('button'); if (t) setSpd(+t.dataset.sp); };
     root.querySelector('#rhBack').onclick = () => { stop(); if (onExit) onExit(); };
     ov.addEventListener('click', e => { const t = e.target.closest && e.target.closest('button'); if (!t) return; if (t.dataset.up && !t.disabled) buy(t.dataset.up); else if (t.dataset.spd) { PREF.spd = +t.dataset.spd; savePref(); menu(); } else if (t.dataset.dif) { PREF.dif = +t.dataset.dif; savePref(); menu(); } });
-    let sX = null, moved = false;
-    cv.addEventListener('pointerdown', e => { sX = e.clientX; moved = false; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } });
+    let sX = null, moved = false, cvHeld = false;
+    cv.addEventListener('pointerdown', e => { sX = e.clientX; moved = false; fireHeld++; cvHeld = true; if (G) G.tapShots = (G.tapShots || 0) + 1; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ } });
     cv.addEventListener('pointermove', e => { if (sX == null || !G) return; const dx = e.clientX - sX; if (Math.abs(dx) > 34) { setLane(G.lane + (dx > 0 ? 1 : -1)); sX = e.clientX; moved = true; } });
-    cv.addEventListener('pointerup', e => { if (sX != null && !moved && G) { const r = cv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; setLane(f < 0.34 ? 0 : f > 0.66 ? 2 : 1); } sX = null; });
-    cv.addEventListener('pointercancel', () => { sX = null; });
+    cv.addEventListener('pointerup', e => { if (cvHeld) { cvHeld = false; if (fireHeld > 0) fireHeld--; } if (sX != null && !moved && G) { const r = cv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width; setLane(f < 0.34 ? 0 : f > 0.66 ? 2 : 1); } sX = null; });
+    cv.addEventListener('pointercancel', () => { if (cvHeld) { cvHeld = false; if (fireHeld > 0) fireHeld--; } sX = null; });
     window.addEventListener('keydown', e => { if (!running || !G) return; if (e.key === 'ArrowLeft' || e.key === 'a') setLane(G.lane - 1); else if (e.key === 'ArrowRight' || e.key === 'd') setLane(G.lane + 1); else if (e.key === 'ArrowUp' || e.key === 'w') setLane(1); else if (/^[1-7]$/.test(e.key)) setSpd(SPDS[+e.key - 1]); });
     window.addEventListener('resize', () => { if (running) resize(); });
   }
