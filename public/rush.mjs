@@ -33,7 +33,7 @@ export function createRush({ onExit } = {}) {
   const blank = () => ({ best: 0, bestT: 0, bestBoss: 0, runs: 0, bosses: 0, pearls: 0, rev: 0, lv: { crew: 0, arms: 0, shield: 0, luck: 0, haul: 0 } });
   const clean = o => {
     const b = blank(); if (!o || typeof o !== 'object') return b; const n = (v, hi) => clamp(Math.floor(Number(v)) || 0, 0, hi), lv = o.lv || {};
-    b.best = n(o.best, 9e6); b.bestT = n(o.bestT, 86400); b.bestBoss = n(o.bestBoss, 999); b.runs = n(o.runs, 1e6); b.bosses = n(o.bosses, 1e5); b.pearls = n(o.pearls, 1e7); b.rev = n(o.rev, 1e9);
+    b.best = n(o.best, 9e15); b.bestT = n(o.bestT, 86400); b.bestBoss = n(o.bestBoss, 999); b.runs = n(o.runs, 1e6); b.bosses = n(o.bosses, 1e5); b.pearls = n(o.pearls, 9e11); b.rev = n(o.rev, 1e9);
     for (const c of CAMP) b.lv[c.id] = n(lv[c.id], c.max); return b;
   };
   const merge = (a, b) => {
@@ -67,7 +67,7 @@ export function createRush({ onExit } = {}) {
     if (G && G.phase === 'menu' && running) menu();
   }
   const sfx = n => { try { if (window.RYO && window.RYO.sfx) window.RYO.sfx(n); } catch (e) { /* ignore */ } };
-  const fmt = n => { n = Math.floor(n); return n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n); };
+  const fmt = n => { n = Math.floor(n); if (!Number.isFinite(n)) return '∞'; if (n < 10000) return String(n); const U = ['K', 'M', 'B', 'T', 'Qa', 'Qi']; let i = -1, v = n; while (v >= 1000 && i < U.length - 1) { v /= 1000; i++; } return (v >= 100 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, '') + U[i]; };
   const campCost = (c, lv) => Math.round(c.base * Math.pow(1.6, lv));
 
   let setSpd = () => {}, root, cv, cx, W = 360, H = 640, raf = 0, running = false, lastT = 0, G = null, ov, hud;
@@ -81,7 +81,7 @@ export function createRush({ onExit } = {}) {
       boss: null, bossN: 0, bossAt: 45, eventT: 24, ev: null, wave: 1, banked: false, burst: null, billT: 55 };
   }
   const rateOf = () => (3.2 + G.up.rate * 1.1) * (G.over > 0 ? 1.9 : 1);
-  const NMAX = 3000, dmgOf = () => (1 + G.up.power * 0.6) * (1 + Math.min(G.n, 400) / 45) * (G.laser > 0 ? 1.5 : 1);
+  const NMAX = 1e12, dmgOf = () => (1 + G.up.power * 0.6) * (1 + Math.min(G.n, 1e9) / 45) * (G.laser > 0 ? 1.5 : 1);
   const DM = () => [1, 1.4, 1.9][PREF.dif];
   const diff = () => 1 + G.t / 20;
   const speedOf = () => Math.min(15, 5.8 + G.t * 0.045) * (1 + 0.06 * PREF.dif);
@@ -284,8 +284,8 @@ export function createRush({ onExit } = {}) {
     }
     G.objs = G.objs.filter(o => (o.k === 'boss' ? !o.dead : o.d > -1 && !o.dead && !(o.done && o.d < 0.2)));
     G.score += dt * 2 * mult();
-    if (!(G.n <= NMAX)) G.n = NMAX; if (!(G.score < 9e8)) G.score = 9e8; if (!(G.pearls < 9e6)) G.pearls = 9e6;
-    for (const o of G.objs) if (o.k === 'gate' && !(o.v <= 400)) o.v = 400;
+    if (!(G.n <= NMAX)) G.n = NMAX; if (!(G.score < 9e15)) G.score = 9e15; if (!(G.pearls < 9e11)) G.pearls = 9e11;
+    for (const o of G.objs) if (o.k === 'gate' && !(o.v <= 1e9)) o.v = 1e9;
     if (G.n <= 0) lose();
     updHud();
   }

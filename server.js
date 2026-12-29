@@ -374,7 +374,7 @@ const nodemailer = require('nodemailer');
   // ---- Tribe Rush: your camp (pearls, upgrades, bests) follows your login. Only plain numbers are kept, each clamped. ----
   const rushClean = o => {
     o = o && typeof o === 'object' ? o : {}; const n = (v, hi) => Math.max(0, Math.min(hi, Math.floor(Number(v)) || 0)), lv = o.lv && typeof o.lv === 'object' ? o.lv : {};
-    return { best: n(o.best, 9e6), bestT: n(o.bestT, 86400), bestBoss: n(o.bestBoss, 999), runs: n(o.runs, 1e6), bosses: n(o.bosses, 1e5), pearls: n(o.pearls, 1e7), rev: n(o.rev, 1e9),
+    return { best: n(o.best, 9e15), bestT: n(o.bestT, 86400), bestBoss: n(o.bestBoss, 999), runs: n(o.runs, 1e6), bosses: n(o.bosses, 1e5), pearls: n(o.pearls, 9e11), rev: n(o.rev, 1e9),
       lv: { crew: n(lv.crew, 8), arms: n(lv.arms, 8), shield: n(lv.shield, 5), luck: n(lv.luck, 8), haul: n(lv.haul, 8) } };
   };
   const rushMerge = (a, b) => {
