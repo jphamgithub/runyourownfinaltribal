@@ -189,13 +189,20 @@ export function createShave(env) {
     });
     const up = e => { clearTimeout(pressT); if (pressI < 0 || pressDone || e.button === 2) { pressI = -1; return; } const i = cellAt(e); if (i === pressI) { if (flagMode && !rev[i]) toggleFlag(i); else shave(i, performance.now()); paintHud(); } pressI = -1; };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => { clearTimeout(pressT); pressI = -1; });
+    if (!window.PointerEvent) cv.addEventListener('click', e => { const i = cellAt(e); if (i >= 0) { if (flagMode && !rev[i]) toggleFlag(i); else shave(i, performance.now()); paintHud(); } });
     window.addEventListener('resize', () => running && fit());
   }
   function open_() {
     if (!built) { build(); built = true; }
     root.hidden = false; document.body.classList.add('shaveOn'); running = true; root.querySelector('#shvLevel').value = level;
-    reset(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
-    toast('Shave the back. Flag the pimples. Tap ? for the rules.');
+    reset(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); startCard();
+  }
+  // a start card, so it is obvious how to begin (the board itself has no start button)
+  function startCard() {
+    overlay.hidden = false;
+    overlay.innerHTML = `<div class="shvCard"><div class="shvBig">🪒</div><h2>Back Shave Sweeper</h2><p>Tap a patch to shave it. A number tells you how many pimples hide in the 8 patches around it. Long-press, or use Flag mode, to mark a pimple. Shave every clean patch to win. Three band-aids, then the back wins.</p><div class="shvRow">${Object.keys(LEVELS).map(k => `<button class="btn ${k === level ? '' : 'ghost'}" data-lv="${k}">${LEVELS[k].label}</button>`).join('')}</div><button class="btn" id="shvGo" style="margin-top:10px">Start shaving</button></div>`;
+    overlay.querySelectorAll('[data-lv]').forEach(b => { b.onclick = () => { reset(b.dataset.lv); root.querySelector('#shvLevel').value = level; startCard(); }; });
+    overlay.querySelector('#shvGo').onclick = () => { overlay.hidden = true; };
   }
   function stop() { running = false; cancelAnimationFrame(raf); clearTimeout(pressT); if (root) root.hidden = true; document.body.classList.remove('shaveOn'); }
   return { open: open_, stop };
