@@ -756,3 +756,5 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rspdbar[hidden]{display:none}
 #rushc .rspd{z-index:5}
 #fin .fcredit{z-index:6}
+
+.wDaily{display:flex;gap:10px;justify-content:center;font:600 13px Inter,system-ui,sans-serif;margin:2px 0 4px}.wDaily span{background:rgba(255,255,255,.1);border-radius:999px;padding:3px 10px}.wDaily .ok{background:rgba(120,230,170,.25);color:#bdf3e2}

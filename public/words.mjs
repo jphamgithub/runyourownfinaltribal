@@ -6,14 +6,19 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
   const demo = () => typeof demoArg === 'function' ? !!demoArg() : !!demoArg;
   const KEY = 'ryoft-words-v1';
   let root = null, open_ = false, bg = null, bgT = 0, bgRun = false;
-  let st = { lv: 0, done: {}, reveals: 0 };
+  let st = { lv: 0, done: {}, reveals: 0, day: '', today: 0, streak: 0, last: '' };
   let dragging = false, moved = false, autoT = 0, seed = '', pz = null, order = [], pick = [], found = [], bonus = [], rev = {}, busyMsg = 0, saveT = 0, celebrate = false;
   const $ = s => root.querySelector(s);
   const sfx = n => { try { window.RYO && window.RYO.sfx(n); } catch (e) { /* no sound */ } };
   const calm = () => { try { return !!(window.RYO && window.RYO.calm) || (matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {}, reveals: Math.max(0, Math.min(99, +o.reveals || 0)) }; } catch (e) { /* fresh */ } };
+  const load = () => { try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && typeof o === 'object') st = { lv: Math.max(0, +o.lv || 0), done: o.done || {}, reveals: Math.max(0, Math.min(99, +o.reveals || 0)), day: String(o.day || ''), today: Math.max(0, +o.today || 0), streak: Math.max(0, +o.streak || 0), last: String(o.last || '') }; } catch (e) { /* fresh */ } };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } };
+  const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const GOAL = 3;
+  function rollDay() { const k = dayKey(); if (st.day !== k) { st.day = k; st.today = 0; } const y = dayKey(new Date(Date.now() - 864e5)); if (st.last && st.last !== k && st.last !== y) st.streak = 0; }
+  function countClear() { rollDay(); st.today++; if (st.last !== st.day) { st.streak = (st.last === dayKey(new Date(Date.now() - 864e5)) ? st.streak : 0) + 1; st.last = st.day; } save(); paintDaily(); }
+  function paintDaily() { const e = $('#wDaily'); if (!e) return; rollDay(); const t = Math.min(st.today, GOAL); e.innerHTML = `<span title="Days in a row">🔥 ${st.streak}</span><span class="${t >= GOAL ? 'ok' : ''}" title="Levels cleared today">${t >= GOAL ? '✓' : '◎'} ${t}/${GOAL} today</span>`; }
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------- the trail: one long path of puzzles that gets gently harder ---------- */
@@ -103,14 +108,14 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     root = document.createElement('div'); root.id = 'wordsc'; root.hidden = true;
     root.innerHTML = `<canvas id="wBg"></canvas><div class="wWrap">
 <div class="wTop"><button class="wBtn" id="wBack">‹ Games</button><b id="wLvT">Level 1</b><button class="wBtn" id="wMap">Map</button><button class="wBtn" id="wBoard">Board</button></div>
-<div class="wProg" id="wProg"></div>
+<div class="wDaily" id="wDaily"></div><div class="wProg" id="wProg"></div>
 <div class="wSlots" id="wSlots"></div><div class="wBonus" id="wBonus"></div>
 <div class="wCur" id="wCur"></div><p class="wMsg" id="wMsg" aria-live="polite"></p>
 <div class="wTiles" id="wTiles"></div>
 <div class="wBtns"><button class="wBtn" id="wShuf">Shuffle</button><button class="wBtn" id="wClr">Clear</button><button class="wBtn go" id="wGo">Enter</button><button class="wBtn" id="wHint">Hint</button><button class="wBtn" id="wRev" hidden>Reveal</button><button class="wBtn go" id="wNext" hidden>Next level ›</button></div>
 <p class="wFoot">Swipe across the letters, or tap them. A real word of 3 or more letters registers by itself. Rarer words earn bonus points.</p></div>`;
     document.body.appendChild(root);
-    $('#wBack').onclick = () => { stop(); onExit && onExit(); };
+    paintDaily(); $('#wBack').onclick = () => { stop(); onExit && onExit(); };
     $('#wShuf').onclick = reshuffle; $('#wClr').onclick = () => { pick = []; paintCur(); sfx('tap'); };
     $('#wGo').onclick = submit; $('#wHint').onclick = hint; $('#wRev').onclick = revealLetter; $('#wNext').onclick = () => goLevel(lvIdx() + 1); $('#wMap').onclick = showMap;
     $('#wBoard').onclick = showBoard;
@@ -245,6 +250,7 @@ export function createWords({ onExit, getMe, demo: demoArg } = {}) {
     i = Math.max(0, Math.min(i, reach(), LEVELS.length - 1)); root.querySelectorAll('.wCard,.wMapV').forEach(c => c.remove()); setPuzzle(LEVELS[i]);
   }
   function levelUp(before, now) {
+    if (before === 0) { countClear(); if (st.today === GOAL) say('Daily goal reached: ' + GOAL + ' levels today. Streak ' + st.streak + '.'); }
     sfx('win'); const i = lvIdx(), T = pz.targets.length, sc = WL.score(seed, found.concat(bonus));
     if (now < 3 && before > 0) { say(`${STAR(now)}  Nicely done. ${T - found.length} to go for three stars.`); return; }
     const c = document.createElement('div'); c.className = 'wCard';
