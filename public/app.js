@@ -228,7 +228,8 @@ const pickables = [];
 
 const FIRE = V(0, 0, -2);
 const SEATS = [4.2, 1.4, -1.4, -4.2].map(x => V(x, 0.35, 5));   // standing surface of the hot-seat deck
-const BOOTH = V(-11, 0, -1.5); let boothHit = null;
+const BOOTH = V(-11, 0, -1.5); let boothHit = null, stageHit = null;
+const STAGE = V(-12.2, 0, -7.4);
 const ORBIT_TARGET = V(0, 1, -2);
 
 function canvasTex(w, h, draw, repeat) {
@@ -488,6 +489,28 @@ function buildJuryBench(n) {
   parch.rotation.x = -Math.PI / 2; parch.rotation.z = 0.2; g.add(parch);
   makeFlame(0.5, g, 1.6, 2.9, 1.6);
   g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.8, 8), bambooMat, 1.6, 1.4, 1.6));
+}
+
+// ---- the cases stage, beside the voting booth: tap it to watch every case and the jury's questions and answers ----
+{
+  const g = new THREE.Group(); g.position.copy(STAGE); scene.add(g); g.lookAt(0, 0, 3);
+  g.add(mesh(new THREE.BoxGeometry(6.2, 0.5, 3.4), std(0x6b4a2a), 0, 0.25, 0));
+  g.add(mesh(new THREE.BoxGeometry(6.6, 0.12, 3.8), std(0x4a301a), 0, 0.06, 0));
+  g.add(mesh(new THREE.PlaneGeometry(6.2, 3.4), std(0x6a1c2a, { roughness: 1 }), 0, 2.4, -1.55, false));
+  for (const x of [-3.1, 3.1]) g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.2, 8), bambooMat, x, 2.4, -1.55));
+  { const bar = mesh(new THREE.CylinderGeometry(0.07, 0.07, 6.4, 8), bambooMat, 0, 4.2, -1.55); bar.rotation.z = Math.PI / 2; g.add(bar); }
+  g.add(mesh(new THREE.BoxGeometry(0.9, 1.0, 0.6), std(0x5b3a20), 0, 1.0, 0.2));
+  const slope = mesh(new THREE.BoxGeometry(1.0, 0.08, 0.7), std(0x7a5230), 0, 1.55, 0.18); slope.rotation.x = -0.35; g.add(slope);
+  for (const x of [-2.5, 2.5]) { g.add(mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 8), bambooMat, x, 1.8, 1.4)); makeFlame(0.5, g, x, 3.2, 1.4); }
+  const warm = warmLight(STAGE.x + 1.5, 4, STAGE.z + 3, 16, 12); warm.intensity = 14;
+  const anchor = new THREE.Object3D(); anchor.position.set(STAGE.x, 4.9, STAGE.z); scene.add(anchor);
+  window.__stageAnchor = anchor;
+  const sh = new THREE.Mesh(new THREE.BoxGeometry(6.6, 4.4, 4), new THREE.MeshBasicMaterial({ visible: false })); sh.position.set(STAGE.x, 2.2, STAGE.z); scene.add(sh); stageHit = sh;
+}
+function paintStageTag() {
+  const a = window.__stageAnchor; if (!a) return;
+  const seen = S && S.season && pref.get('ryo-cases-seen-' + S.season.id) === '1';
+  setLabel('stage', a, 0, `Cases stage${seen ? ' ✓' : ''}<small>${S && S.season && S.season.casesShown ? 'Tap to watch the cases' : 'Sealed until the host opens them'}</small>`, 'booth-tag', () => tapStage());
 }
 
 // ---- palms and bushes (instanced) ----
@@ -1317,6 +1340,34 @@ function tapBooth() {
   if (!S.season.casesShown) return openModal(`<h2>The voting booth</h2>${sealedNote()}`);
   caseTour(S.me && S.me.role === 'jury' && S.votingOpen ? 'Read each case, then you will vote at the end.' : 'Voting is not open yet. Read the cases while you wait.');
 }
+// a big shining light over the cases stage once voting opens, so everyone notices that something changed
+const stageCall = new THREE.Group(); stageCall.position.set(STAGE.x, 0, STAGE.z); stageCall.visible = false; scene.add(stageCall);
+{
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x9fd0ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(8, 8, 1); glow.position.y = 2.2; stageCall.add(glow); stageCall.userData.glow = glow;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 1.3, 16, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); beam.position.y = 8.2; stageCall.add(beam); stageCall.userData.beam = beam;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.08, 8, 48), new THREE.MeshBasicMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.1; stageCall.add(ring); stageCall.userData.ring = ring;
+  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 320; const sx = sc.getContext('2d');
+  sx.fillStyle = '#1d3350'; sx.fillRect(0, 0, 512, 320); sx.strokeStyle = '#9fd0ff'; sx.lineWidth = 10; sx.strokeRect(10, 10, 492, 300);
+  sx.fillStyle = '#d8ecff'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.font = '800 60px system-ui, sans-serif'; sx.fillText('VOTING IS OPEN', 256, 78); sx.fillText('WATCH FIRST', 256, 150);
+  sx.fillStyle = '#fff5d6'; sx.font = '700 36px system-ui, sans-serif'; sx.fillText('Tap the stage: cases + Q&A', 256, 232); sx.font = '56px system-ui'; sx.fillText('🎬', 256, 282);
+  const tx = new THREE.CanvasTexture(sc); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.62), new THREE.MeshBasicMaterial({ map: tx, fog: false })); board.position.set(0, 5.6, 0); stageCall.add(board); stageCall.userData.board = board;
+}
+function tapStage() {
+  if (!S || !S.season) return toast('Join a vote first.');
+  if (!S.season.casesShown) return openModal(`<h2>The cases stage</h2>${sealedNote()}`);
+  playCases();
+}
+function playCases() {
+  const fins = S.finalists || [];
+  const hasPitch = fins.some(f => (f.pitch || '').trim()), hasQA = (S.questions || []).some(q => (q.answers || []).some(a => (a.text || '').trim()));
+  if (!fins.length || (!hasPitch && !hasQA)) return toast('No cases or answers to show yet.');
+  const sid = S.season.id;
+  finale.start({
+    seed: sid + '-cases', name: S.season.name, results: [], finalists: fins, jurors: S.jurors || [], questions: S.questions || [], confessions: [], ended: false,
+    onDone: (res, err) => { if (res === 'error') toast('The stage hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.'); else if (res !== 'skipped') { pref.set('ryo-cases-seen-' + sid, '1'); paintStageTag(); } }
+  }, { only: 'cases' });
+}
 function tapUrn() {
   if (!S || !S.season) return toast('Join a vote first.');
   if (S.season.endedAt || S.revealed) return openReveal();
@@ -1716,6 +1767,7 @@ function pick(e) {
   if (ray.intersectObject(confHut.userData.hit, false).length) return openConfessional();
   if (ray.intersectObject(urnG.userData.hit, false).length || (urnG.userData.call.visible && ray.intersectObject(urnG.userData.call.userData.sign, true).length)) return tapUrn();
   if (boothHit && ray.intersectObject(boothHit, false).length) return tapBooth();
+  if (stageHit && ray.intersectObject(stageHit, false).length) return tapStage();
   if (astroSit.visible && ray.intersectObject(astroSit.userData.hit, false).length) return toast(pickOf(ASTRO_LINES));
   if (moonSprite && moonSprite.visible) { const mh = ray.intersectObject(moonSprite, false)[0]; if (mh && mh.uv) return tapMoon(mh.uv); }
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
@@ -1776,6 +1828,9 @@ function animate(t, dt) {
   { const need = !!(S && S.season && S.season.endedAt && !seenResults()) && !cineOn, cl = urnG.userData.call;
     urnG.userData.paper.position.y = 1.46 + (need ? 0.12 + Math.sin(t * 3) * 0.06 : 0); cl.visible = need;
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
+  { const need = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && pref.get('ryo-cases-seen-' + S.season.id) !== '1') && !cineOn;
+    stageCall.visible = need;
+    if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2), u = stageCall.userData; u.glow.scale.setScalar(7 + p * 3); u.glow.material.opacity = 0.65 + p * 0.35; u.beam.material.opacity = 0.2 + p * 0.22; u.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); u.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; u.board.lookAt(camera.position.x, u.board.getWorldPosition(tmpV).y, camera.position.z); } }
   confHut.userData.rec.material.opacity = Math.sin(t * 4) > 0 ? 0.95 : 0.15;
   for (const f of FINDS) {
     if (!f.g.visible) continue;
@@ -1883,7 +1938,7 @@ const fmtMs = ms => (ms / 1000).toFixed(2) + 's';
 const fmtDate = ms => ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
-function render() { renderBar(); renderDock(); syncScene(); }
+function render() { renderBar(); renderDock(); syncScene(); paintStageTag(); }
 
 function renderBar() {
   $('#seasonName').textContent = S.season ? S.season.name : S.me ? 'Join a vote to enter' : 'Tribal Council';
@@ -2721,7 +2776,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__demoTie = (speed, from, three) => demoFinale(true, { speed: speed || 1, from, three }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__cases = playCases; window.__dbg = { S: () => S, goTo, render }; window.__demoTie = (speed, from, three) => demoFinale(true, { speed: speed || 1, from, three }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;

@@ -68,7 +68,7 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + (opts_.noSkip ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
     { const fx = root.querySelector('#fX'); if (fx) { const paint = () => { fx.textContent = speed + '× speed'; fx.classList.toggle('on', speed !== 1); }; paint(); fx.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 5 : 1; paint(); }; } };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
@@ -1000,15 +1000,15 @@ export function createFinale(env) {
 
 
     /* ===== 0. before the votes: cases, jury questions, confessionals ===== */
-    const prelude = async () => {
+    const prelude = async (parts = { beach: true }) => {
       const fins = D.finalists || [], people = [...fins, ...(D.jurors || [])], per = nm => people.find(p => p.name === nm) || null;
       const shuf = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
-      const cases = fins.filter(f => (f.pitch || '').trim()).slice(0, 4);
-      const qa = []; { const used = new Set(), all = shuf((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim()).map(a => ({ q, a }))));
+      const cases = parts.cases ? fins.filter(f => (f.pitch || '').trim()).slice(0, 4) : [];
+      const qa = []; { const used = new Set(), all = !parts.qa ? [] : shuf((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim()).map(a => ({ q, a }))));
         all.forEach(x => { if (qa.length < 4 && !used.has(x.a.finalistId)) { used.add(x.a.finalistId); qa.push(x); } }); all.forEach(x => { if (qa.length < 4 && !qa.includes(x)) qa.push(x); }); }
       const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim()));
       // confessionals only: everyone in the final gets beach time. Whoever did not write one gets a funny filler and a callout (jury questions are shown elsewhere)
-      const beach = []; { const seen = new Set(), written = new Map(); (D.confessions || []).forEach(c => { const t = (c.text || '').trim(); if (t && c.name && !written.has(c.name)) written.set(c.name, t); });
+      const beach = []; if (parts.beach) { const seen = new Set(), written = new Map(); (D.confessions || []).forEach(c => { const t = (c.text || '').trim(); if (t && c.name && !written.has(c.name)) written.set(c.name, t); });
         let k = 0; [...people.map(x => x.name), ...written.keys()].forEach(nm => { if (!nm || seen.has(nm)) return; seen.add(nm);
           if (written.has(nm)) beach.push({ name: nm, conf: written.get(nm), text: written.get(nm), dflt: false });
           else { const ln = CONF_FILLER[(Math.abs(hash(nm + (D.seed || ''))) + k * 7) % CONF_FILLER.length]; k++; beach.push({ name: nm, conf: ln, ln, dflt: true }); } });
@@ -1040,14 +1040,14 @@ export function createFinale(env) {
       { const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); cone.position.set(C.x - 5, 5, C.z); P(cone);
         const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); pool.rotation.x = -Math.PI / 2; pool.position.set(C.x - 5, 0.52, C.z); P(pool); }
       const stopFx = () => { hideScr(); };
-      await title('Before the votes', 'Cases. Questions. Confessions.', 2.6);
+      await title(parts.stage ? 'The Cases Stage' : 'Confessionals', parts.stage ? 'Cases. Questions. Answers.' : 'What they said when nobody was listening', 2.6);
       mood(1);
       const onStage = async (p, head, body, dur, throwIt) => {
         const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur, tallOf(body));
         await sleep(dur * 0.55); if (throwIt) await toss(a); await sleep(dur * (throwIt ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; await sleep(0.4);
       };
       if (cases.length) {
-        await jim('Before I read the votes, let us remember how we got here. First: the cases.', 3.0); sfx('boom');
+        await jim(parts.stage ? 'Welcome to the cases stage. First: what each finalist is telling the jury.' : 'Before I read the votes, let us remember how we got here. First: the cases.', 3.0); sfx('boom');
         for (let i = 0; i < cases.length; i++) { const f = cases[i], pt = clip(f.pitch), dur = rd(pt) + 1.5; say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`); await onStage(f, `${f.name} makes the case`, pt, dur, i % 2 === 0 || Math.random() < 0.4); }
       }
       if (qa.length) {
@@ -1101,11 +1101,12 @@ export function createFinale(env) {
     if (at('read') && from === 'read') {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
+      if (opts_.only === 'cases') { mood(1); try { await prelude({ cases: true, qa: true, stage: true }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       let hookIv = 0;
       { // "your moment is coming": everyone who wrote something is named up front, so they stay to see it
-        const mo = [...new Set([...(D.confessions || []).filter(c => (c.text || '').trim()).map(c => c.name), ...(D.questions || []).filter(x => (x.text || '').trim()).map(x => x.jurorName).filter(n => n && n !== 'A juror')])].slice(0, 12);
-        if (mo.length) { let mi = 0; const nxt = () => hook(`Coming up: ${mo[mi++ % mo.length]}'s moment`); nxt(); hookIv = setInterval(() => { if (live && !aborted) nxt(); }, 3600); ivs.push(hookIv); }
+        const mo = [...new Set([...(D.finalists || []).map(f => f.name), ...(D.jurors || []).map(j => j.name)])].filter(Boolean).slice(0, 12);
+        if (mo.length) { let mi = 0; const nxt = () => hook(`Coming up: ${mo[mi++ % mo.length]}'s confessional`); nxt(); hookIv = setInterval(() => { if (live && !aborted) nxt(); }, 3600); ivs.push(hookIv); }
         else hook('Stay to the end: the million-dollar check is revealed live');
       }
       try { await prelude(); } catch (e) { if (aborted) throw e; }

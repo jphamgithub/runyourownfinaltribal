@@ -61,6 +61,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 .plaque::after{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--bamboo)}
 .nametag{font-size:14px;font-weight:600;padding:3px 9px;border-radius:6px;background:rgba(0,0,0,.6);border-left:4px solid var(--c);pointer-events:none}
 .nametag em{font-style:normal;color:var(--ember);font-size:12px;margin-left:6px}
+.booth-tag small{display:block;font:600 11px system-ui,sans-serif;color:#f1e6d2;opacity:.85;letter-spacing:.02em}
 .booth-tag{font-family:Cinzel,serif;font-size:15px;color:var(--ember);text-shadow:0 1px 6px #000;pointer-events:none}
 
 /* modal */
