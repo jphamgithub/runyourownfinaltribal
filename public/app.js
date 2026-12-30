@@ -1338,7 +1338,8 @@ function tapBooth() {
   if (!S || !S.season) return toast('Join a vote first.');
   if (S.season.endedAt || S.revealed) return openReveal();
   if (!S.season.casesShown) return openModal(`<h2>The voting booth</h2>${sealedNote()}`);
-  caseTour(S.me && S.me.role === 'jury' && S.votingOpen ? 'Read each case, then you will vote at the end.' : 'Voting is not open yet. Read the cases while you wait.');
+  const r = S.me && S.me.role;
+  caseTour(r === 'jury' && S.votingOpen ? 'Read each case, then you will vote at the end.' : r && r !== 'jury' ? (r === 'finalist' ? 'You are a finalist, so you cannot vote. Only jurors vote. Read the cases while the jury decides.' : 'Only jurors can vote. You can read the cases.') : !S.votingOpen ? 'Voting is not open yet. Read the cases while you wait.' : 'Pick a seat first (More menu) to vote as a juror.');
 }
 // a big shining light over the cases stage once voting opens, so everyone notices that something changed
 const stageCall = new THREE.Group(); stageCall.position.set(STAGE.x, 0, STAGE.z); stageCall.visible = false; scene.add(stageCall);
