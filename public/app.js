@@ -505,7 +505,7 @@ function buildJuryBench(n) {
   const warm = warmLight(STAGE.x + 1.5, 4, STAGE.z + 3, 16, 12); warm.intensity = 14;
   const anchor = new THREE.Object3D(); anchor.position.set(STAGE.x, 4.9, STAGE.z); scene.add(anchor);
   window.__stageAnchor = anchor;
-  const sh = new THREE.Mesh(new THREE.BoxGeometry(6.6, 4.4, 4), new THREE.MeshBasicMaterial({ visible: false })); sh.position.set(STAGE.x, 2.2, STAGE.z); scene.add(sh); stageHit = sh;
+  const sh = new THREE.Mesh(new THREE.BoxGeometry(5.8, 4.4, 4), new THREE.MeshBasicMaterial({ visible: false })); sh.position.set(STAGE.x, 2.2, STAGE.z); scene.add(sh); stageHit = sh;
 }
 
 // ---- the totem pole in front of the host: always says what the player in front of it should do next ----
@@ -1512,7 +1512,7 @@ function tickWalkers(dt, t) {
 }
 
 /* ---- the confessional hut (outside the fence) ---- */
-const CONF_AT = V(-18.5, 0, -9);
+const CONF_AT = V(-20, 0, 3);
 const confHut = new THREE.Group(); confHut.position.copy(CONF_AT); confHut.lookAt(0, 0, -2); scene.add(confHut);
 {
   const wood = std(0x6b4a2b), thatch = std(0x8a6a34);
@@ -1526,7 +1526,7 @@ const confHut = new THREE.Group(); confHut.position.copy(CONF_AT); confHut.lookA
   g.fillStyle = '#2a1a10'; g.fillRect(0, 0, 384, 96); g.strokeStyle = '#e1b96e'; g.lineWidth = 6; g.strokeRect(4, 4, 376, 88); g.fillStyle = '#f3e3b9'; g.font = '800 44px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CONFESSIONAL', 192, 50);
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: tx, toneMapped: false })); sign.position.set(0, 2.6, 1.08); confHut.add(sign);
-  const hit = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.4; confHut.add(hit); confHut.userData.hit = hit;
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(1.8, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.4; confHut.add(hit); confHut.userData.hit = hit;
 }
 function openConfessional() {
   if (!S || !S.me || !S.season) return toast('Join a vote to use its confessional.');
