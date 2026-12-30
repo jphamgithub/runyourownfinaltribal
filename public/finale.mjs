@@ -1159,7 +1159,7 @@ export function createFinale(env) {
         return { sc, still: true, color: '#c9528a', label: 'doing laps around the kitchen table, limping',
           cam: () => ({ p: V(Math.sin(T * 0.25) * 2.6, 3.0, 7.2), l: V(0, 1.2, 0), fov: 52 }),
           dress: a => { onHead(a, (h, u) => { const cur = new THREE.Mesh(sph(0.075, 8, 6), new THREE.MeshStandardMaterial({ color: 0xe8e8ee })); for (let i = 0; i < 5; i++) { const c = cur.clone(); c.position.set(-0.14 + i * 0.07, 0.15, 0.05); h.add(c); } const ap = new THREE.Mesh(bx(0.5, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: 0xfff0f6, roughness: 0.9 })); ap.position.set(0, 0.34, 0.01); u.add(ap); });
-            let th = 0, last = null; a.drive = 0; a.mv = 1; frame(() => { if (!a.av.visible) return true; if (last == null) last = T; const dt = Math.min(0.05, T - last); last = T; th += dt * 0.8; const cx = 2.6, cz = 1.9;
+            let th = 0, last = null; a.drive = 0; a.mv = 1; frame(() => { if (!a.av.visible) return true; if (last == null) last = T; const dt = Math.min(0.05, T - last); last = T; th += dt * 0.55; const cx = 2.6, cz = 1.9;
               a.x = Math.cos(th) * cx; a.z = Math.sin(th) * cz; const vx = -Math.sin(th) * cx, vz = Math.cos(th) * cz; a.yaw = Math.atan2(vx, vz); a.step += dt * 4.2; const s = Math.sin(a.step), dip = Math.max(0, -s);
               a.leg = [s * 0.65, -s * 0.2 - 0.12]; a.bounce = -dip * 0.1; a.roll = -0.11 + Math.sin(a.step) * 0.05; a.pitch = 0.12; a.pose({ lx: 0.15, rx: -0.5, lz: 0.2, rz: -1.0 }); return false; }); },
           tick: (a, dt, t) => { hand.rotation.z = -t * 0.4; if (Math.random() < 0.04) spawn(V(a.x + 0.1, a.gy + 1.9, a.z), { color: 0x9fd8ff, life: 0.8, a: 0.05, b: 0.08, v: V(0, -0.4, 0), op: 0.8 }); } };
@@ -1181,7 +1181,7 @@ export function createFinale(env) {
           cam: a => ({ p: V(a.x * 0.6, 1.5, 5.6), l: V(a.x, 1.1, 0), fov: 46 }),
           dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.165, 0.165, 0.07, 14), new THREE.MeshStandardMaterial({ color: 0xffffff })); hb.position.y = 0.08; h.add(hb); const wrap = new THREE.Mesh(bx(0.64, 0.3, 0.38), new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.9 })); wrap.position.set(0, 0.38, 0); u.add(wrap); const gown = new THREE.Mesh(bx(0.6, 0.62, 0.32), new THREE.MeshStandardMaterial({ color: 0x9fd8e8, roughness: 0.9 })); gown.position.set(0, 0.3, -0.01); u.add(gown); });
             try { const cast = new THREE.Mesh(bx(0.24, 0.3, 0.34), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast.position.set(0, -0.82, 0.06); a.av.userData.legsG[1].add(cast); const cast2 = new THREE.Mesh(bx(0.2, 0.5, 0.2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast2.position.set(0, -0.5, 0); a.av.userData.legsG[1].add(cast2); } catch (e) { /* rig changed */ }
-            let c0 = null; frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const k = T - c0, x = -7 + k * 3.0; a.x = x; a.z = 0; a.yaw = Math.PI / 2; a.gy = -0.36; a.mv = 0; a.leg = [-1.4, -1.35]; a.bounce = Math.sin(k * 14) * 0.01; const sw = Math.sin(k * 4.6) * 0.55;
+            let c0 = null; frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const k = T - c0, x = -7 + k * 1.9; a.x = x; a.z = 0; a.yaw = Math.PI / 2; a.gy = -0.36; a.mv = 0; a.leg = [-1.4, -1.35]; a.bounce = Math.sin(k * 14) * 0.01; const sw = Math.sin(k * 4.6) * 0.55;
               a.pose({ lx: -0.8 + sw, rx: -0.8 - sw, lz: 0.2, rz: -0.2 }); chair.position.set(x, 0, 0); wheels.forEach(w => { w.rotation.z = -x / 0.4; }); return false; }); },
           tick: () => {} };
       };
@@ -1207,8 +1207,8 @@ export function createFinale(env) {
             try { const cast = new THREE.Mesh(bx(0.24, 0.5, 0.26), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast.position.set(0, -0.3, 0); a.av.userData.legsG[1].add(cast); } catch (e) { /* rig changed */ }
             let c0 = null, flying = false, vx = 0, vy = 0, wx = 0, wy = 0, splashed = false, x = -9, yy = gy(-9);
             frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const dt = 0.016, k = T - c0;
-              if (!flying) { x = -9 + 18 * Math.pow(Math.min(1, k / 2.7), 2); yy = gy(x); bed.rotation.z = ang; if (k >= 2.7) { flying = true; vx = 13.2; vy = 3.4; } }
-              else if (!splashed) { vy -= 9.8 * dt; x += vx * dt; yy += vy * dt; bed.rotation.z = ang + 0.3 * Math.min(1, (k - 2.7) * 0.8); if (yy < gy(9) - 4.2) { splashed = true; sparks(V(x, gy(9) - 4.2, 0), 70, 0xcfeaff, 6); sfx('boom'); smoke(V(x, gy(9) - 4, 0), 8); } }
+              if (!flying) { x = -9 + 18 * Math.pow(Math.min(1, k / 4.4), 2); yy = gy(x); bed.rotation.z = ang; if (k >= 4.4) { flying = true; vx = 9.0; vy = 3.4; } }
+              else if (!splashed) { vy -= 9.8 * dt; x += vx * dt; yy += vy * dt; bed.rotation.z = ang + 0.3 * Math.min(1, (k - 4.4) * 0.8); if (yy < gy(9) - 4.2) { splashed = true; sparks(V(x, gy(9) - 4.2, 0), 70, 0xcfeaff, 6); sfx('boom'); smoke(V(x, gy(9) - 4, 0), 8); } }
               else { yy = gy(9) - 4.2 + Math.sin(T * 3) * 0.1; bed.rotation.z = ang * 0.3 + Math.sin(T * 2) * 0.06; }
               bed.position.set(x, yy, 0); const br = bed.rotation.z; a.x = x + 0.3 * Math.cos(br) + 0.0; a.z = 0; a.yaw = Math.PI / 2; a.mv = 0; a.pitch = -Math.PI / 2 - br; a.gy = yy + 0.16 + 0.3 * Math.sin(br); a.pose({ lx: 0.05, rx: 0.05, lz: 0.25, rz: -0.25 }); a.leg = [0, 0]; a.bounce = 0; return false; }); },
           tick: () => {} };
@@ -1228,11 +1228,11 @@ export function createFinale(env) {
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, e.still ? 0 : -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         const live = { on: true }; const HUNCH = new Set(['cold', 'arctic', 'summit', 'storm', 'desert', 'volcano', 'swamp', 'jungle', 'canyon', 'dock', 'night']);
         const hunch = HUNCH.has(kind); if (hunch) { a.pitch = 0.55; a.pose({ lx: -1.25, rx: -1.35, lz: 0.55, rz: -0.55 }); frame(() => { if (!live.on) return true; a.roll = Math.sin(T * 5.5) * 0.07; a.pitch = 0.5 + Math.sin(T * 3.1) * 0.07; a.bounce = -0.12; }); }
-        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still) a.walk(7.5, 0, sp * (hunch ? 0.6 : 0.74)).catch(() => {});
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still) a.walk(7.5, 0, sp * (hunch ? 0.36 : 0.46)).catch(() => {});
         frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
         if (e.cam) shot(() => e.cam(a), { cut: true, rate: 7 }); else if (e.still) shot(() => ({ p: V(4.5 + Math.sin(T * 0.5) * 1.5, 1.7, 5.6), l: V(0, 1.4, 0), fov: 46 }), { cut: true, rate: 7 }); else shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
-        const dur = 4.8;
+        const dur = 7.4;
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
         await fadeTo('#000', 0, 0.35); await cs(dur - 0.35); hideCard();
         if (idx === half && nav.go == null) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
