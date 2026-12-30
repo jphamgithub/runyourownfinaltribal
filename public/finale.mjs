@@ -1004,7 +1004,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda/i.test(y.name || '') - /amanda/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en/i.test(y.name || '') - /amanda|ste(ph|v)en/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1109,15 +1109,28 @@ export function createFinale(env) {
             if (phase === 2) { vx += dt * 7; car.position.x += vx * dt; } } };
       };
       LABEL.heist = 'through the city while a getaway happens';
+      ENV.community = () => {
+        const sc = skyBg('#3fa8f4', '#e6f6ff', 0xe8f6ff, 0.006); lights(sc, 0xffffff, 0x7ab85a, 0xfff6dc, 2.6); ground(sc, 0x58b43c, 120, 80, -14);
+        M(sc, bx(120, 0.05, 2.4), 0xf4f4f0, 0, 0.04, 0.4); M(sc, bx(120, 0.04, 6), 0x3a3a40, 0, 0.02, 4.2); for (let x = -50; x < 50; x += 5) M(sc, bx(1.6, 0.05, 0.16), 0xf6e27a, x, 0.05, 4.2);
+        const cols = [0xfdf1d6, 0xf7c9c0, 0xc9e8f2, 0xf8e3a0, 0xd9f0cf, 0xf3d1ea];
+        for (let i = 0; i < 9; i++) { const x = -32 + i * 8, c = cols[i % cols.length]; M(sc, bx(5.2, 3, 4), c, x, 1.5, -6.5); M(sc, bx(5.8, 0.25, 4.6), 0xd8d8d0, x, 3.1, -6.5); M(sc, cone(3.9, 1.8), 0xc4603a, x, 4.05, -6.5, { rot: [0, Math.PI / 4, 0] }); M(sc, bx(1, 1.9, 0.1), 0x8a4a2a, x, 0.95, -4.45); M(sc, bx(1.3, 1, 0.1), 0x9fd8f4, x + 1.7, 1.7, -4.45, { m: 0.3 }); M(sc, bx(1.3, 1, 0.1), 0x9fd8f4, x - 1.7, 1.7, -4.45, { m: 0.3 }); palm(sc, x + 3.6, -3.4, 5 + (i % 3) * 0.6); for (let k = 0; k < 4; k++) M(sc, sph(0.4), [0xff6a8a, 0xffd23a, 0xff8a3a, 0xffffff][k], x - 2 + k * 0.9, 0.35, -3.1, { s: [1, 0.8, 1] }); }
+        for (let i = 0; i < 6; i++) { const x = -22 + i * 9; M(sc, sph(0.9), 0x3aa04a, x + 4, 0.7, -2.4, { s: [1.3, 0.9, 1.3] }); }
+        for (let i = 0; i < 4; i++) { const cl = new THREE.Group(); for (let k = 0; k < 4; k++) M(cl, sph(R(1.6, 2.6), 10, 8), 0xffffff, k * 2, R(0, 0.5), R(-0.5, 0.5), { s: [1.4, 0.55, 1] }); cl.position.set(-24 + i * 16, R(17, 22), -40); sc.add(cl); }
+        const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff6b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sun.scale.set(36, 36, 1); sun.position.set(-16, 28, -50); sc.add(sun);
+        return { sc, color: '#1fb6c8', label: 'in a pristine Florida community, perfect weather',
+          dress: a => { onHead(a, (h, u) => { hat(h, 0xf2f2f2, 0.17, 0.11); const sg = new THREE.Mesh(bx(0.24, 0.045, 0.03), new THREE.MeshStandardMaterial({ color: 0x111111 })); sg.position.set(0, 0.03, 0.13); h.add(sg); const sh = new THREE.Mesh(bx(0.58, 0.62, 0.32), new THREE.MeshStandardMaterial({ color: 0xff7a5a, roughness: 0.85 })); sh.position.set(0, 0.34, 0); u.add(sh); }); },
+          tick: (a, dt, t) => { if (Math.random() < 0.06) spawn(V(a.x + R(-8, 8), R(0.5, 3), R(-4, 3)), { color: 0xfff6c0, add: true, life: 1.4, a: 0.08, b: 0.12, v: V(0, 0.4, 0), op: 0.7 }); } };
+      };
+      LABEL.community = 'in a pristine Florida community, perfect weather';
       card('Steps', '', 'low'); hideCard();
       mood(2); hit('riser');
       await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
       await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0, half = Math.floor(order.length / 2), tt = 0;
       for (const p of order) {
-        const isAm = /amanda/i.test(p.name || ''); const kind = isAm ? 'heist' : envPick[n % envPick.length]; n++;
+        const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''); const kind = isAm ? 'heist' : isSt ? 'community' : envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * 0.74).catch(() => {});
