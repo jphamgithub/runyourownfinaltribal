@@ -26,6 +26,7 @@ export function createFinale(env) {
 
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
   const nav = { go: null, wake: null, on: false };
+  const cs = sec => nav.go != null ? Promise.resolve() : Promise.race([sleep(sec), new Promise(r => { nav.wake = r; })]);
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
@@ -1145,14 +1146,15 @@ export function createFinale(env) {
       };
       LABEL.treadmill = 'on a treadmill, eating pie';
       card('Steps', '', 'low'); hideCard();
-      mood(2); hit('riser');
-      await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
-      await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
+      const introBeat = async () => { go(skyBg('#101828', '#1c2840', 0x101828, 0.02)); mood(2); hit('riser'); await fadeTo('#000', 0, 0.3);
+        await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
+        await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush(); await fadeTo('#000', 1, 0.3); };
       const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
-      let n = 0, half = Math.floor(order.length / 2), tt = 0;
-      for (const p of order) {
-        const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''); const kind = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : envPick[n % envPick.length]; n++;
+      let n = 0; const half = Math.floor(order.length / 2), kinds = {};
+      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : envPick[n % envPick.length]; n++; });
+      const personBeat = async (p, idx) => {
+        const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, e.still ? 0 : -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         const live = { on: true }; const HUNCH = new Set(['cold', 'arctic', 'summit', 'storm', 'desert', 'volcano', 'swamp', 'jungle', 'canyon', 'dock', 'night']);
@@ -1163,13 +1165,12 @@ export function createFinale(env) {
         const have = steps[p.id] > 0;
         const dur = 4.8;
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
-        await fadeTo('#000', 0, 0.35); await sleep(dur - 0.35); hideCard();
-        if (n === half) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
+        await fadeTo('#000', 0, 0.35); await cs(dur - 0.35); hideCard();
+        if (idx === half && nav.go == null) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
         live.on = false; a.av.visible = false; hush(); await fadeTo('#000', 1, 0.3);
-      }
-      hideCard();
-      /* the long walk, and the storm */
-      {
+      };
+      /* the long walk, and the knock-outs */
+      const walkBeat = async () => {
         const sc = skyBg('#6fb8ec', '#e2f3ff', 0xd0e6f5, 0.011); lights(sc, 0xfff4d8, 0x4a7a3a, 0xfff0c0, 2.4); go(sc); ground(sc, 0x66a845, 140, 140, -20);
         { const rd = M(sc, bx(7, 0.04, 140), 0xd2b27a, 0, 0.03, -20); for (let i = 0; i < 14; i++) pine(sc, R(10, 30) * (rnd() < 0.5 ? -1 : 1), R(-60, 6), R(3, 6), false); }
         const crowd = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]), fin = fins.filter(f => all.some(p => p.id === f.id)).slice(0, 4), rest = crowd.filter(p => !finIds.has(p.id));
@@ -1180,7 +1181,7 @@ export function createFinale(env) {
         shot(() => { const z = avgZ(); return { p: V(0, 2.1, z + 11), l: V(0, 2.7, z - 7), fov: 54 }; }, { cut: true, rate: 3 });
         await fadeTo('#000', 0, 0.5);
         await jim('And now, everybody walks together.', 2.6);
-        await sleep(2.4);
+        await cs(2.4);
         // ===== knock-outs: every walker who is not a finalist gets torn off the path in a way nobody else gets =====
         const gone = a => { a.av.visible = false; a.av.scale.set(1, 1, 1); a.pitch = 0; a.roll = 0; a.gy = 0.01; };
         const freeze = a => { a.tx = null; a.pend = null; a.mv = 0; };
@@ -1226,21 +1227,19 @@ export function createFinale(env) {
         shot(camFor, { rate: 4 });
         const queue = [...RA];
         for (let i = 0; i < queue.length; i++) {
+          if (nav.go != null) break;
           const v = queue[i], [label, line, run] = outs[i % outs.length]; cur = v; camMode = i + 1;
           if (v.who) card(v.who.name, label, 'low'); say('Jim Post', line);
-          await sleep(0.8);
+          await cs(0.8);
           try { await run(v); } catch (er) { if (aborted) throw er; v.av.visible = false; }
           hideCard(); cur = null; shot(camFor, { rate: 3 }); await sleep(0.45);
         }
-        hush();
-        await sleep(1.4);
-        mood(1);
-        await title('And with that', 'we have our final four', 3.2);
-        await jim("Let's hear them out.", 2.6);
-        await fadeTo('#000', 1, 0.6);
-      }
-      setScene(null); curScene = MAIN; hostMan.visible = false;
-      await fadeTo('#000', 0, 0.4);
+        hush(); hideCard();
+        if (nav.go == null) { await sleep(1.0); mood(1); await title('And with that', 'we have our final four', 3.2); await jim("Let's hear them out.", 2.6); }
+        await fadeTo('#000', 1, 0.5);
+      };
+      const mont = fn => { fn.mont = true; return fn; };
+      return [mont(introBeat), ...order.map((p, i) => mont(() => personBeat(p, i))), mont(walkBeat)];
     };
 
     /* ===== 0. before the votes: cases, jury questions, confessionals ===== */
@@ -1294,14 +1293,12 @@ export function createFinale(env) {
       { const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); cone.position.set(C.x - 5, 5, C.z); P(cone);
         const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); pool.rotation.x = -Math.PI / 2; pool.position.set(C.x - 5, 0.52, C.z); P(pool); }
       const stopFx = () => { hideScr(); };
-      await title(parts.stage ? 'The Cases Stage' : 'Confessionals', parts.stage ? 'Cases. Questions. Answers.' : 'What they said when nobody was listening', 2.6);
-      mood(1);
+      const titleBeat = async () => { await title(parts.stage ? 'The Cases Stage' : 'Confessionals', parts.stage ? 'Cases. Questions. Answers.' : 'What they said when nobody was listening', 2.6); mood(1); };
       const onStage = async (p, head, body, dur, throwIt) => {
         const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur, tallOf(body));
         await sleep(dur * 0.55); if (throwIt) await toss(a); await sleep(dur * (throwIt ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; await sleep(0.4);
       };
       // the cases and the jury questions are a list of cards the viewer can step through (◀ Card / Card ▶) as well as watch
-      const cs = sec => nav.go != null ? Promise.resolve() : Promise.race([sleep(sec), new Promise(r => { nav.wake = r; })]);
       const beats = [];
       cases.forEach((f, i) => beats.push(async () => {
         if (i === 0) await jim(parts.stage ? 'Welcome to the cases stage. First: what each finalist is telling the jury.' : 'Before I read the votes, let us remember how we got here. First: the cases.', 2.4);
@@ -1318,8 +1315,9 @@ export function createFinale(env) {
           const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
           const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = !a.filler && Math.random() < 0.3;
           await cs(da * 0.55); if (th && nav.go == null) await toss(act); await cs(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; })); });
+      beats.unshift(titleBeat); if (parts.pre) beats.unshift(...parts.pre);
       nav.on = opts_.only === 'cases';
-      for (let bi = 0; bi < beats.length;) { nav.go = null; await beats[bi](); hideScr(); const g = nav.go; nav.go = null; bi = g == null ? bi + 1 : Math.max(0, Math.min(beats.length, bi + g)); if (g != null) { hush(); await sleep(0.15); } }
+      for (let bi = 0; bi < beats.length;) { nav.go = null; if (beats[bi].mont) { if (curScene === MAIN) await fadeTo('#000', 1, 0.25); } else if (curScene !== MAIN) { setScene(null); curScene = MAIN; hostMan.visible = false; await fadeTo('#000', 0, 0.4); } await beats[bi](); hideScr(); const g = nav.go; nav.go = null; bi = g == null ? bi + 1 : Math.max(0, Math.min(beats.length, bi + g)); if (g != null) { hush(); await sleep(0.15); } }
       nav.on = false;
       if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening. Or, in some cases, what they did not say.', 3.4);
@@ -1362,7 +1360,7 @@ export function createFinale(env) {
     if (at('read') && from === 'read') {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
-      if (opts_.only === 'cases') { mood(1); try { if (opts_.montage !== false) await stepsMontage(); } catch (e) { if (aborted) throw e; console.error(e); setScene(null); curScene = MAIN; } try { await prelude({ cases: true, qa: true, stage: true }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
+      if (opts_.only === 'cases') { mood(1); let pre = []; try { if (opts_.montage !== false) pre = await stepsMontage(); } catch (e) { if (aborted) throw e; console.error(e); setScene(null); curScene = MAIN; } try { await prelude({ cases: true, qa: true, stage: true, pre }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       let hookIv = 0;
       { // "your moment is coming": everyone who wrote something is named up front, so they stay to see it
