@@ -1120,11 +1120,11 @@ export function createFinale(env) {
         const kind = envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
-        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp).catch(() => {});
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * 0.74).catch(() => {});
         const live = { on: true }; frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
         shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
-        const dur = 3.1;
+        const dur = 4.8;
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
         await fadeTo('#000', 0, 0.35); await sleep(dur - 0.35); hideCard();
         if (n === half) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
