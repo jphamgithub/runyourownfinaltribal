@@ -1007,7 +1007,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian|briana/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1327,10 +1327,50 @@ export function createFinale(env) {
       const introBeat = async () => { go(skyBg('#101828', '#1c2840', 0x101828, 0.02)); mood(2); hit('riser'); await fadeTo('#000', 0, 0.3);
         await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
         await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush(); await fadeTo('#000', 1, 0.3); };
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen' && k !== 'hospital' && k !== 'sfhill' && !['construction', 'backyard', 'mall', 'dragged', 'cop', 'datacenter'].includes(k)).map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      ENV.sorority = () => {
+        const sc = skyBg('#2a2050', '#b0609a', 0x4a2a5a, 0.012); lights(sc, 0xffd0f0, 0x4a3a6a, 0xffc8e8, 1.7); ground(sc, 0x4f9a46, 60, 40, -2);
+        M(sc, bx(10, 5, 3.4), 0xf2d0d8, -1, 2.5, -10); M(sc, cone(7.4, 2.4), 0x7a3a4a, -1, 6.2, -10, { rot: [0, Math.PI / 4, 0] }); for (let c = -3; c <= 3; c += 2) { M(sc, cyl(0.22, 0.22, 4.2), 0xffffff, -1 + c * 1.1, 2.1, -8.1); } for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const w = M(sc, bx(0.9, 1.1, 0.06), 0xffe9a0, -4 + j * 3, 3.2 + (i % 2) * 0.01, -8.28); w.material = new THREE.MeshBasicMaterial({ color: 0xffe9a0 }); }
+        const sg = tspG(sc, 'SORORITY HOUSE', '#ffc8e8', 4.6); sg.visible = true; sg.position.set(-1, 5.2, -7.8);
+        for (let i = -9; i <= 9; i++) { const b = M(sc, sph(0.12), [0xff6aa8, 0xffd23a, 0x6ad0ff, 0xb08aff][(i + 9) % 4], i * 1.2, 4.4 - Math.abs(Math.sin(i * 0.9)) * 0.35, -2); b.material = new THREE.MeshBasicMaterial({ color: [0xff6aa8, 0xffd23a, 0x6ad0ff, 0xb08aff][(i + 9) % 4] }); }
+        for (const x of [-9, -6, 8, 10]) { M(sc, bx(1.4, 0.08, 0.9), 0xf6f0e0, x, 0.8, 3.6); for (const sx of [-1, 1]) M(sc, bx(0.08, 0.8, 0.08), 0xdddddd, x + sx * 0.6, 0.4, 3.6); for (let k = 0; k < 3; k++) M(sc, cyl(0.1, 0.08, 0.18, 8), 0xd8362a, x - 0.4 + k * 0.4, 0.93, 3.6); }
+        for (let i = 0; i < 5; i++) { M(sc, sph(0.34), [0xff6aa8, 0x6ad0ff, 0xffd23a, 0xb08aff, 0x7ee27e][i], -9 + i * 4.6, 2.2 + (i % 2) * 0.6, 1.4); M(sc, bx(0.02, 2, 0.02), 0xeeeeee, -9 + i * 4.6, 1.0, 1.4); }
+        const chasers = [], cols = ['#3a7ad8', '#3aa86a', '#e8742a'];
+        cols.forEach((c, i) => { const g = makeActor('sor-g' + i, c, null, -3 - i, 0, 0.01, Math.PI / 2, sc); onHead(g, (h, u) => { const sh = new THREE.Mesh(bx(0.6, 0.64, 0.34), new THREE.MeshStandardMaterial({ color: [0x2a52a8, 0x2a8a52, 0xc85a1a][i] })); sh.position.set(0, 0.34, 0); u.add(sh); }); g.drive = 9; g.mv = 1; chasers.push(g); });
+        const dog = new THREE.Group(); M(dog, bx(0.9, 0.38, 0.34), 0xc8934a, 0, 0.42, 0); M(dog, bx(0.34, 0.32, 0.3), 0xc8934a, 0.55, 0.6, 0); M(dog, bx(0.2, 0.12, 0.2), 0x4a2a1a, 0.8, 0.56, 0); for (const sx of [-0.3, 0.3]) for (const sz of [-0.12, 0.12]) M(dog, bx(0.1, 0.3, 0.1), 0xa8733a, sx, 0.15, sz); M(dog, bx(0.3, 0.08, 0.08), 0xa8733a, -0.55, 0.62, 0, { r: 0.4 }); sc.add(dog);
+        const leash = M(sc, bx(1, 0.03, 0.03), 0xd8362a, 0, 1, 0), t1 = tspG(sc, 'wait up!', '#ffe08a', 1.8), t2 = tspG(sc, 'NOT NOW, DUDES', '#ffc8e8', 3.0), t3 = tspG(sc, 'DOG!!!', '#ffd23a', 2.2);
+        return { sc, still: true, color: '#d8527a', label: 'weaving through sorority parties and meetings, young dudes chasing her, and a dog pulling her down',
+          cam: () => ({ p: V(Math.sin(T * 0.22) * 2.4, 3.4, 9.6), l: V(0, 1.1, -1), fov: 50 }),
+          dress: a => { uniform(a, 0xff7ab8, null, (h, u) => { const bw = new THREE.Mesh(bx(0.5, 0.05, 0.1), new THREE.MeshStandardMaterial({ color: 0xffffff })); bw.position.set(0, 0.2, 0.15); h.add(bw); }); let c0 = null, th = 0, last = null; a.drive = 9; a.mv = 1;
+            frame(() => { if (!a.av.visible) return true; if (c0 == null) { c0 = T; last = T; } const dt = Math.min(0.05, T - last); last = T; th += dt * 1.1; const R0 = 3.4, k = (T - c0) % 7.4, yank = k > 5.6 && k < 7.0; a.x = Math.cos(th) * R0; a.z = -1 + Math.sin(th) * R0 * 0.8; a.yaw = Math.atan2(-Math.sin(th) * R0, Math.cos(th) * R0 * 0.8); a.pose({ lx: -0.7 + Math.sin(a.step || 0) * 0.5, rx: -0.2, lz: 0.3, rz: -0.3 });
+              if (yank) { a.pitch = 1.25; a.gy = 0.45 + 0.01; a.mv = 0.4; } else { a.pitch += (0 - a.pitch) * 0.2; a.mv = 1; }
+              chasers.forEach((g, i) => { const ph = th - 0.7 - i * 0.62; g.x = Math.cos(ph) * (R0 + 0.3 * (i - 1)); g.z = -1 + Math.sin(ph) * (R0 + 0.3 * (i - 1)) * 0.8; g.yaw = Math.atan2(-Math.sin(ph) * R0, Math.cos(ph) * R0 * 0.8); g.pose({ lx: -2.5, rx: -2.5, lz: 0.2, rz: -0.2 }); });
+              const dph = th + 0.55, dx = Math.cos(dph) * R0, dz = -1 + Math.sin(dph) * R0 * 0.8; dog.position.set(dx, 0, dz); dog.rotation.y = -(Math.atan2(-Math.sin(dph) * R0, Math.cos(dph) * R0 * 0.8)) + Math.PI / 2 * 0; dog.rotation.y = Math.atan2(Math.cos(dph) * R0 * 0.8, Math.sin(dph) * R0) - Math.PI / 2 + Math.PI; leash.position.set((a.x + dx) / 2, 0.9, (a.z + dz) / 2); leash.scale.x = Math.max(0.2, Math.hypot(a.x - dx, a.z - dz)); leash.rotation.y = -Math.atan2(dz - a.z, dx - a.x);
+              t1.visible = k > 1.0 && k < 2.8; t1.position.set(chasers[0].x, 2.6, chasers[0].z); t2.visible = k > 3.2 && k < 5.2; t2.position.set(a.x, a.gy + 2.7, a.z); t3.visible = yank; t3.position.set(a.x, 2.4, a.z); }); },
+          tick: () => {} };
+      };
+      LABEL.sorority = 'weaving through sorority parties, young dudes chasing her, a dog pulling her down';
+      ENV.theater = () => {
+        const sc = skyBg('#1c1630', '#3a2a50', 0x20162e, 0.02); lights(sc, 0xb8a8e0, 0x3a2a4a, 0xc8b8ff, 1.2); ground(sc, 0x6a1a2a, 60, 14, -1);
+        M(sc, bx(60, 7, 0.3), 0x3a2236, 0, 3.5, -4.2); M(sc, bx(60, 0.3, 12), 0x1e1428, 0, 7, -0.5);
+        for (let x = -12; x <= 12; x += 6) { M(sc, bx(0.5, 7, 0.6), 0xc8a24a, x, 3.5, -3.8); const l = M(sc, sph(0.3), 0xffe2a0, x + 1.6, 4.4, -3.6); l.material = new THREE.MeshBasicMaterial({ color: 0xffe2a0 }); M(sc, bx(2.4, 3.2, 0.1), [0x8a2a3a, 0x2a4a8a, 0x2a7a5a, 0x7a4a8a][((x + 12) / 6) % 4], x + 3, 2.4, -3.95); }
+        M(sc, bx(5, 5, 0.3), 0x7a1a2a, -8.5, 2.6, -3.6); M(sc, bx(5, 5, 0.3), 0x7a1a2a, 8.5, 2.6, -3.6);
+        const mq = tspG(sc, 'ORPHEUM', '#ffe08a', 4.2); mq.visible = true; mq.position.set(0, 6, -3.5);
+        const ghosts = []; for (let i = 0; i < 4; i++) { const g = new THREE.Group(); const mat = new THREE.MeshBasicMaterial({ color: 0xe8f4ff, transparent: true, opacity: 0.78 }); const top = new THREE.Mesh(sph(0.45, 14, 10), mat); top.position.y = 1.5; g.add(top); const body = new THREE.Mesh(cyl(0.45, 0.62, 1.1, 14), mat); body.position.y = 0.95; g.add(body); for (const s of [-1, 1]) { const e = new THREE.Mesh(sph(0.08), new THREE.MeshBasicMaterial({ color: 0x111111 })); e.position.set(0.34, 1.55, s * 0.16); g.add(e); } const mo = new THREE.Mesh(sph(0.1), new THREE.MeshBasicMaterial({ color: 0x111111 })); mo.scale.set(0.6, 1.2, 0.8); mo.position.set(0.42, 1.28, 0); g.add(mo); sc.add(g); ghosts.push(g); }
+        const boo = tspG(sc, 'BOOOO!', '#d8f0ff', 2.4), wh = tspG(sc, 'not on my shift!', '#ffe08a', 2.8);
+        let c0 = null;
+        return { sc, still: true, color: '#2a4a8a', label: 'security guard at the Orpheum Theater, ghosts chasing her',
+          cam: () => ({ p: V(0.4, 2.3, 9.2), l: V(0.4, 1.6, 0), fov: 52 }),
+          dress: a => { uniform(a, 0x1f3a7a, 0x16264a, (h, u) => { const badge = new THREE.Mesh(bx(0.12, 0.14, 0.04), new THREE.MeshStandardMaterial({ color: 0xffd23a, metalness: 0.7, roughness: 0.3 })); badge.position.set(0.18, 0.46, 0.18); u.add(badge); }); a.drive = 7; a.mv = 1;
+            frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const k = (T - c0) % 7.2, p = k / 3.6, fw = p < 1, x = fw ? -4.6 + 9.2 * p : 4.6 - 9.2 * (p - 1); a.x = x; a.z = 0; a.yaw = fw ? Math.PI / 2 : -Math.PI / 2; a.gy += (0.01 - a.gy) * 0.4; a.pose({ lx: -0.5 + Math.sin(a.step || 0) * 0.4, rx: -1.2, lz: 0.3, rz: -0.3 });
+              ghosts.forEach((g, i) => { const lag = 1.8 + i * 1.15, dir = fw ? -1 : 1; g.position.set(x + dir * lag, 0.15 + Math.abs(Math.sin(T * 2.2 + i)) * 0.35, 0.3 * Math.sin(T * 1.3 + i * 2)); g.rotation.y = fw ? 0 : Math.PI; g.scale.setScalar(1 + Math.sin(T * 3 + i) * 0.06); });
+              boo.visible = Math.sin(T * 0.9) > 0.55; boo.position.set(ghosts[0].position.x, 3.0, 0); wh.visible = Math.sin(T * 0.9 + 3) > 0.7; wh.position.set(a.x, a.gy + 2.8, 0); }); },
+          tick: () => {} };
+      };
+      LABEL.theater = 'security guard at the Orpheum Theater, ghosts chasing her';
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen' && k !== 'hospital' && k !== 'sfhill' && !['construction', 'backyard', 'mall', 'dragged', 'cop', 'datacenter', 'sorority', 'theater'].includes(k)).map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0; const half = Math.floor(order.length / 2), kinds = {};
-      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''), nm = p.name || ''; kinds[p.id] = isAm ? 'heist' : /^brian\b/i.test(nm) ? 'construction' : /goober|^lisa\b/i.test(nm) ? 'backyard' : /real winner|courtney/i.test(nm) ? 'mall' : /bryan/i.test(nm) ? 'dragged' : /ronie/i.test(nm) ? 'cop' : /jillian/i.test(nm) ? 'datacenter' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
+      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''), nm = p.name || ''; kinds[p.id] = isAm ? 'heist' : /^brian\b/i.test(nm) ? 'construction' : /goober/i.test(nm) ? 'sorority' : /briana/i.test(nm) ? 'theater' : /^lisa\b/i.test(nm) ? 'backyard' : /real winner|courtney/i.test(nm) ? 'mall' : /bryan/i.test(nm) ? 'dragged' : /ronie/i.test(nm) ? 'cop' : /jillian/i.test(nm) ? 'datacenter' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
