@@ -1051,13 +1051,56 @@ export function createFinale(env) {
           return { sc, color: '#7a4ae0', dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.155, 0.155, 0.05, 14), new THREE.MeshBasicMaterial({ color: 0x5cff9a })); hb.position.y = 0.07; h.add(hb); const vest = new THREE.Mesh(bx(0.52, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0xd8ff4a })); vest.position.set(0, 0.34, 0); u.add(vest); }); },
             tick: (a, dt) => { for (let i = 0; i < 4; i++) spawn(V(a.x + R(-9, 9), 8, R(-7, 4)), { color: 0xaecbff, life: 0.7, a: 0.05, b: 0.05, v: V(-0.8, -12, 0), op: 0.55 }); } }; },
       };
+      const GEN = {
+        desert: { top: '#4a8fd8', bot: '#f6dca8', fog: 0xf0d9a8, fd: 0.012, hemi: 0xfff0c8, grd: 0x8a6a3a, ground: 0xe2bd74, tree: 'cactus', col: 0x4f8a3a, n: 10, dust: 0xe8cf94, label: 'across the scorching desert', color: '#c9772a', hat: 0xe8d08a, body: 0xb88a4a },
+        jungle: { top: '#2f7a4a', bot: '#bfe6b8', fog: 0x9ccaa0, fd: 0.03, hemi: 0xd8ffd0, grd: 0x1f4a2a, ground: 0x2f5f2a, tree: 'palm', col: 0, n: 16, rain: 0xcfe8ff, label: 'through a steamy jungle', color: '#2f9a4a', hat: 0x2f6a2a, body: 0x3a6a3a },
+        summit: { top: '#3a6ad0', bot: '#d8e8ff', fog: 0xdce8ff, fd: 0.016, hemi: 0xeaf2ff, grd: 0x7a8aa0, ground: 0xdde6ee, tree: 'rock', col: 0x8a8f99, n: 12, snow: 0xffffff, label: 'up a mountain summit', color: '#d8553a', hat: 0xffc83a, body: 0xd8553a },
+        canyon: { top: '#d9774a', bot: '#ffd9a0', fog: 0xeab482, fd: 0.014, hemi: 0xffd8b0, grd: 0x7a3a22, ground: 0xc4663a, tree: 'mesa', col: 0xa4502e, n: 9, dust: 0xe0a070, label: 'through a red rock canyon', color: '#6a4ae0', hat: 0x8a3a22, body: 0x6a4ae0 },
+        swamp: { top: '#4a5a3a', bot: '#a8b890', fog: 0x8a9a78, fd: 0.035, hemi: 0xcfe0b0, grd: 0x2a3a22, ground: 0x4a5a30, tree: 'cypress', col: 0x3a4a2a, n: 14, label: 'wading a misty swamp', color: '#7a8a2a', hat: 0x6a7a2a, body: 0x6a7a3a },
+        farm: { top: '#5ab0f0', bot: '#fff2c8', fog: 0xf0f0d0, fd: 0.01, hemi: 0xfff6d8, grd: 0x6a8a3a, ground: 0xd8b84a, tree: 'wheat', col: 0xe8c850, n: 70, label: 'along a golden wheat field', color: '#d8a02a', hat: 0xd8c27a, body: 0x4a6aa8 },
+        dock: { top: '#7a8ab0', bot: '#d8dde8', fog: 0xc0c8d8, fd: 0.022, hemi: 0xdfe6f4, grd: 0x4a5a6a, ground: 0x6a7480, tree: 'crate', col: 0x9a6a3a, n: 12, rain: 0xcfe0f4, label: 'on a foggy harbor dock', color: '#2a6ab0', hat: 0xe8b82a, body: 0xe8b82a },
+        tunnel: { top: '#0a0c14', bot: '#1a2030', fog: 0x10141f, fd: 0.03, hemi: 0x8aa0d0, grd: 0x1a1a22, ground: 0x2a2c34, tree: 'pillar', col: 0x4a4e58, n: 12, label: 'through an old subway tunnel', color: '#d8d83a', hat: 0xe8e8ee, body: 0x3a3e4a },
+        arctic: { top: '#a8c8ec', bot: '#f2f8ff', fog: 0xeaf4ff, fd: 0.02, hemi: 0xeaf4ff, grd: 0x88a8c8, ground: 0xd6e8f6, tree: 'ice', col: 0xaed8f0, n: 12, snow: 0xffffff, label: 'across arctic ice', color: '#e8505a', hat: 0x2a4a8a, body: 0xe8505a },
+        bamboo: { top: '#6fb86a', bot: '#e8f8d0', fog: 0xcfe8c0, fd: 0.022, hemi: 0xeaffd8, grd: 0x4a7a3a, ground: 0x7aa84a, tree: 'bamboo', col: 0x7aba3a, n: 30, label: 'through a bamboo forest', color: '#3aa86a', hat: 0xd8c27a, body: 0x5a8a3a },
+        volcano: { top: '#2a1418', bot: '#e8603a', fog: 0x5a2a22, fd: 0.02, hemi: 0xffb080, grd: 0x3a1a12, ground: 0x2a2222, tree: 'rock', col: 0x3a2a2a, n: 12, ember: 0xff7a2a, label: 'past a rumbling volcano', color: '#e86a2a', hat: 0xe8e8ee, body: 0x4a4e58 },
+        autumn: { top: '#7aa8d8', bot: '#fbe6c0', fog: 0xf0d8b0, fd: 0.014, hemi: 0xffe8c8, grd: 0x8a5a2a, ground: 0xb86a2e, tree: 'maple', col: 0xe0822a, n: 16, leaves: 0xe8742a, label: 'through crunchy autumn leaves', color: '#b83a2a', hat: 0xb83a2a, body: 0x8a4a2a },
+        storm: { top: '#2a3040', bot: '#6a7488', fog: 0x56607a, fd: 0.024, hemi: 0xaab4d0, grd: 0x2a3a2a, ground: 0x3a4a34, tree: 'pine', col: 0x2a4a2a, n: 14, rain: 0xcfe0ff, label: 'through a howling thunderstorm', color: '#e8d02a', hat: 0xe8d02a, body: 0xe8d02a },
+      };
+      Object.keys(GEN).forEach(k => {
+        const c = GEN[k]; LABEL[k] = c.label;
+        ENV[k] = () => {
+          const sc = skyBg(c.top, c.bot, c.fog, c.fd); lights(sc, c.hemi, c.grd, 0xfff0d0, k === 'tunnel' ? 0.8 : 2); ground(sc, c.ground); M(sc, bx(90, 0.04, 3), k === 'swamp' ? 0x3a4a2a : 0x00000000 + (c.ground ^ 0x181818), 0, 0.03, 0.2);
+          for (let i = 0; i < c.n; i++) {
+            const x = R(-27, 27), z = R(-17, -4), h = R(2, 6);
+            switch (c.tree) {
+              case 'cactus': M(sc, cyl(0.25, 0.3, h * 0.8), c.col, x, h * 0.4, z); M(sc, cyl(0.15, 0.15, 1.2), c.col, x + 0.5, h * 0.5, z); break;
+              case 'palm': palm(sc, x, z, h + 2); break;
+              case 'rock': M(sc, cone(R(1.2, 3), h * 1.4), c.col, x, h * 0.7, z - 4); break;
+              case 'mesa': M(sc, cyl(R(1.5, 3), R(2, 3.6), h * 1.6, 7), c.col, x, h * 0.8, z - 3); break;
+              case 'cypress': M(sc, cyl(0.3, 0.5, h), c.col, x, h / 2, z); M(sc, sph(1.3), 0x5a6a3a, x, h, z, { s: [1.4, 0.6, 1.4] }); break;
+              case 'wheat': M(sc, bx(0.06, R(0.9, 1.4), 0.06), c.col, R(-26, 26), 0.6, R(-5.5, -1.8)); break;
+              case 'crate': M(sc, bx(1.4, 1.2, 1.4), c.col, x, 0.6, z + 6, { rot: [0, R(0, 3), 0] }); break;
+              case 'pillar': M(sc, bx(0.6, 6, 0.6), c.col, -26 + i * 4.6, 3, -3.4); M(sc, bx(0.1, 0.3, 0.1), 0xffd070, -26 + i * 4.6, 5.4, -2.9).material = new THREE.MeshBasicMaterial({ color: 0xffd070 }); break;
+              case 'ice': M(sc, cone(R(0.6, 1.4), h), c.col, x, h / 2, z); break;
+              case 'bamboo': M(sc, cyl(0.1, 0.1, 9), c.col, x, 4.5, R(-9, -3)); break;
+              case 'maple': M(sc, cyl(0.2, 0.3, h * 0.6), 0x4a2e1a, x, h * 0.3, z); M(sc, sph(h * 0.4), c.col, x, h * 0.8, z); break;
+              default: pine(sc, x, z, h, false);
+            }
+          }
+          if (k === 'volcano') M(sc, cone(14, 16), 0x2e2424, -8, 8, -30);
+          const w = c.snow || c.rain || c.dust || c.ember || c.leaves;
+          return { sc, color: c.color, dress: a => { onHead(a, (h, u) => { hat(h, c.hat, 0.17, 0.1); const body = new THREE.Mesh(bx(0.58, 0.64, 0.32), new THREE.MeshStandardMaterial({ color: c.body, roughness: 0.85 })); body.position.set(0, 0.34, 0); u.add(body); }); },
+            tick: a => { if (!w) return; const down = !!(c.snow || c.rain); for (let i = 0; i < 3; i++) spawn(V(a.x + R(-9, 9), down ? 8 : R(0.3, 3), R(-6, 3)), { color: w, life: 1.6, a: down && c.rain ? 0.05 : 0.14, b: 0.12, v: V(down ? -0.6 : -4, down ? (c.rain ? -12 : -3) : (c.ember ? 1.5 : -0.5), 0), op: c.rain ? 0.5 : 0.85 }); } };
+        };
+      });
       card('Steps', '', 'low'); hideCard();
       mood(2); hit('riser');
       await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
       await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
+      const envPick = [...ENVS, ...Object.keys(GEN)].map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       let n = 0, half = Math.floor(order.length / 2), tt = 0;
       for (const p of order) {
-        const kind = ENVS[(Math.abs(hash(p.id + (D.seed || ''))) + n) % ENVS.length]; n++;
+        const kind = envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp).catch(() => {});
