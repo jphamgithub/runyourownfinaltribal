@@ -1007,7 +1007,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1145,14 +1145,34 @@ export function createFinale(env) {
           tick: (a, dt, t) => { stripes.forEach((s, i) => { s.position.x = -1.9 + ((i * 0.5 - t * 1.6) % 4 + 4) % 4; }); heart.scale.setScalar(0.7 + Math.abs(Math.sin(t * 3.4)) * 0.25); if (Math.random() < 0.05) smoke(V(0.3, 1.9, 0.2), 1); } };
       };
       LABEL.treadmill = 'on a treadmill, eating pie';
+      ENV.kitchen = () => {
+        const sc = skyBg('#ffe9c4', '#fff6e0', 0xf6e8cc, 0.008); lights(sc, 0xfff4dc, 0x8a6a4a, 0xfff0d0, 1.7); ground(sc, 0xc9a878, 40, 30, 0);
+        M(sc, bx(26, 8, 0.3), 0xf2dca4, 0, 4, -6.5); M(sc, bx(0.3, 8, 18), 0xecd49a, -13, 4, 2); M(sc, bx(0.3, 8, 18), 0xecd49a, 13, 4, 2);
+        M(sc, bx(3.4, 2.2, 0.1), 0xa8dcf4, -5, 4.4, -6.3, { m: 0.2 }); M(sc, bx(3.6, 0.12, 0.14), 0xffffff, -5, 3.25, -6.2); for (let i = -1; i <= 1; i += 2) M(sc, bx(0.9, 1.5, 0.05), 0xe86a6a, -5 + i * 2.1, 4.4, -6.2);
+        M(sc, bx(2.2, 4.4, 1.6), 0xf0f0f0, 7, 2.2, -5.4); M(sc, bx(0.08, 1.2, 0.08), 0x777c88, 6.0, 2.8, -4.55); for (let i = 0; i < 4; i++) M(sc, bx(0.9, 0.7, 0.04), [0xff7a7a, 0xffd24a, 0x7acd7a, 0x7ab4ff][i], 6.6 + (i % 2) * 0.55, 3.2 + Math.floor(i / 2) * 0.55, -4.55);
+        M(sc, bx(8, 1.3, 1.2), 0xd8b684, -1.5, 0.65, -5.7); M(sc, bx(8.2, 0.12, 1.3), 0x6a5a48, -1.5, 1.36, -5.7); M(sc, cyl(0.35, 0.3, 0.5, 12), 0xb04a2a, -3.5, 1.65, -5.7); M(sc, cyl(0.25, 0.25, 0.28, 12), 0xe8e8e0, -0.6, 1.5, -5.7);
+        M(sc, bx(3.1, 0.14, 1.9), 0x9a6a3a, 0, 1.08, 0); for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(sc, bx(0.14, 1.04, 0.14), 0x7a5028, sx * 1.4, 0.52, sz * 0.8);
+        M(sc, cyl(0.45, 0.45, 0.03, 18), 0xfbfbf4, 0, 1.17, 0); M(sc, cyl(0.32, 0.4, 0.4, 12), 0xd8452a, 0.6, 1.38, 0.2); M(sc, sph(0.14, 8, 6), 0xffd24a, 0.55, 1.65, 0.2);
+        for (const [cx, cz] of [[-1, -1.3], [1, -1.3], [-1.9, 0], [1.9, 0]]) { M(sc, bx(0.7, 0.1, 0.7), 0xc08a5a, cx, 0.62, cz); M(sc, bx(0.7, 0.8, 0.1), 0xc08a5a, cx, 1.05, cz - (cz ? 0.3 : 0)); for (const dx of [-0.28, 0.28]) M(sc, bx(0.08, 0.6, 0.08), 0x8a5a30, cx + dx, 0.3, cz + 0.28); }
+        M(sc, bx(5.5, 0.03, 4.2), 0xe8d8c0, 0, 0.03, 0.2); for (let i = 0; i < 5; i++) M(sc, bx(0.6, 0.05, 0.6), i % 2 ? 0xe86a6a : 0xf6f0e0, -6 + i * 3, 0.04, 4);
+        const clk = M(sc, cyl(0.45, 0.45, 0.06, 20), 0xffffff, 1.5, 5.8, -6.3, { rot: [Math.PI / 2, 0, 0] }); const hand = M(sc, bx(0.04, 0.34, 0.02), 0x222222, 1.5, 5.9, -6.25);
+        return { sc, still: true, color: '#c9528a', label: 'doing laps around the kitchen table, limping',
+          cam: () => ({ p: V(Math.sin(T * 0.25) * 2.6, 3.0, 7.2), l: V(0, 1.2, 0), fov: 52 }),
+          dress: a => { onHead(a, (h, u) => { const cur = new THREE.Mesh(sph(0.075, 8, 6), new THREE.MeshStandardMaterial({ color: 0xe8e8ee })); for (let i = 0; i < 5; i++) { const c = cur.clone(); c.position.set(-0.14 + i * 0.07, 0.15, 0.05); h.add(c); } const ap = new THREE.Mesh(bx(0.5, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: 0xfff0f6, roughness: 0.9 })); ap.position.set(0, 0.34, 0.01); u.add(ap); });
+            let th = 0, last = null; a.drive = 0; a.mv = 1; frame(() => { if (!a.av.visible) return true; if (last == null) last = T; const dt = Math.min(0.05, T - last); last = T; th += dt * 0.8; const cx = 2.6, cz = 1.9;
+              a.x = Math.cos(th) * cx; a.z = Math.sin(th) * cz; const vx = -Math.sin(th) * cx, vz = Math.cos(th) * cz; a.yaw = Math.atan2(vx, vz); a.step += dt * 4.2; const s = Math.sin(a.step), dip = Math.max(0, -s);
+              a.leg = [s * 0.65, -s * 0.2 - 0.12]; a.bounce = -dip * 0.1; a.roll = -0.11 + Math.sin(a.step) * 0.05; a.pitch = 0.12; a.pose({ lx: 0.15, rx: -0.5, lz: 0.2, rz: -1.0 }); return false; }); },
+          tick: (a, dt, t) => { hand.rotation.z = -t * 0.4; if (Math.random() < 0.04) spawn(V(a.x + 0.1, a.gy + 1.9, a.z), { color: 0x9fd8ff, life: 0.8, a: 0.05, b: 0.08, v: V(0, -0.4, 0), op: 0.8 }); } };
+      };
+      LABEL.kitchen = 'doing laps around the kitchen table, limping';
       card('Steps', '', 'low'); hideCard();
       const introBeat = async () => { go(skyBg('#101828', '#1c2840', 0x101828, 0.02)); mood(2); hit('riser'); await fadeTo('#000', 0, 0.3);
         await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
         await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush(); await fadeTo('#000', 1, 0.3); };
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0; const half = Math.floor(order.length / 2), kinds = {};
-      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : envPick[n % envPick.length]; n++; });
+      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : envPick[n % envPick.length]; n++; });
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
@@ -1161,7 +1181,7 @@ export function createFinale(env) {
         const hunch = HUNCH.has(kind); if (hunch) { a.pitch = 0.55; a.pose({ lx: -1.25, rx: -1.35, lz: 0.55, rz: -0.55 }); frame(() => { if (!live.on) return true; a.roll = Math.sin(T * 5.5) * 0.07; a.pitch = 0.5 + Math.sin(T * 3.1) * 0.07; a.bounce = -0.12; }); }
         a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still) a.walk(7.5, 0, sp * (hunch ? 0.6 : 0.74)).catch(() => {});
         frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
-        if (e.still) shot(() => ({ p: V(4.5 + Math.sin(T * 0.5) * 1.5, 1.7, 5.6), l: V(0, 1.4, 0), fov: 46 }), { cut: true, rate: 7 }); else shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
+        if (e.cam) shot(() => e.cam(a), { cut: true, rate: 7 }); else if (e.still) shot(() => ({ p: V(4.5 + Math.sin(T * 0.5) * 1.5, 1.7, 5.6), l: V(0, 1.4, 0), fov: 46 }), { cut: true, rate: 7 }); else shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
         const dur = 4.8;
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
