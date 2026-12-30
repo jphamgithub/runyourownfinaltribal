@@ -2390,7 +2390,7 @@ export function createFinale(env) {
         // credits: the camera goes to each person in turn, with "Thank you", their name and any parting words
         {
           const names = [{ n: D.name || 'Final Tribal', s: 'A season of' }];
-          const jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim(), id: j.id })), fn = D.cast.filter(c => !isWin(c.id)).map(c => ({ n: c.name, s: 'Thank you', id: c.id }));
+          const NOPARTING = 'I have no parting words. I\u2019m me. Is that enough?', jr = jurors.map(j => ({ n: j.name, s: 'Thank you', m: (j.words || '').trim() || NOPARTING, id: j.id })), fn = D.cast.filter(c => !isWin(c.id)).map(c => { const fd0 = fdOf(c.id); return { n: c.name, s: 'Thank you', m: ((fd0 && fd0.parting) || c.parting || c.words || '').trim() || NOPARTING, id: c.id }; });
           const winCards = wins.map(l => ({ n: l.name, s: tie ? 'One of your Sole Survivors' : 'Your Sole Survivor', id: l.id }));
           const cards = [...names, ...jr, ...fn, ...winCards, { n: 'Every single step', s: 'Made possible by' }, { n: 'Jim Post', s: 'Hosted by' }];
           const dur = cards.length > 14 ? 1.7 : 2.3, durOf = cd => cd.m ? Math.min(11, Math.max(dur, 1.6 + cd.m.length * 0.055)) : dur;
