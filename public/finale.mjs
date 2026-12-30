@@ -1007,7 +1007,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1165,14 +1165,63 @@ export function createFinale(env) {
           tick: (a, dt, t) => { hand.rotation.z = -t * 0.4; if (Math.random() < 0.04) spawn(V(a.x + 0.1, a.gy + 1.9, a.z), { color: 0x9fd8ff, life: 0.8, a: 0.05, b: 0.08, v: V(0, -0.4, 0), op: 0.8 }); } };
       };
       LABEL.kitchen = 'doing laps around the kitchen table, limping';
+      ENV.hospital = () => {
+        const sc = skyBg('#1c2a30', '#2c3e44', 0x24343a, 0.01); lights(sc, 0xf2fffb, 0x6a8a86, 0xffffff, 1.5); ground(sc, 0xdde7e6, 60, 14, -1);
+        for (let i = -12; i < 12; i++) M(sc, bx(1.4, 0.02, 12), i % 2 ? 0xcfdad9 : 0xe8f0ee, i * 1.4, 0.02, -1);
+        M(sc, bx(60, 6, 0.3), 0xb8dcd6, 0, 3, -4.2); M(sc, bx(60, 0.3, 14), 0xeef3f2, 0, 6, -1); M(sc, bx(60, 1.2, 0.34), 0x4a9a8a, 0, 0.9, -4.0);
+        for (let i = -4; i <= 4; i++) { M(sc, bx(1.5, 3.2, 0.12), i % 2 ? 0x8ec8d8 : 0xe8d8a8, i * 4.5, 1.6, -4.0); M(sc, bx(0.5, 0.5, 0.04), 0xcfe8f4, i * 4.5, 2.3, -3.92); M(sc, bx(0.9, 0.3, 0.04), 0xffffff, i * 4.5, 3.5, -3.95); }
+        for (let i = -6; i <= 6; i++) { const l = M(sc, bx(1.6, 0.06, 0.7), 0xffffff, i * 3.6, 5.8, -1); l.material = new THREE.MeshBasicMaterial({ color: 0xf6fffb }); }
+        M(sc, bx(60, 0.1, 0.12), 0xaab6b4, 0, 1.2, -3.8); M(sc, bx(2.6, 0.3, 1.0), 0xf4f4f4, 9, 0.95, -2.4); M(sc, bx(0.16, 0.9, 0.16), 0x888e99, 8.2, 0.45, -2.4); M(sc, bx(0.16, 0.9, 0.16), 0x888e99, 9.8, 0.45, -2.4);
+        const cross = M(sc, bx(0.9, 0.3, 0.05), 0x2fb86a, -6, 3.3, -3.9), cross2 = M(sc, bx(0.3, 0.9, 0.05), 0x2fb86a, -6, 3.3, -3.9);
+        const chair = new THREE.Group(); sc.add(chair); M(chair, bx(0.7, 0.08, 0.62), 0x22262e, 0, 0.58, 0); M(chair, bx(0.06, 0.75, 0.62), 0x22262e, -0.34, 0.95, 0); M(chair, bx(0.4, 0.05, 0.4), 0x888e99, 0.5, 0.22, 0);
+        for (const s of [-0.42, 0.42]) { M(chair, bx(0.5, 0.05, 0.05), 0x888e99, 0.0, 0.82, s); }
+        const wheels = []; for (const s of [-1, 1]) { const w = new THREE.Group(); M(w, new THREE.TorusGeometry(0.4, 0.035, 8, 22), 0x15171c, 0, 0, 0); M(w, bx(0.8, 0.03, 0.03), 0x888e99, 0, 0, 0); M(w, bx(0.03, 0.8, 0.03), 0x888e99, 0, 0, 0); w.position.set(-0.1, 0.4, s * 0.45); chair.add(w); wheels.push(w); M(chair, cyl(0.1, 0.1, 0.05), 0x15171c, 0.55, 0.1, s * 0.3, { rot: [Math.PI / 2, 0, 0] }); }
+        M(chair, cyl(0.025, 0.025, 1.9), 0xc8ced8, -0.35, 1.0, 0.5); const bag = M(chair, bx(0.16, 0.28, 0.06), 0xdff4ff, -0.35, 1.8, 0.5); bag.material.transparent = true; bag.material.opacity = 0.8;
+        return { sc, still: true, color: '#d86aa8', label: 'wheeling the hospital hall: broken ribs, broken foot, steps in',
+          cam: a => ({ p: V(a.x * 0.6, 1.5, 5.6), l: V(a.x, 1.1, 0), fov: 46 }),
+          dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.165, 0.165, 0.07, 14), new THREE.MeshStandardMaterial({ color: 0xffffff })); hb.position.y = 0.08; h.add(hb); const wrap = new THREE.Mesh(bx(0.64, 0.3, 0.38), new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.9 })); wrap.position.set(0, 0.38, 0); u.add(wrap); const gown = new THREE.Mesh(bx(0.6, 0.62, 0.32), new THREE.MeshStandardMaterial({ color: 0x9fd8e8, roughness: 0.9 })); gown.position.set(0, 0.3, -0.01); u.add(gown); });
+            try { const cast = new THREE.Mesh(bx(0.24, 0.3, 0.34), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast.position.set(0, -0.82, 0.06); a.av.userData.legsG[1].add(cast); const cast2 = new THREE.Mesh(bx(0.2, 0.5, 0.2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast2.position.set(0, -0.5, 0); a.av.userData.legsG[1].add(cast2); } catch (e) { /* rig changed */ }
+            let c0 = null; frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const k = T - c0, x = -7 + k * 3.0; a.x = x; a.z = 0; a.yaw = Math.PI / 2; a.gy = -0.36; a.mv = 0; a.leg = [-1.4, -1.35]; a.bounce = Math.sin(k * 14) * 0.01; const sw = Math.sin(k * 4.6) * 0.55;
+              a.pose({ lx: -0.8 + sw, rx: -0.8 - sw, lz: 0.2, rz: -0.2 }); chair.position.set(x, 0, 0); wheels.forEach(w => { w.rotation.z = -x / 0.4; }); return false; }); },
+          tick: () => {} };
+      };
+      LABEL.hospital = 'wheeling the hospital hall: broken ribs, broken foot, steps in';
+      ENV.sfhill = () => {
+        const sc = skyBg('#7ab4e8', '#f4ead8', 0xe8e6e0, 0.009); lights(sc, 0xfff2dc, 0x8a8a7a, 0xfff0d0, 2.2);
+        const SL = 0.32, gy = x => -SL * x, ang = -Math.atan(SL);
+        const hill = M(sc, bx(46, 0.6, 7), 0x7c7c86, 0, 0, 0, { r: 1 }); hill.rotation.z = ang; hill.position.set(-4, gy(-4) - 0.3, 0);
+        const wk = M(sc, bx(46, 0.5, 2), 0xcfc7b8, -4, gy(-4) - 0.3, -4.6, { r: 1 }); wk.rotation.z = ang;
+        const water = M(sc, bx(160, 0.2, 120), 0x2f78b0, 0, gy(9) - 4.5, -10, { r: 0.3 });
+        const pc = [0xf4c8c0, 0xc8e0f0, 0xf6e0a0, 0xd0e8c4, 0xe8c0e8, 0xf4d8b0];
+        for (let i = 0; i < 8; i++) { const x = -22 + i * 4.2, g = new THREE.Group(); M(g, bx(3.6, 3.6, 3), pc[i % 6], 0, 1.8, 0); M(g, bx(3.9, 0.3, 3.3), 0xffffff, 0, 3.7, 0); M(g, bx(0.8, 1.2, 0.1), 0x7a4a2a, 0, 0.7, 1.55); M(g, bx(0.8, 0.8, 0.1), 0x9fd8f4, -1.1, 2.2, 1.55); M(g, bx(0.8, 0.8, 0.1), 0x9fd8f4, 1.1, 2.2, 1.55); g.position.set(x, gy(x) + 0.1, -7); sc.add(g); }
+        const tcol = 0xd8452a; for (const bxp of [3, 13]) { M(sc, bx(0.9, 16, 0.9), tcol, bxp, gy(9) + 4, -34); M(sc, bx(0.9, 16, 0.9), tcol, bxp + 6, gy(9) + 4, -34); M(sc, bx(7.6, 0.8, 0.8), tcol, bxp + 3, gy(9) + 8, -34); }
+        M(sc, bx(60, 0.5, 1), tcol, 12, gy(9) + 1.5, -34);
+        const pier = M(sc, bx(5, 0.4, 3.6), 0x9a7048, 11.5, gy(9) - 0.1, 0); pier.rotation.z = 0.35;
+        const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff2c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sun.scale.set(30, 30, 1); sun.position.set(-20, 26, -50); sc.add(sun);
+        const bed = new THREE.Group(); sc.add(bed); M(bed, bx(2.3, 0.18, 1.0), 0xc8ced8, 0, 0.55, 0); M(bed, bx(2.1, 0.22, 0.9), 0xf8f8f4, 0, 0.75, 0); M(bed, bx(0.1, 0.7, 1.0), 0xc8ced8, -1.15, 0.9, 0); M(bed, bx(0.1, 0.45, 1.0), 0xc8ced8, 1.15, 0.8, 0);
+        for (const sx of [-0.9, 0.9]) for (const sz of [-0.45, 0.45]) M(bed, cyl(0.16, 0.16, 0.1, 10), 0x15171c, sx, 0.16, sz, { rot: [Math.PI / 2, 0, 0] });
+        M(bed, cyl(0.025, 0.025, 1.8), 0xc8ced8, -0.8, 1.4, 0.55); M(bed, bx(0.16, 0.28, 0.06), 0xdff4ff, -0.8, 2.2, 0.55);
+        return { sc, still: true, color: '#e86a3a', label: 'on a hospital bed, down a San Francisco hill, off the pier',
+          cam: a => { const k = Math.max(-9, Math.min(24, a.x)); return { p: V(k * 0.75 + 1.5, a.gy + 3.0, 9.5), l: V(k + 0.5, Math.max(a.gy, gy(9) - 3) + 1.0, 0), fov: 52 }; },
+          dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.165, 0.165, 0.07, 14), new THREE.MeshStandardMaterial({ color: 0xffffff })); hb.position.y = 0.08; h.add(hb); const gown = new THREE.Mesh(bx(0.6, 0.62, 0.32), new THREE.MeshStandardMaterial({ color: 0x9fd8e8, roughness: 0.9 })); gown.position.set(0, 0.3, -0.01); u.add(gown); });
+            try { const cast = new THREE.Mesh(bx(0.24, 0.5, 0.26), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })); cast.position.set(0, -0.3, 0); a.av.userData.legsG[1].add(cast); } catch (e) { /* rig changed */ }
+            let c0 = null, flying = false, vx = 0, vy = 0, wx = 0, wy = 0, splashed = false, x = -9, yy = gy(-9);
+            frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const dt = 0.016, k = T - c0;
+              if (!flying) { x = -9 + 18 * Math.pow(Math.min(1, k / 2.7), 2); yy = gy(x); bed.rotation.z = ang; if (k >= 2.7) { flying = true; vx = 13.2; vy = 3.4; } }
+              else if (!splashed) { vy -= 9.8 * dt; x += vx * dt; yy += vy * dt; bed.rotation.z = ang + 0.3 * Math.min(1, (k - 2.7) * 0.8); if (yy < gy(9) - 4.2) { splashed = true; sparks(V(x, gy(9) - 4.2, 0), 70, 0xcfeaff, 6); sfx('boom'); smoke(V(x, gy(9) - 4, 0), 8); } }
+              else { yy = gy(9) - 4.2 + Math.sin(T * 3) * 0.1; bed.rotation.z = ang * 0.3 + Math.sin(T * 2) * 0.06; }
+              bed.position.set(x, yy, 0); const br = bed.rotation.z; a.x = x + 0.3 * Math.cos(br) + 0.0; a.z = 0; a.yaw = Math.PI / 2; a.mv = 0; a.pitch = -Math.PI / 2 - br; a.gy = yy + 0.16 + 0.3 * Math.sin(br); a.pose({ lx: 0.05, rx: 0.05, lz: 0.25, rz: -0.25 }); a.leg = [0, 0]; a.bounce = 0; return false; }); },
+          tick: () => {} };
+      };
+      LABEL.sfhill = 'on a hospital bed, down a San Francisco hill, off the pier';
       card('Steps', '', 'low'); hideCard();
       const introBeat = async () => { go(skyBg('#101828', '#1c2840', 0x101828, 0.02)); mood(2); hit('riser'); await fadeTo('#000', 0, 0.3);
         await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
         await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush(); await fadeTo('#000', 1, 0.3); };
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen' && k !== 'hospital' && k !== 'sfhill').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0; const half = Math.floor(order.length / 2), kinds = {};
-      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : envPick[n % envPick.length]; n++; });
+      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
