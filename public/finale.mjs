@@ -1004,7 +1004,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda/i.test(y.name || '') - /amanda/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1113,11 +1113,11 @@ export function createFinale(env) {
       mood(2); hit('riser');
       await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
       await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
-      const envPick = [...ENVS, ...Object.keys(GEN), 'heist'].map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0, half = Math.floor(order.length / 2), tt = 0;
       for (const p of order) {
-        const kind = envPick[n % envPick.length]; n++;
+        const isAm = /amanda/i.test(p.name || ''); const kind = isAm ? 'heist' : envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * 0.74).catch(() => {});
