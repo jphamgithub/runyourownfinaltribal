@@ -1133,8 +1133,10 @@ export function createFinale(env) {
         const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''); const kind = isAm ? 'heist' : isSt ? 'community' : envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
         const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
-        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * 0.74).catch(() => {});
-        const live = { on: true }; frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
+        const live = { on: true }; const HUNCH = new Set(['cold', 'arctic', 'summit', 'storm', 'desert', 'volcano', 'swamp', 'jungle', 'canyon', 'dock', 'night']);
+        const hunch = HUNCH.has(kind); if (hunch) { a.pitch = 0.55; a.pose({ lx: -1.25, rx: -1.35, lz: 0.55, rz: -0.55 }); frame(() => { if (!live.on) return true; a.roll = Math.sin(T * 5.5) * 0.07; a.pitch = 0.5 + Math.sin(T * 3.1) * 0.07; a.bounce = -0.12; }); }
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * (hunch ? 0.6 : 0.74)).catch(() => {});
+        frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
         shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
         const dur = 4.8;
@@ -1188,7 +1190,10 @@ export function createFinale(env) {
       const fins = D.finalists || [], people = [...fins, ...(D.jurors || [])], per = nm => people.find(p => p.name === nm) || null;
       const shuf = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const cases = parts.cases ? fins.filter(f => (f.pitch || '').trim()).slice(0, 4) : [];
-      const qa = []; { const used = new Set(), all = !parts.qa ? [] : shuf((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim()).map(a => ({ q, a }))));
+      const qa = []; { const used = new Set(), all = !parts.qa ? [] : shuf((D.questions || []).flatMap(q => {
+          const targets = q.toId ? fins.filter(x => x.id === q.toId) : fins, real = (q.answers || []).filter(a => (a.text || '').trim());
+          return targets.map(t => { const got = real.find(a => a.finalistId === t.id); return { q, a: got || { finalistId: t.id, name: t.name, text: `I choose not to answer ${q.jurorName || 'you'}. I stand by my game and have no words for you.`, filler: true } }; });
+        }).concat((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim() && !fins.some(x => x.id === a.finalistId)).map(a => ({ q, a })))));
         all.forEach(x => { if (qa.length < 4 && !used.has(x.a.finalistId)) { used.add(x.a.finalistId); qa.push(x); } }); all.forEach(x => { if (qa.length < 4 && !qa.includes(x)) qa.push(x); }); }
       const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim()));
       // confessionals only: everyone in the final gets beach time. Whoever did not write one gets a funny filler and a callout (jury questions are shown elsewhere)
@@ -1202,8 +1207,14 @@ export function createFinale(env) {
       const props = [], P = o => { add(o); props.push(o); return o; }, acts = [], scr = q('fScr'); let nId = 0;
       const lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.4 + 0.5; } });
       const cam = (px, py, pz, lx, ly, lz, fov = 46, rate = 2.4) => shot(() => ({ p: WP(px, py + Math.sin(T * 1.3) * 0.04, pz + Math.cos(T * 0.9) * 0.05), l: WP(lx, ly, lz), fov }), { cut: true, rate });
-      const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); const fit = () => { const over = inn.scrollHeight - sb.clientHeight; inn.style.setProperty('--mv', -(over > 0 ? over + 10 : 0) + 'px'); }; fit(); try { requestAnimationFrame(fit); } catch (e) { /* ignore */ } inn.style.setProperty('--d', Math.max(1, (dur - 1.4) * 0.72) + 's'); };
+      const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); const fit = () => { const over = inn.scrollHeight - sb.clientHeight; inn.style.setProperty('--mv', -(over > 0 ? over + 10 : 0) + 'px'); }; fit(); try { requestAnimationFrame(fit); } catch (e) { /* ignore */ } inn.style.setProperty('--d', Math.max(1, (dur - 1.4) * 0.72) + 's'); scr._drag = { inn, sb, over: () => Math.max(0, inn.scrollHeight - sb.clientHeight + 10), manual: false }; };
       const hideScr = () => { scr.className = 'fscr'; };
+      if (!scr._dragWired) { scr._dragWired = true; let y0 = 0, o0 = 0, down = false;
+        const cur = () => { try { return new DOMMatrixReadOnly(getComputedStyle(scr._drag.inn).transform).m42; } catch (e) { return 0; } };
+        scr.addEventListener('pointerdown', e => { const d = scr._drag; if (!d || d.over() <= 0) return; down = true; y0 = e.clientY; o0 = cur(); d.inn.style.animation = 'none'; d.inn.style.transform = `translateY(${o0}px)`; d.manual = true; try { scr.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } });
+        scr.addEventListener('pointermove', e => { if (!down) return; const d = scr._drag; d.inn.style.transform = `translateY(${Math.max(-d.over(), Math.min(0, o0 + (e.clientY - y0)))}px)`; e.preventDefault(); });
+        const up = () => { down = false; }; scr.addEventListener('pointerup', up); scr.addEventListener('pointercancel', up);
+        scr.addEventListener('wheel', e => { const d = scr._drag; if (!d || d.over() <= 0) return; const c = cur(); d.inn.style.animation = 'none'; d.inn.style.transform = `translateY(${Math.max(-d.over(), Math.min(0, c - e.deltaY))}px)`; d.manual = true; e.preventDefault(); }, { passive: false }); }
       const clip = (t, n = 1100) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };   // very long writing is trimmed so the show still ends
       const rd = t => clamp(3.5 + String(t || '').length / 20, 5, 42);   // reading time that fits the length (about 24 letters a second)
       const tallOf = t => (String(t || '').length > 260 ? ' tall' : '');
