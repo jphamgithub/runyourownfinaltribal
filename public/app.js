@@ -2032,7 +2032,7 @@ function renderDock() {
     if (!me.voted && !S.season.endedAt && !S.revealed) b.push(['Just watch', 'towatch', 'ghost']);
     const mine = S.questions.find(q => q.jurorId === me.id);
     b.push([mine ? 'Jury questions' : 'Ask the ' + FN() + '', 'questions', 'ghost']);
-    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? (S.season.stage === 'writing' ? 'Writing stage. Finalists are writing and jurors can send a question (More menu). The host unlocks the cases soon.' : S.season.stage === 'cases' ? 'The cases are open. Read them now. Voting opens soon.' : 'Voting is closed.') : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote.' : '';
+    hint = me.voted && me.votesLeft > 0 && S.votingOpen ? 'You hold the idol — you can cast one more vote.' : me.voted ? (me.canChange ? 'Your vote is in the urn — you can change it until the host locks the vote.' : 'Your vote is locked in the urn.') : !S.votingOpen ? (S.season.stage === 'writing' ? 'Writing stage. Finalists are writing and jurors can send a question (More menu). The host unlocks the cases soon.' : S.season.stage === 'cases' ? 'The cases are open. Read them now. Voting opens soon.' : 'Voting is closed.') : view === 'jury' ? 'Tap any plaque to read that finalist\'s case. When you\'re sure, tap Ready to vote. You can rewatch the cases any time: tap the stage.' : (S.votingOpen && S.season.casesShown ? 'Tap the cases stage any time to watch the cases again.' : '');
   }
   if (me && me.role !== 'jury' && view !== 'orbit' && view !== 'intro') b.push(['Overview', 'overview', 'ghost']);
   if (me && me.isHost && me.role && S.season && !S.season.endedAt && !S.revealed) b.push(['Change my seat', 'seat', 'ghost']);
@@ -2601,6 +2601,7 @@ function openVote(change = false) {
           <button class="btn ghost sm" id="undo">Undo</button><button class="btn ghost sm" id="clr">Clear</button></div>
         <label class="official">Official vote<select id="pick"><option value="">Choose a finalist…</option>${S.finalists.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>
         <p class="note">You can change your vote until the host locks the vote. Votes stay sealed until the host reads them.</p>
+        ${S.season.casesShown ? '<button class="btn ghost sm" id="rewatch" type="button">🎬 Need a refresher? Watch the cases again</button>' : ''}
         <p class="err" role="alert"></p>
         <button class="btn big" id="cast" disabled>Cast my vote</button>
       </div>
@@ -2629,6 +2630,7 @@ function openVote(change = false) {
   cv.onpointerup = cv.onpointercancel = () => { if (cur) { cur = null; redraw(); } };
   sheet.querySelectorAll('.ink').forEach(b => { b.onclick = () => { ink = b.dataset.c; sheet.querySelectorAll('.ink').forEach(x => x.classList.toggle('on', x === b)); }; });
   sheet.querySelectorAll('.seg button').forEach(b => { b.onclick = () => { size = +b.dataset.s; sheet.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b)); }; });
+  { const rw = sheet.querySelector('#rewatch'); if (rw) rw.onclick = () => { voted = true; closeModal(); playCases(); }; }
   $('#undo', sheet).onclick = () => { strokes.pop(); redraw(); check(); };
   $('#clr', sheet).onclick = () => { strokes = []; redraw(); check(); };
   pick.onchange = check;
