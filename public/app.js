@@ -509,7 +509,7 @@ function buildJuryBench(n) {
 }
 
 // ---- the totem pole in front of the host: always says what the player in front of it should do next ----
-let tickTotemN = -1;
+let tickTotemN = -1, pendingCases = location.hash === '#cases';
 function nextStep() {
   const s = S && S.season, me = S && S.me; if (!s || !me) return null;
   const sid = s.id, seen = pref.get('ryo-cases-seen-' + sid) === '1', role = me.role, RJ = (S.jurors || []).filter(j => !j.bot), vtd = RJ.filter(j => j.voted).length;
@@ -1911,6 +1911,7 @@ function animate(t, dt) {
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
   { const need = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && pref.get('ryo-cases-seen-' + S.season.id) !== '1') && !cineOn;
     stageCall.visible = need;
+    if (pendingCases && S && S.season && S.me && !(S.season.endedAt && false)) { pendingCases = false; try { if (S.season.casesShown && S.finalists.length) playCases(); else toast('The cases are not open yet. Check back after the host opens them.'); } catch (e) { /* ignore */ } }
     if (((t * 2) | 0) !== tickTotemN) { tickTotemN = (t * 2) | 0; try { paintTotem(); } catch (e) { /* ignore */ } }
     { const me = S && S.me, seenC = !!(S && S.season && pref.get('ryo-cases-seen-' + S.season.id) === '1'), isJ = !!(me && me.role === 'jury'),
         bneed = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && me && seenC && (isJ ? !me.voted : pref.get('ryo-booth-tapped-' + S.season.id) !== '1')) && !cineOn;
@@ -3268,7 +3269,7 @@ function openAnb() {
 hub.onclick = e => { const b = e.target.closest('[data-go]'); if (b) (b.dataset.go === 'ops' ? enterOps : b.dataset.go === 'range' ? enterRange : b.dataset.go === 'words' ? enterWords : b.dataset.go === 'chess' ? enterChess : b.dataset.go === 'polish' ? enterPolish : b.dataset.go === 'rush' ? enterRush : b.dataset.go === 'bag' ? enterBag : b.dataset.go === 'zone' ? enterZone : b.dataset.go === 'romeo' ? enterRomeo : b.dataset.go === 'clip' ? enterClip : b.dataset.go === 'shave' ? enterShave : b.dataset.go === 'sim' ? enterSim : b.dataset.go === 'steps' ? enterSteps : enterTribal)(); };
 menuBtn.onclick = showHub;
 if (HUB_ON) { const inv = /^#ops=([A-Za-z]{4})$/.exec(location.hash); if (inv) setTimeout(() => enterOps(inv[1].toUpperCase()), 0); }   // an invite link opens straight into Pocket Ops
-if (HUB_ON && (location.hash.includes('skip') || location.search)) { kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
+if (HUB_ON && (location.hash.includes('skip') || location.hash === '#cases' || location.search)) { kit.attach(document.body, { top: 96, right: 8, music: 'tribal' }); hubOpen = false; hub.classList.add('gone'); menuBtn.hidden = false; }
 const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmtN = n => Number(n).toLocaleString();
 function sampleSteps(v) {   // preview only: show what a connected account looks like
