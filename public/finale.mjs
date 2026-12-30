@@ -1396,12 +1396,12 @@ export function createFinale(env) {
         sfx('whoosh');
         await jim('Somewhere on this road, not everyone makes it.', 2.8); hush();
         let cur = null, camMode = 0;
-        const camFor = () => { const v = cur; if (!v) { const z = avgZ(); return { p: V(0, 2.1, z + 11), l: V(0, 2.7, z - 7), fov: 54 }; } const m = camMode % 5; const lx = v.x, lz = v.z, ly = Math.max(1.2, v.gy + 1.3);
-          if (m === 0) return { p: V(lx + 1.5, 1.8, lz + 7.5), l: V(lx, ly, lz), fov: 48 };
-          if (m === 1) return { p: V(lx + 8, 2.4, lz + 1.5), l: V(lx, ly, lz), fov: 50 };
-          if (m === 2) return { p: V(lx - 2, 0.5, lz + 5), l: V(lx, ly + 0.8, lz), fov: 58 };
+        const camFor = () => { const v = cur; if (!v) { const z = avgZ(); return { p: V(0, 2.1, z + 11), l: V(0, 2.7, z - 7), fov: 54 }; } const m = camMode % 5; const lx = v.x, lz = v.z, ly = Math.max(0.6, v.gy + 1.1);
+          if (m === 0) return { p: V(lx + 1.5, 3.2, lz + 7.5), l: V(lx, ly, lz), fov: 48 };
+          if (m === 1) return { p: V(lx + 8, 3.6, lz + 1.5), l: V(lx, ly, lz), fov: 50 };
+          if (m === 2) return { p: V(lx - 2, 2.6, lz + 5), l: V(lx, ly, lz), fov: 58 };
           if (m === 3) return { p: V(lx + 3, 9, lz + 7), l: V(lx, ly, lz), fov: 52 };
-          return { p: V(lx + Math.cos(T * 0.9) * 7, 2.6, lz + Math.sin(T * 0.9) * 7), l: V(lx, ly, lz), fov: 50 }; };
+          return { p: V(lx + Math.cos(T * 0.9) * 7, 3.4, lz + Math.sin(T * 0.9) * 7), l: V(lx, ly, lz), fov: 50 }; };
         shot(camFor, { rate: 4 });
         const queue = [...RA];
         for (let i = 0; i < queue.length; i++) {
