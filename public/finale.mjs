@@ -1254,8 +1254,8 @@ export function createFinale(env) {
         scr.addEventListener('pointermove', e => { if (!down) return; const d = scr._drag; d.inn.style.transform = `translateY(${Math.max(-d.over(), Math.min(0, o0 + (e.clientY - y0)))}px)`; e.preventDefault(); });
         const up = () => { down = false; }; scr.addEventListener('pointerup', up); scr.addEventListener('pointercancel', up);
         scr.addEventListener('wheel', e => { const d = scr._drag; if (!d || d.over() <= 0) return; const c = cur(); d.inn.style.animation = 'none'; d.inn.style.transform = `translateY(${Math.max(-d.over(), Math.min(0, c - e.deltaY))}px)`; d.manual = true; e.preventDefault(); }, { passive: false }); }
-      const clip = (t, n = 1100) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };   // very long writing is trimmed so the show still ends
-      const rd = t => clamp(3.5 + String(t || '').length / 20, 5, 42);   // reading time that fits the length (about 24 letters a second)
+      const clip = (t, n = 100000) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };   // very long writing is trimmed so the show still ends
+      const rd = t => clamp(3.5 + String(t || '').length / 20, 5, 150);   // reading time that fits the length (about 24 letters a second)
       const tallOf = t => (String(t || '').length > 260 ? ' tall' : '');
       const mkp = (p, x, z, gy) => { const a = makeActor('pre' + (nId++), p && p.color || '#ff8a3a', p && p.look || null, C.x + x, C.z + z, gy, 0); acts.push(a); return a; };
       const babble = a => { let on = true; frame(() => { const k = T * 9; a.pose({ lx: -0.5 + Math.sin(k) * 0.55, rx: -0.5 + Math.sin(k + 2) * 0.55, lz: 0.3, rz: -0.3 }); a.yaw = Math.sin(T * 2.3) * 0.22; a.bounce = Math.abs(Math.sin(k)) * 0.04; return !on; }); return () => { on = false; a.pose(null); a.yaw = 0; a.bounce = 0; }; };
