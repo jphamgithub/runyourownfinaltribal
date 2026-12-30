@@ -63,6 +63,11 @@ button,select,input,textarea{font:inherit;color:inherit}
 .nametag em{font-style:normal;color:var(--ember);font-size:12px;margin-left:6px}
 .booth-tag small{display:block;font:600 11px system-ui,sans-serif;color:#f1e6d2;opacity:.85;letter-spacing:.02em}
 .booth-tag{font-family:Cinzel,serif;font-size:15px;color:var(--ember);text-shadow:0 1px 6px #000;pointer-events:none}
+button.booth-tag{pointer-events:auto;cursor:pointer;background:rgba(20,12,6,.55);border:1px solid rgba(255,211,106,.45);border-radius:14px;padding:4px 12px}
+.tag.totem-tag{font-family:Cinzel,serif;font-size:15px;color:#2a1608;background:linear-gradient(#ffe08a,#f0b43c);border:2px solid #fff3c4;border-radius:14px;padding:7px 14px;box-shadow:0 0 18px rgba(255,200,80,.75),0 3px 10px #000;font-weight:800;pointer-events:auto;cursor:pointer;text-align:center;animation:totemPulse 1.6s ease-in-out infinite}
+.tag.totem-tag small{display:block;font:700 11px system-ui,sans-serif;color:#4a2c10;letter-spacing:.03em;margin-top:2px}
+.tag.totem-tag.wait{background:linear-gradient(#e8dcc0,#bfae86);box-shadow:0 3px 10px #000;animation:none}
+@keyframes totemPulse{50%{transform-origin:50% 100%;filter:brightness(1.18)}}
 
 /* modal */
 .modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(3,4,6,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);z-index:50;padding:12px}

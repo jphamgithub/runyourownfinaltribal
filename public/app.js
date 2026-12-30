@@ -507,10 +507,40 @@ function buildJuryBench(n) {
   window.__stageAnchor = anchor;
   const sh = new THREE.Mesh(new THREE.BoxGeometry(6.6, 4.4, 4), new THREE.MeshBasicMaterial({ visible: false })); sh.position.set(STAGE.x, 2.2, STAGE.z); scene.add(sh); stageHit = sh;
 }
+
+// ---- the totem pole in front of the host: always says what the player in front of it should do next ----
+let tickTotemN = -1;
+function nextStep() {
+  const s = S && S.season, me = S && S.me; if (!s || !me) return null;
+  const sid = s.id, seen = pref.get('ryo-cases-seen-' + sid) === '1', role = me.role, RJ = (S.jurors || []).filter(j => !j.bot), vtd = RJ.filter(j => j.voted).length;
+  const watch = () => ({ t: 'Watch the cases', sub: 'Tap here: montage, cases and jury Q&A', go: () => tapStage() });
+  if (s.endedAt) return { t: seenResults() ? 'Season highlights' : 'Watch the finale', sub: 'The vote is over', go: () => (seenResults() ? openHighlights() : openReveal()) };
+  if (S.revealed) return { t: 'Read the votes', sub: 'Tap here', go: () => openReveal() };
+  if (S.votingOpen) {
+    if (!seen) return watch();
+    if (role === 'jury') return me.voted ? { t: 'Your vote is in', sub: `${vtd} of ${RJ.length} jurors voted${me.canChange ? ' · tap to change yours' : ''}`, go: me.canChange ? () => startVote(true) : null, wait: !me.canChange } : { t: 'Now cast your vote', sub: 'Tap here to walk to the booth', go: () => startVote() };
+    return { t: 'The jury is voting', sub: `${vtd} of ${RJ.length} votes in · tap to rewatch the cases`, go: () => tapStage(), wait: true };
+  }
+  if (S.season.casesShown && s.stage === 'cases') {
+    if (!seen) return watch();
+    return role === 'jury' ? { t: 'Cases watched', sub: 'Voting opens soon · tap to rewatch', go: () => tapStage(), wait: true } : (me.isHost ? { t: 'Open voting', sub: 'Tap here, then Open voting', go: () => openAnnounce() } : { t: 'Cases watched', sub: 'Waiting for the host to open voting', go: () => tapStage(), wait: true });
+  }
+  if (me.isHost) return { t: 'Unlock the cases', sub: 'When the finalists are done writing', go: () => openAnnounce() };
+  if (role === 'finalist') return { t: 'Write your case', sub: 'Tap here', go: () => openPitchEditor() };
+  if (role === 'jury') return { t: 'Send a question', sub: 'Tap here to ask the finalists', go: () => openQuestions() };
+  return { t: 'Choose your seat', sub: 'Tap here', go: () => openSeat() };
+}
+function paintTotem() {
+  const a = window.__totemAnchor; if (!a) return;
+  const n = nextStep();
+  if (!n) { const L = labels.get('totem'); if (L) { L.el.remove(); labels.delete('totem'); } return; }
+  const L = setLabel('totem', a, 0, `NEXT: ${esc(n.t)}<small>${esc(n.sub)}</small>`, 'totem-tag' + (n.wait ? ' wait' : ''), n.go || (() => toast(n.sub)));
+}
 function paintStageTag() {
   const a = window.__stageAnchor; if (!a) return;
   const seen = S && S.season && pref.get('ryo-cases-seen-' + S.season.id) === '1';
   setLabel('stage', a, 0, `Cases stage${seen ? ' ✓' : ''}<small>${S && S.season && S.season.casesShown ? 'Tap to watch the cases' : 'Sealed until the host opens them'}</small>`, 'booth-tag', () => tapStage());
+  try { paintTotem(); } catch (e) { /* ignore */ }
 }
 
 // ---- palms and bushes (instanced) ----
@@ -884,6 +914,15 @@ hostSpot.add(mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.5, 14), std(0x5b3a20)
 const hostMat = mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.04, 20), std(0x7a2f1d), HOST_POS.x, 0.02, HOST_POS.z, false); hostSpot.add(hostMat);
 const hostMan = makeAvatar('theHost', '#c9a46a', null, 'host');
 hostMan.position.set(HOST_POS.x, 0.5, HOST_POS.z); hostMan.lookAt(0, 0.5, -2); scene.add(hostMan);
+const nextTotem = new THREE.Group(); nextTotem.position.set(HOST_POS.x - 2.3, 0, HOST_POS.z - 0.1); scene.add(nextTotem);
+{
+  const wood = std(0x6b4423), cols = [0xd9482b, 0xf0b43c, 0x2f9e6a];
+  nextTotem.add(mesh(new THREE.CylinderGeometry(0.22, 0.28, 3.2, 10), wood, 0, 1.6, 0));
+  cols.forEach((c, i) => { nextTotem.add(mesh(new THREE.BoxGeometry(0.9 - i * 0.12, 0.5, 0.5), std(c), 0, 0.7 + i * 0.85, 0)); nextTotem.add(mesh(new THREE.SphereGeometry(0.09, 8, 6), std(0x111111), -0.17, 0.78 + i * 0.85, 0.26)); nextTotem.add(mesh(new THREE.SphereGeometry(0.09, 8, 6), std(0x111111), 0.17, 0.78 + i * 0.85, 0.26)); });
+  const wing = std(0xd9482b); [-1, 1].forEach(s => nextTotem.add(mesh(new THREE.BoxGeometry(1.1, 0.12, 0.35), wing, s * 0.8, 3.0, 0)));
+  nextTotem.add(mesh(new THREE.ConeGeometry(0.28, 0.5, 4), std(0xffd36a), 0, 3.45, 0));
+  const anchor = new THREE.Object3D(); anchor.position.set(0, 3.9, 0); nextTotem.add(anchor); window.__totemAnchor = anchor;
+}
 const HOST_LINES = [
   'Welcome to Tribal Council. Please keep your hands, feet and alliances inside the circle.',
   'I have seen grown adults cry over a single grain of rice.',
@@ -1872,6 +1911,7 @@ function animate(t, dt) {
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
   { const need = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && pref.get('ryo-cases-seen-' + S.season.id) !== '1') && !cineOn;
     stageCall.visible = need;
+    if (((t * 2) | 0) !== tickTotemN) { tickTotemN = (t * 2) | 0; try { paintTotem(); } catch (e) { /* ignore */ } }
     { const me = S && S.me, seenC = !!(S && S.season && pref.get('ryo-cases-seen-' + S.season.id) === '1'), isJ = !!(me && me.role === 'jury'),
         bneed = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && me && seenC && (isJ ? !me.voted : pref.get('ryo-booth-tapped-' + S.season.id) !== '1')) && !cineOn;
       boothCall.userData.mode !== (isJ ? 'j' : 'w') && (boothCall.userData.mode = isJ ? 'j' : 'w', setBoothSign(isJ));
@@ -3102,6 +3142,7 @@ function openHost() {
     <div class="hrow"><span>Watch the finale with your live data, any time<br><small>Plays on this device only, using your real finalists, jurors, cases, questions and confessions. Votes are made up for the demo. It changes nothing: no results, no vote state, no "seen" flag.</small></span><button class="btn gold sm" id="finDemo">🎬 Play demo</button></div>
     <div class="hrow"><span>Demo a tie (everyone tied wins)<br><small>Same rules: this device only, nothing saved. Two or three finalists get equal votes, and every one of them wins: all shoot the moon, all get a Statue of Liberty, all cash a check.</small></span><button class="btn gold sm" id="finDemoTie">🤝 Play tie demo</button></div>
     <div class="hrow"><span>Step totals for the montage<br><small>Type each player's total steps. The cases stage opens with a quick montage of everyone's steps, with their name and number.</small></span><button class="btn gold sm" id="stepTotals">👟 Enter steps</button></div>
+    <div class="hrow"><span>Reset my lights<br><small>Marks the cases as not watched on this device, so the stage and booth lights come back for you. Handy for testing.</small></span><button class="btn gold sm" id="resetLights">💡 Reset my lights</button></div>
     <div class="hrow"><span>Preview the cases stage<br><small>Plays the cases and the jury's questions and answers right now, even while they are sealed or voting is closed. This device only, nothing saved.</small></span><button class="btn gold sm" id="finDemoCases">🎬 Play cases</button></div>
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
@@ -3114,6 +3155,7 @@ function openHost() {
   sheet.querySelectorAll('[data-hl]').forEach(b => { b.onclick = () => ACTIONS[b.dataset.hl](); });
   sheet.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { hostTab = b.dataset.tab; sheet.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('ghost', x !== b)); sheet.querySelectorAll('.htab').forEach(t => { t.hidden = t.dataset.t !== hostTab; }); }; });
   const again = () => openHost();
+  { const rl = $('#resetLights', sheet); if (rl) rl.onclick = () => { try { pref.set('ryo-cases-seen-' + S.season.id, ''); pref.set('ryo-booth-tapped-' + S.season.id, ''); } catch (e) { /* ignore */ } closeModal(); paintStageTag(); render(); toast('Lights reset. The cases stage is lit up again for you.'); }; }
   const bo = $('#botOff', sheet); if (bo) armed(bo, 'Tap again to remove them', async () => { if (await act(api.host('bots', { on: false }), 'The AI players are gone.')) again(); });
   { const fd = $('#finDemo', sheet); if (fd) fd.onclick = () => { closeModal(); demoFinale(); }; const ft = $('#finDemoTie', sheet); if (ft) ft.onclick = () => { closeModal(); demoFinale(true); }; const sT = $('#stepTotals', sheet); if (sT) sT.onclick = () => openStepTotals(); const fc = $('#finDemoCases', sheet); if (fc) fc.onclick = () => { closeModal(); playCases(true); }; }
   const ba = $('#botAdd', sheet); if (ba) ba.onclick = async () => { if (await act(api.host('bots', { on: true }), 'The AI test players take their seats.')) again(); };
