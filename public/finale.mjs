@@ -1493,6 +1493,29 @@ export function createFinale(env) {
           const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
           const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = !a.filler && Math.random() < 0.3;
           await cs(da * 0.55); if (th && nav.go == null) await toss(act); await cs(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; })); });
+      // jurors who never sent a question still get a moment on stage: a random object, then the bouncer
+      if (parts.qa) {
+        const asked = new Set((D.questions || []).filter(q => (q.text || '').trim()).map(q => q.jurorName));
+        const mute = (D.jurors || []).filter(j => j && j.name && !asked.has(j.name)).slice(0, 6);
+        mute.forEach((j, mi) => beats.push(async () => {
+          if (mi === 0 && qa.length) await jim('And then there were the jurors who had no question at all.', 2.4);
+          else if (mi === 0) await jim('The jury had no questions. Well, one or two of them showed up anyway.', 2.4);
+          const txt = 'I\u2019m too good to ask a question but I\u2019m here for a random object to hit me in head.', dq = rd(txt);
+          say('Jim Post', `${j.name} has a question…`);
+          const a = mkp(j, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
+          const stop = babble(a); showScr(`${j.name} asks`, txt, dq, 'tall'); await cs(dq * 0.6); stop(); hideScr();
+          if (nav.go == null) await toss(a);
+          if (nav.go == null) {
+            const b = mkp({ color: '#16161a', look: { build: 'm', skin: 3, hair: 0, hairColor: 0 } }, -9.2, 0.2, 0.52); b.av.visible = true; b.yaw = Math.PI / 2;
+            say('Jim Post', `${j.name}, no question, no seat. Security!`);
+            await b.walk(C.x - 6.2, C.z + 0.2, 3.2); b.yaw = -Math.PI / 2; let on = true;
+            a.pose({ lx: -2.6, rx: -2.6, lz: 0.3, rz: -0.3 }); a.pitch = -0.35;
+            frame(() => { a.x = b.x + 0.8; a.z = b.z; a.gy = b.gy; a.yaw = b.yaw; a.bounce = 0; return !on; });
+            sfx('whoosh'); await b.walk(C.x - 12.5, C.z + 0.2, 2.4); on = false;
+            a.pose(null); a.pitch = 0;
+          }
+          a.av.visible = false; try { acts.filter(x => x !== a).forEach(x => { x.av.visible = false; }); } catch (e) { /* ignore */ } await cs(0.3); }));
+      }
       beats.unshift(titleBeat); if (parts.pre) beats.unshift(...parts.pre);
       nav.on = opts_.only === 'cases';
       for (let bi = 0; bi < beats.length;) { nav.go = null; if (beats[bi].mont) { if (curScene === MAIN) await fadeTo('#000', 1, 0.25); } else if (curScene !== MAIN) { setScene(null); curScene = MAIN; hostMan.visible = false; await fadeTo('#000', 0, 0.4); } await beats[bi](); hideScr(); const g = nav.go; nav.go = null; bi = g == null ? bi + 1 : Math.max(0, Math.min(beats.length, bi + g)); if (g != null) { hush(); await sleep(0.15); } }
