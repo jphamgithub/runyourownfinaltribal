@@ -1372,10 +1372,9 @@ function playCases(demo = false) {
   const hasPitch = fins.some(f => (f.pitch || '').trim()), hasQA = (S.questions || []).some(q => (q.answers || []).some(a => (a.text || '').trim()));
   if (!fins.length || (!hasPitch && !hasQA)) return toast('No cases or answers to show yet.');
   const sid = S.season.id;
-  if (!demo) { pref.set('ryo-cases-seen-' + sid, '1'); try { paintStageTag(); } catch (e) { /* ignore */ } }
   finale.start({
     seed: sid + '-cases', name: S.season.name, results: [], finalists: fins, jurors: S.jurors || [], questions: S.questions || [], confessions: [], ended: false, steps: (() => { const st = Object.assign({}, S.season.stepTotals || {}); if (demo) [...fins, ...(S.jurors || [])].forEach((p, i) => { if (!(st[p.id] > 0)) st[p.id] = 90000 + ((i * 7919 + 13) % 11) * 31337; }); return st; })(), demoSteps: demo && !Object.keys(S.season.stepTotals || {}).length,
-    onDone: (res, err) => { if (res === 'error') toast('The stage hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.'); else if (!demo) { pref.set('ryo-cases-seen-' + sid, '1'); paintStageTag(); } }
+    onDone: (res, err) => { if (res === 'error') toast('The stage hit a problem' + (err ? ': ' + err : '') + '. Nothing was changed.'); else if (res !== 'skipped' && !demo) { pref.set('ryo-cases-seen-' + sid, '1'); paintStageTag(); } }
   }, { only: 'cases' });
 }
 function tapUrn() {
