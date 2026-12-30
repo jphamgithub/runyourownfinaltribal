@@ -2236,7 +2236,19 @@ function openHostMenu() {
     host ? B('hostc', 'Host controls' + (S.notesOpen ? ` (${S.notesOpen} new)` : ''), S.notesOpen ? 'gold' : 'ghost') : '',
     host && S.notesOpen ? B('talk', `Messages from players (${S.notesOpen})`) : '',
   ].join('');
+  const RJg = S.season ? (S.jurors || []).filter(j => !j.bot) : [], vtd = RJg.filter(j => j.voted).length, fins = S.finalists || [], pit = fins.filter(x => (x.pitch || '').trim()).length;
+  const guide = (() => {
+    if (!host || !S.season) return '';
+    const se = S.season; let ph, steps, btns;
+    if (ended) { ph = 'Phase 4 of 4: results'; steps = ['The vote is closed and the winner is crowned.', 'Everyone can watch the finale and the season highlights from the urn.', 'Start a new vote from the Votes menu when you are ready for another season.']; btns = B('urn', 'Watch the finale', 'gold') + B('announce', 'Share &amp; phases'); }
+    else if (S.revealed) { ph = 'Phase 3 of 4: votes revealed'; steps = ['The votes are ready to be read at the urn.', 'Tap Read the votes to watch them with everyone.', 'When you are happy, open Share &amp; phases and tap Close vote &amp; show results.']; btns = B('urn', 'Read the votes', 'gold') + B('announce', 'Share &amp; phases'); }
+    else if (S.votingOpen) { ph = 'Phase 3 of 4: voting is open'; steps = [`${vtd} of ${RJg.length} jurors have voted. Jurors who watched the cases see a gold light over the booth.`, 'Nudge anyone who has not voted: Share &amp; phases has a ready-made reminder message.', 'When everyone is in, open Host controls and tap Reveal without ending, or tap Close vote &amp; show results in Share &amp; phases.']; btns = B('announce', 'Share &amp; phases', 'gold') + B('hostc', 'Host controls'); }
+    else if (se.stage === 'cases') { ph = 'Phase 2 of 4: the cases are open'; steps = ['Everyone can watch the cases stage: the steps montage, each case and the jury Q&amp;A.', 'Enter step totals first if you have not, so the montage shows real numbers.', 'When jurors have had time to read, open Share &amp; phases and tap Open voting.']; btns = B('steps', '👟 Enter steps', 'gold') + B('announce', 'Share &amp; phases') + B('hostc', 'Host controls'); }
+    else { ph = 'Phase 1 of 4: writing'; steps = [`${pit} of ${fins.length} finalists have written their case. Jurors can send questions from the More menu.`, 'Wait for the finalists to finish, or nudge them with a message from Share &amp; phases.', 'Then open Share &amp; phases and tap Unlock the cases.']; btns = B('announce', 'Share &amp; phases', 'gold') + B('hostc', 'Host controls'); }
+    return `<h3 class="jgroup">Host guide</h3><div class="note" style="background:rgba(255,211,106,.1);border:1px solid rgba(255,211,106,.4);border-radius:12px;padding:10px 12px;margin:0 0 6px"><b>${ph}</b><ol style="margin:6px 0 8px 18px;padding:0">${steps.map(x => `<li>${x}</li>`).join('')}</ol><div class="morelist">${btns}</div></div>`;
+  })();
   openModal(`<h2>Jim Post</h2><p class="sub">Camp host. Sit down, the fire's warm. What can I do for you?</p>
+    ${guide}
     ${g('Jim says', B('joke', 'Tell me a joke', '') + B('tip', 'Give me a tip') + B('line', 'Say something dramatic'))}
     <p id="hostOut" class="note" style="min-height:2.6em;margin:8px 0 0"></p>
     ${g('This vote', vote)}
@@ -2247,7 +2259,7 @@ function openHostMenu() {
     if (h === 'joke') out.textContent = pickOf(JOKES);
     else if (h === 'tip') out.textContent = pickOf(TIPS);
     else if (h === 'line') out.textContent = pickOf(HOST_LINES);
-    else { closeModal(); ({ board: openBoard, conf: openConfessional, hl: openHighlights, urn: openReveal, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: () => (S.finalists.length && S.season.casesShown ? caseTour() : openCases()), hostc: openHost, announce: openAnnounce, talk: openHostTalk })[h](); }
+    else { closeModal(); ({ board: openBoard, conf: openConfessional, hl: openHighlights, urn: openReveal, course: openCourse, challenge: () => openChallenge(), seat: openSeat, cases: () => (S.finalists.length && S.season.casesShown ? caseTour() : openCases()), hostc: openHost, announce: openAnnounce, talk: openHostTalk, steps: openStepTotals })[h](); }
   }; });
 }
 
