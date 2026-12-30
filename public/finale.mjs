@@ -1226,11 +1226,12 @@ export function createFinale(env) {
       const fins = D.finalists || [], people = [...fins, ...(D.jurors || [])], per = nm => people.find(p => p.name === nm) || null;
       const shuf = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const cases = parts.cases ? fins.filter(f => (f.pitch || '').trim()).slice(0, 4) : [];
-      const qa = []; { const used = new Set(), all = !parts.qa ? [] : shuf((D.questions || []).flatMap(q => {
-          const targets = q.toId ? fins.filter(x => x.id === q.toId) : fins, real = (q.answers || []).filter(a => (a.text || '').trim());
-          return targets.map(t => { const got = real.find(a => a.finalistId === t.id); return { q, a: got || { finalistId: t.id, name: t.name, text: `I choose not to answer ${q.jurorName || 'you'}. I stand by my game and have no words for you.`, filler: true } }; });
-        }).concat((D.questions || []).flatMap(q => (q.answers || []).filter(a => (a.text || '').trim() && !fins.some(x => x.id === a.finalistId)).map(a => ({ q, a })))));
-        all.forEach(x => { if (qa.length < 4 && !used.has(x.a.finalistId)) { used.add(x.a.finalistId); qa.push(x); } }); all.forEach(x => { if (qa.length < 4 && !qa.includes(x)) qa.push(x); }); }
+      // one group per jury question: the question first, then every targeted finalist answers (their own words, or the default)
+      const qa = !parts.qa ? [] : shuf((D.questions || []).filter(q => (q.text || '').trim())).slice(0, 12).map(q => {
+        const targets = q.toId ? fins.filter(x => x.id === q.toId) : fins, real = (q.answers || []).filter(a => (a.text || '').trim());
+        const items = targets.map(t => { const got = real.find(a => a.finalistId === t.id); return { f: t, a: got ? { ...got, name: got.name || t.name } : { finalistId: t.id, name: t.name, filler: true, text: `I choose not to answer ${q.jurorName || 'you'}. I stand by my game and have no words for you.` } }; });
+        return { q, items };
+      }).filter(g => g.items.length);
       const confs = shuf((D.confessions || []).filter(c => (c.text || '').trim()));
       // confessionals only: everyone in the final gets beach time. Whoever did not write one gets a funny filler and a callout (jury questions are shown elsewhere)
       const beach = []; if (parts.beach) { const seen = new Set(), written = new Map(); (D.confessions || []).forEach(c => { const t = (c.text || '').trim(); if (t && c.name && !written.has(c.name)) written.set(c.name, t); });
@@ -1283,13 +1284,16 @@ export function createFinale(env) {
       }
       if (qa.length) {
         await jim('Then the jury had questions. Some of them were very pointed.', 3.0);
-        for (let i = 0; i < qa.length; i++) { const { q, a } = qa[i], f = fins.find(x => x.id === a.finalistId) || per(a.name), qT = clip(q.text), aT = clip(a.text), dq = rd(qT), da = rd(aT), who = a.name || (f && f.name) || 'Finalist';
+        for (let i = 0; i < qa.length; i++) { const { q, items } = qa[i], qT = clip(q.text), dq = rd(qT);
           say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`);
-          // the question and the answer each get their own card and their own reading time
-          const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
-          showScr(`${q.jurorName} asks ${q.toName || 'the finalists'}`, qT, dq, 'tall'); await sleep(dq);
-          say('Jim Post', `${who} answers.`); const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = Math.random() < 0.35;
-          await sleep(da * 0.55); if (th) await toss(act); await sleep(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; await sleep(0.4); }
+          const asker = mkp(per(q.jurorName) || null, -5, 0.2, 0.52); asker.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
+          showScr(`${q.jurorName} asks ${q.toName || 'the finalists'}`, qT, dq, 'tall'); await sleep(dq); hideScr(); asker.av.visible = false;
+          for (const { f, a } of items) { const who = a.name || (f && f.name) || 'Finalist', aT = clip(a.text), da = rd(aT);
+            say('Jim Post', a.filler ? `${who} has nothing to say.` : `${who} answers.`);
+            const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
+            const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = !a.filler && Math.random() < 0.3;
+            await sleep(da * 0.55); if (th) await toss(act); await sleep(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; await sleep(0.3); }
+          await sleep(0.3); }
       }
       if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening. Or, in some cases, what they did not say.', 3.4);
