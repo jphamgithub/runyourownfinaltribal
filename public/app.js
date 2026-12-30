@@ -1353,6 +1353,34 @@ const stageCall = new THREE.Group(); stageCall.position.set(STAGE.x, 0, STAGE.z)
   const tx = new THREE.CanvasTexture(sc); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
   const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.62), new THREE.MeshBasicMaterial({ map: tx, fog: false })); board.position.set(0, 5.6, 0); stageCall.add(board); stageCall.userData.board = board;
 }
+// a golden light over the voting booth once you have watched the cases and have not voted yet
+const boothCall = new THREE.Group(); boothCall.position.set(BOOTH.x, 0, BOOTH.z); boothCall.visible = false; scene.add(boothCall);
+{
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd36a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(8, 8, 1); glow.position.y = 2.2; boothCall.add(glow); boothCall.userData.glow = glow;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 1.3, 16, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe3a0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); beam.position.y = 8.2; boothCall.add(beam); boothCall.userData.beam = beam;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.08, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffe3a0, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.1; boothCall.add(ring); boothCall.userData.ring = ring;
+  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 320; const sx = sc.getContext('2d');
+  sx.fillStyle = '#4a3410'; sx.fillRect(0, 0, 512, 320); sx.strokeStyle = '#ffd36a'; sx.lineWidth = 10; sx.strokeRect(10, 10, 492, 300);
+  sx.fillStyle = '#fff0c4'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.font = '800 64px system-ui, sans-serif'; sx.fillText('NOW VOTE', 256, 78); sx.fillText('TAP THE BOOTH', 256, 150);
+  sx.fillStyle = '#fff5d6'; sx.font = '700 36px system-ui, sans-serif'; sx.fillText('Cast your vote for the winner', 256, 232); sx.font = '56px system-ui'; sx.fillText('🗳️', 256, 282);
+  const tx = new THREE.CanvasTexture(sc); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.62), new THREE.MeshBasicMaterial({ map: tx, fog: false })); board.position.set(0, 5.6, 0); boothCall.add(board); boothCall.userData.board = board;
+}
+// a floating "x of x votes" meter above the urn while voting is open
+const urnMeter = (() => {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false, fog: false })); sp.scale.set(3.6, 1.8, 1); sp.position.set(0, 3.6, 0); sp.visible = false; urnG.add(sp);
+  let last = '';
+  return { sp, set(v, n) {
+    const key = v + '/' + n; if (key === last) return; last = key;
+    const x = cv.getContext('2d'); x.clearRect(0, 0, 512, 256);
+    x.fillStyle = 'rgba(20,14,8,.88)'; x.beginPath(); x.roundRect(8, 8, 496, 240, 34); x.fill(); x.strokeStyle = '#ffd36a'; x.lineWidth = 8; x.stroke();
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff0c4'; x.font = '800 92px system-ui, sans-serif'; x.fillText(v + ' of ' + n, 256, 84);
+    x.font = '700 40px system-ui, sans-serif'; x.fillStyle = '#ffe3a0'; x.fillText(n === 1 ? 'vote in the urn' : 'votes in the urn', 256, 150);
+    x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.roundRect(48, 190, 416, 34, 17); x.fill();
+    if (n > 0 && v > 0) { x.fillStyle = v >= n ? '#7ee27e' : '#ffd36a'; x.beginPath(); x.roundRect(48, 190, Math.max(34, 416 * Math.min(1, v / n)), 34, 17); x.fill(); }
+    tx.needsUpdate = true; } };
+})();
 function openStepTotals() {
   const people = [...(S.finalists || []), ...(S.jurors || [])].filter(p => p && !String(p.id).startsWith('demo_')), cur = (S.season && S.season.stepTotals) || {};
   openModal(`<h2>Step totals</h2><p class="sub">Everyone's total steps for the challenge. Leave blank to skip the number.</p>
@@ -1839,6 +1867,11 @@ function animate(t, dt) {
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
   { const need = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && pref.get('ryo-cases-seen-' + S.season.id) !== '1') && !cineOn;
     stageCall.visible = need;
+    { const me = S && S.me, bneed = !!(S && S.season && S.votingOpen && S.season.casesShown && !S.season.endedAt && !S.revealed && me && me.role === 'jury' && !me.voted && pref.get('ryo-cases-seen-' + S.season.id) === '1') && !cineOn;
+      boothCall.visible = bneed;
+      if (bneed) { const p = 0.5 + 0.5 * Math.sin(t * 3.2), u = boothCall.userData; u.glow.scale.setScalar(7 + p * 3); u.glow.material.opacity = 0.65 + p * 0.35; u.beam.material.opacity = 0.2 + p * 0.22; u.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); u.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; u.board.lookAt(camera.position.x, u.board.getWorldPosition(tmpV).y, camera.position.z); }
+      const RJm = S && S.season ? (S.jurors || []).filter(j => !j.bot) : [], showM = !!(S && S.season && S.votingOpen && !S.season.endedAt && !S.revealed && RJm.length) && !cineOn;
+      urnMeter.sp.visible = showM; if (showM) { urnMeter.set(RJm.filter(j => j.voted).length, RJm.length); urnMeter.sp.position.y = 3.6 + Math.sin(t * 2) * 0.08; } }
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2), u = stageCall.userData; u.glow.scale.setScalar(7 + p * 3); u.glow.material.opacity = 0.65 + p * 0.35; u.beam.material.opacity = 0.2 + p * 0.22; u.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); u.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; u.board.lookAt(camera.position.x, u.board.getWorldPosition(tmpV).y, camera.position.z); } }
   confHut.userData.rec.material.opacity = Math.sin(t * 4) > 0 ? 0.95 : 0.15;
   for (const f of FINDS) {
