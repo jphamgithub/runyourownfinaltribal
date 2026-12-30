@@ -1098,20 +1098,32 @@ export function createFinale(env) {
       });
       ENV.heist = () => {
         const base = ENV.night(), sc = base.sc;
-        const car = new THREE.Group(); M(car, bx(3.2, 0.7, 1.5), 0xd8302a, 0, 0.55, 0); M(car, bx(1.7, 0.6, 1.3), 0xb02420, -0.1, 1.15, 0);
-        M(car, bx(1.5, 0.45, 1.34), 0x9fd0f0, -0.1, 1.15, 0, { m: 0.2 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(car, cyl(0.32, 0.32, 0.22, 12), 0x111111, sx * 1.0, 0.32, sz * 0.75, { rot: [Math.PI / 2, 0, 0] });
-        for (const sz of [-1, 1]) { const hl = M(car, bx(0.1, 0.18, 0.3), 0xfff2b0, 1.62, 0.6, sz * 0.5); hl.material = new THREE.MeshBasicMaterial({ color: 0xfff2b0 }); }
-        car.position.set(-2, 0, -1.5); sc.add(car);
-        const bandit = makeActor('bandit', '#222222', null, -4.6, -3.4, 0.01, 0, sc), owner = makeActor('owner', '#e8a02a', null, -3.4, -2.6, 0.01, Math.PI / 2, sc);
-        onHead(bandit, (h, u) => { const mask = new THREE.Mesh(sph(0.175, 12, 8), new THREE.MeshStandardMaterial({ color: 0x15151a })); mask.scale.set(1, 0.8, 1); mask.position.y = 0.02; h.add(mask); const eye = new THREE.Mesh(bx(0.2, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff })); eye.position.set(0, 0.04, 0.16); h.add(eye); });
-        let c0 = null, said = false, vx = 0, phase = 0;
-        return { sc, color: base.color, dress: base.dress, label: 'through the city while a getaway happens',
+        const tsp = (txt, col = '#ffffff', bg = 'rgba(20,20,30,0.88)', w = 3.2) => { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = bg; g.fillRect(6, 6, 500, 116); g.strokeStyle = col; g.lineWidth = 6; g.strokeRect(6, 6, 500, 116); g.fillStyle = col; g.font = 'bold 56px Georgia,serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 68); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); s.scale.set(w, w / 4, 1); s.visible = false; sc.add(s); return s; };
+        const mkCar = (body, roof) => { const car = new THREE.Group(); M(car, bx(3.4, 0.75, 1.6), body, 0, 0.6, 0); M(car, bx(1.8, 0.65, 1.4), roof, -0.15, 1.22, 0); M(car, bx(1.6, 0.5, 1.44), 0x9fd0f0, -0.15, 1.22, 0, { m: 0.2 }); for (const sx of [-1.05, 1.05]) for (const sz of [-0.8, 0.8]) M(car, cyl(0.34, 0.34, 0.22, 12), 0x111111, sx, 0.34, sz, { rot: [Math.PI / 2, 0, 0] }); for (const sz of [-0.5, 0.5]) { const hl = M(car, bx(0.1, 0.2, 0.32), 0xfff2b0, 1.72, 0.65, sz); hl.material = new THREE.MeshBasicMaterial({ color: 0xfff2b0 }); const tl = M(car, bx(0.1, 0.18, 0.3), 0xff3030, -1.72, 0.65, sz); tl.material = new THREE.MeshBasicMaterial({ color: 0xff3030 }); } return car; };
+        const car = mkCar(0xd8302a, 0xb02420); car.position.set(1.2, 0, -1.3); sc.add(car);
+        const cop = mkCar(0xf2f2f2, 0xf2f2f2); const bl = M(cop, bx(0.3, 0.16, 0.5), 0x2a5aff, -0.15, 1.65, -0.35), rl = M(cop, bx(0.3, 0.16, 0.5), 0xff2a2a, -0.15, 1.65, 0.35); bl.material = new THREE.MeshBasicMaterial({ color: 0x2a5aff }); rl.material = new THREE.MeshBasicMaterial({ color: 0xff2a2a }); cop.position.set(-30, 0, -1.3); sc.add(cop);
+        const glowL = new THREE.PointLight(0x4a6aff, 0, 14); cop.add(glowL); glowL.position.set(0, 2, 0);
+        const bandit = makeActor('bandit', '#1a1a1a', null, -3.6, -3.4, 0.01, 0, sc), owner = makeActor('owner', '#e8a02a', null, 0.4, -2.7, 0.01, 0, sc);
+        onHead(bandit, (h, u) => { const mask = new THREE.Mesh(sph(0.18, 12, 8), new THREE.MeshStandardMaterial({ color: 0x15151a })); mask.scale.set(1, 0.85, 1); mask.position.y = 0.02; h.add(mask); const eye = new THREE.Mesh(bx(0.22, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff })); eye.position.set(0, 0.05, 0.17); h.add(eye); const top = new THREE.Mesh(bx(0.6, 0.62, 0.34), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 })); top.position.set(0, 0.34, 0); u.add(top); for (let i = 0; i < 4; i++) { const st = new THREE.Mesh(bx(0.62, 0.07, 0.36), new THREE.MeshStandardMaterial({ color: 0x111111 })); st.position.set(0, 0.1 + i * 0.16, 0); u.add(st); } });
+        onHead(owner, (h, u) => { const sh = new THREE.Mesh(bx(0.58, 0.62, 0.32), new THREE.MeshStandardMaterial({ color: 0x2f8a5a })); sh.position.set(0, 0.34, 0); u.add(sh); });
+        const tBand = tsp('THIEF!', '#ff8a8a'), tKeys = tsp('MY KEYS!', '#ffe08a'), tZoom = tsp('VROOOM!', '#ffffff'), tOwn = tsp("HEY! THAT'S MY CAR!", '#ffe08a', 'rgba(20,20,30,0.88)', 4.6), tCop = tsp('WEE-OO WEE-OO', '#9fb4ff', 'rgba(20,20,30,0.88)', 3.8), tSneak = tsp('...sneaking...', '#cfcfcf', 'rgba(20,20,30,0.7)', 2.6);
+        let c0 = null, ph = 0, vx = 0, said = [false, false, false, false];
+        const say1 = (i, t) => { if (!said[i]) { said[i] = true; say('Jim Post', t); } };
+        return { sc, walks: true, color: base.color, dress: base.dress, label: 'a carjacking happens right behind her',
+          cam: a => ({ p: V(0.6, 2.0, 7.0), l: V(1.0, 1.3, -1.8), fov: 52 }),
           tick: (a, dt, t) => { base.tick(a, dt, t); if (c0 == null) c0 = t; const k = t - c0;
-            if (phase === 0 && k > 0.5) { phase = 1; bandit.walk(-2.8, -2.7, 3.4).catch(() => {}); }
-            if (phase === 1 && k > 1.3) { phase = 2; bandit.av.visible = false; vx = 0.1; owner.pose({ lz: -2.7, rz: 2.7 }); owner.walk(14, -2.6, 3.6).catch(() => {}); if (!said) { said = true; say('Car owner', 'HEY! That is my car!'); } }
-            if (phase === 2) { vx += dt * 7; car.position.x += vx * dt; } } };
+            tSneak.visible = k > 0.4 && k < 1.9; tSneak.position.set(bandit.x, bandit.gy + 2.4, bandit.z);
+            if (k > 0.5) say1(0, 'Somebody is sneaking up on that parked car…');
+            if (ph === 0 && k > 0.8) { ph = 1; bandit.walk(0.0, -2.7, 2.2).catch(() => {}); }
+            if (ph === 1 && k > 2.4) { ph = 2; owner.pose({ lz: -2.7, rz: 2.7 }); owner.walk(-1.6, -3.0, 3.2).catch(() => {}); tKeys.visible = true; say1(1, 'He took the keys!'); sfx('hit'); sparks(V(0.2, 1.6, -2.7), 30, 0xffe08a, 4); }
+            if (tKeys.visible) { tKeys.position.set(owner.x, owner.gy + 2.5, owner.z); if (k > 3.7) tKeys.visible = false; }
+            if (ph === 2 && k > 3.0) { ph = 3; bandit.walk(1.0, -2.3, 3.2).catch(() => {}); tBand.visible = true; }
+            if (tBand.visible) { tBand.position.set(bandit.x, bandit.gy + 2.5, bandit.z); if (k > 4.2) tBand.visible = false; }
+            if (ph === 3 && k > 4.0) { ph = 4; bandit.av.visible = false; vx = 0.2; say1(2, 'Carjacking! Somebody call the police!'); sfx('boom'); tZoom.visible = true; owner.pose({ lz: -2.7, rz: 2.7 }); owner.walk(18, -2.7, 3.6).catch(() => {}); tOwn.visible = true; }
+            if (ph === 4) { vx += dt * 5.5; car.position.x += vx * dt; if (Math.random() < 0.7) smoke(V(car.position.x - 1.8, 0.3, car.position.z), 2); tZoom.position.set(car.position.x - 1.2, 3.2, car.position.z); if (k > 5.4) tZoom.visible = false; tOwn.position.set(owner.x, owner.gy + 2.5, owner.z + 0.2); if (k > 5.9) tOwn.visible = false; }
+            if (k > 5.2) { say1(3, 'And here come the police.'); tCop.visible = k < 7.2; cop.position.x = Math.min(14, -30 + (k - 5.2) * 15); tCop.position.set(cop.position.x + 1, 3.1, -1.3); const fl = Math.sin(t * 16) > 0; bl.visible = fl; rl.visible = !fl; glowL.color.setHex(fl ? 0x2a5aff : 0xff2a2a); glowL.intensity = 40; } } };
       };
-      LABEL.heist = 'through the city while a getaway happens';
+      LABEL.heist = 'a carjacking happens right behind her';
       ENV.community = () => {
         const sc = skyBg('#3fa8f4', '#e6f6ff', 0xe8f6ff, 0.006); lights(sc, 0xffffff, 0x7ab85a, 0xfff6dc, 2.6); ground(sc, 0x58b43c, 120, 80, -14);
         M(sc, bx(120, 0.05, 2.4), 0xf4f4f0, 0, 0.04, 0.4); M(sc, bx(120, 0.04, 6), 0x3a3a40, 0, 0.02, 4.2); for (let x = -50; x < 50; x += 5) M(sc, bx(1.6, 0.05, 0.16), 0xf6e27a, x, 0.05, 4.2);
@@ -1225,10 +1237,10 @@ export function createFinale(env) {
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
-        const a = makeActor('st-' + p.id, e.color || p.color, p.look, e.still ? 0 : -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
+        const a = makeActor('st-' + p.id, e.color || p.color, p.look, (e.still && !e.walks) ? 0 : -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         const live = { on: true }; const HUNCH = new Set(['cold', 'arctic', 'summit', 'storm', 'desert', 'volcano', 'swamp', 'jungle', 'canyon', 'dock', 'night']);
         const hunch = HUNCH.has(kind); if (hunch) { a.pitch = 0.55; a.pose({ lx: -1.25, rx: -1.35, lz: 0.55, rz: -0.55 }); frame(() => { if (!live.on) return true; a.roll = Math.sin(T * 5.5) * 0.07; a.pitch = 0.5 + Math.sin(T * 3.1) * 0.07; a.bounce = -0.12; }); }
-        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still) a.walk(7.5, 0, sp * (hunch ? 0.36 : 0.46)).catch(() => {});
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still || e.walks) a.walk(7.5, 0, sp * (hunch ? 0.36 : 0.46)).catch(() => {});
         frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
         if (e.cam) shot(() => e.cam(a), { cut: true, rate: 7 }); else if (e.still) shot(() => ({ p: V(4.5 + Math.sin(T * 0.5) * 1.5, 1.7, 5.6), l: V(0, 1.4, 0), fov: 46 }), { cut: true, rate: 7 }); else shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
