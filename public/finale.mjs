@@ -1538,7 +1538,22 @@ export function createFinale(env) {
     if (at('read') && from === 'read') {
       stageNow = 'read';
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
-      if (opts_.only === 'cases') { mood(1); let pre = []; try { if (opts_.montage !== false) pre = await stepsMontage(); } catch (e) { if (aborted) throw e; console.error(e); setScene(null); curScene = MAIN; } try { await prelude({ cases: true, qa: true, stage: true, pre }); } catch (e) { if (aborted) throw e; } hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
+      if (opts_.only === 'cases') { mood(1); let pre = []; try { if (opts_.montage !== false) pre = await stepsMontage(); } catch (e) { if (aborted) throw e; console.error(e); setScene(null); curScene = MAIN; } try { await prelude({ cases: true, qa: true, stage: true, pre }); } catch (e) { if (aborted) throw e; }
+        // outro: Jim back at camp, telling everyone what to do next
+        try {
+          { const s0 = q("fScr"); if (s0) s0.className = "fscr"; } hush(); if (curScene !== MAIN) { setScene(null); curScene = MAIN; } hostMan.visible = true; await fadeTo('#000', 1, 0.4);
+          const hp = hostMan.position; shot(() => { const dx = -hp.x, dz = -2 - hp.z, dl = Math.hypot(dx, dz) || 1, ux = dx / dl, uz = dz / dl; return { p: V(hp.x + ux * 4.6 - uz * 1.2, 2.0, hp.z + uz * 4.6 + ux * 1.2), l: V(hp.x, 1.6, hp.z), fov: 46 }; }, { cut: true, rate: 3 });
+          let bob = true; frame(() => { hostMan.position.y = 0.5 + Math.abs(Math.sin(T * 5)) * 0.06; return !bob; });
+          await fadeTo('#000', 0, 0.6);
+          await jim('That is every case, every question and every answer.', 2.8);
+          await jim('Now it is up to you. Head to the voting booth and cast your vote.', 3.4);
+          await jim('Need a refresher? Tap any player on the stage and review their case as many times as you like.', 4.2);
+          await jim('Good luck, you losers!', 2.8);
+          bob = false; hostMan.position.y = 0.5; hush();
+          hook('Next: head to the voting booth and vote. Tap a player on the stage to review their case.');
+          await sleep(2.2);
+        } catch (e) { if (aborted) throw e; }
+        hook(''); await fadeTo('#000', 1, 0.8); return 'done'; }
       mood(1); sfx('boom'); await title('The Final Tribal Council', D.name, 2.6);
       let hookIv = 0;
       { // "your moment is coming": everyone who wrote something is named up front, so they stay to see it
