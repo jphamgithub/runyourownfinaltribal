@@ -1007,7 +1007,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob|sexymemaw|pballs|kathy|^brian|goober|^lisa|real winner|courtney|bryan|ronie|jillian/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1226,14 +1226,111 @@ export function createFinale(env) {
           tick: () => {} };
       };
       LABEL.sfhill = 'on a hospital bed, down a San Francisco hill, off the pier';
+      const tspG = (sc, txt, col = '#ffffff', w = 3.4) => { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = 'rgba(20,20,30,0.88)'; g.fillRect(6, 6, 500, 116); g.strokeStyle = col; g.lineWidth = 6; g.strokeRect(6, 6, 500, 116); g.fillStyle = col; g.font = 'bold 50px Georgia,serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 68); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); s.scale.set(w, w / 4, 1); s.visible = false; sc.add(s); return s; };
+      const mkCarG = (sc, body, roof) => { const car = new THREE.Group(); M(car, bx(3.4, 0.75, 1.6), body, 0, 0.6, 0); M(car, bx(1.8, 0.65, 1.4), roof, -0.15, 1.22, 0); M(car, bx(1.6, 0.5, 1.44), 0x9fd0f0, -0.15, 1.22, 0, { m: 0.2 }); for (const sx of [-1.05, 1.05]) for (const sz of [-0.8, 0.8]) M(car, cyl(0.34, 0.34, 0.22, 12), 0x111111, sx, 0.34, sz, { rot: [Math.PI / 2, 0, 0] }); sc.add(car); return car; };
+      const uniform = (a, shirt, hatCol, extra) => { onHead(a, (h, u) => { const sh = new THREE.Mesh(bx(0.6, 0.64, 0.34), new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.85 })); sh.position.set(0, 0.34, 0); u.add(sh); if (hatCol != null) hat(h, hatCol, 0.18, 0.09); if (extra) extra(h, u); }); };
+      ENV.construction = () => {
+        const sc = skyBg('#f2a86a', '#ffe6c0', 0xf0cfa0, 0.01); lights(sc, 0xffe2b8, 0x8a6a4a, 0xffd6a0, 2.2); ground(sc, 0xb8946a, 60, 30, -2);
+        for (let i = 0; i < 6; i++) { M(sc, bx(0.4, 7, 0.4), 0x9aa0a8, -9 + i * 3.4, 3.5, -5); M(sc, bx(0.4, 7, 0.4), 0x9aa0a8, -9 + i * 3.4, 3.5, -8); } for (let y = 1; y < 7; y += 2.2) { M(sc, bx(17, 0.3, 0.4), 0x7a8088, 0, y, -5); M(sc, bx(17, 0.3, 0.4), 0x7a8088, 0, y, -8); M(sc, bx(17, 0.2, 3), 0xc8b48a, 0, y + 0.05, -6.5); }
+        M(sc, bx(0.5, 14, 0.5), 0xe8b82a, 12, 7, -8); M(sc, bx(14, 0.4, 0.4), 0xe8b82a, 6, 13.5, -8); M(sc, bx(0.1, 4, 0.1), 0x333, 0, 11.5, -8);
+        for (let i = 0; i < 6; i++) M(sc, cone(0.3, 0.75), 0xff7a1a, -6 + i * 1.3, 0.38, 2.4); M(sc, bx(1.4, 1, 1), 0xb08a5a, -8, 0.5, 1.8); M(sc, cyl(0.7, 0.9, 1.2, 12), 0x8a8f98, 8, 0.6, 1.5); M(sc, bx(2.4, 1.2, 0.1), 0xffd23a, -6.5, 3, -3.2);
+        const stair = []; for (let i = 0; i < 10; i++) M(sc, bx(0.52, 0.28 * (i + 1), 1.4), 0xb0b4bc, -2.25 + i * 0.5, 0.14 * (i + 1), 0); M(sc, bx(2.2, 2.8, 1.4), 0xb0b4bc, 3.6, 1.4, 0);
+        const sign = tspG(sc, 'SAFETY FIRST', '#ffd23a', 3.2); sign.visible = true; sign.position.set(-6.2, 3.6, -3.1);
+        const hAt = x => { if (x < -2.5) return 0; if (x >= 2.5) return 2.8; return (Math.floor((x + 2.5) / 0.5) + 1) * 0.28; };
+        return { sc, still: true, color: '#e8742a', label: 'on a job site, up and down the stairs, all day',
+          cam: () => ({ p: V(0.4, 2.4, 8.4), l: V(0.4, 1.7, 0), fov: 52 }),
+          dress: a => { uniform(a, 0xff7a1a, 0xffd23a, (h, u) => { const st = new THREE.Mesh(bx(0.64, 0.1, 0.36), new THREE.MeshStandardMaterial({ color: 0xe8e8a0 })); st.position.set(0, 0.34, 0); u.add(st); const belt = new THREE.Mesh(bx(0.64, 0.1, 0.36), new THREE.MeshStandardMaterial({ color: 0x5a3a1e })); belt.position.set(0, 0.04, 0); u.add(belt); try { const b = new THREE.Mesh(cyl(0.12, 0.1, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0x8a8f98 })); b.position.set(0, -0.62, 0.06); a.av.userData.armsG[1].add(b); } catch (e) { /* ignore */ } });
+            let c0 = null; a.drive = 7; a.mv = 1; frame(() => { if (!a.av.visible) return true; if (c0 == null) c0 = T; const k = (T - c0) % 8.0, p = k / 4.0, up = p < 1, x = up ? -3.4 + 7.6 * p : 4.2 - 7.6 * (p - 1); a.x = x; a.z = 0; a.yaw = up ? Math.PI / 2 : -Math.PI / 2; const h = hAt(x); a.gy += (h + 0.01 - a.gy) * 0.35; a.bounce = 0; a.pose(null); return false; }); },
+          tick: (a, dt, t) => { if (Math.random() < 0.05) smoke(V(a.x, a.gy + 0.1, a.z), 1); } };
+      };
+      LABEL.construction = 'on a job site, up and down the stairs, all day';
+      ENV.backyard = () => {
+        const sc = skyBg('#5ab0f0', '#e6f6ff', 0xe0f0ff, 0.008); lights(sc, 0xffffff, 0x5a8a3a, 0xfff6dc, 2.4); ground(sc, 0x5eb03c, 60, 40, -2);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.6, 40), new THREE.MeshBasicMaterial({ color: 0x8a6a3a, transparent: true, opacity: 0, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.04, -1); ring.scale.set(1, 0.8, 1); sc.add(ring); ring.scale.set(1, 1, 0.8);
+        for (let i = -14; i <= 14; i++) { M(sc, bx(0.45, 2.2, 0.1), 0xe8d8b0, i * 0.9, 1.1, -9); M(sc, bx(0.1, 2.2, 0.45), 0xe8d8b0, -13, 1.1, -9 + (i + 14) * 0.45 * 0.9 + 1); M(sc, bx(0.1, 2.2, 0.45), 0xe8d8b0, 13, 1.1, -9 + (i + 14) * 0.45 * 0.9 + 1); }
+        M(sc, bx(9, 4.2, 3), 0xe8c8a0, -2, 2.1, -12); M(sc, cone(6.4, 2.2), 0x8a4a3a, -2, 5.3, -12, { rot: [0, Math.PI / 4, 0] }); M(sc, bx(1.6, 2.4, 0.1), 0x9fd8f4, -2, 1.4, -10.4);
+        M(sc, bx(2, 2.2, 1.8), 0xc8b48a, 9, 1.1, -6); M(sc, cone(1.8, 1), 0x7a5a3a, 9, 2.7, -6, { rot: [0, Math.PI / 4, 0] });
+        M(sc, cyl(0.5, 0.5, 0.8, 12), 0x2a2a30, -9, 0.4, -4); M(sc, bx(1, 0.1, 0.7), 0x333, -9, 0.85, -4); M(sc, cyl(2.0, 2.0, 0.5, 20), 0x3a9ad8, 8.5, 0.25, 3, { r: 0.3 });
+        for (const sx of [-1, 1]) M(sc, bx(0.1, 3, 0.1), 0x8a8f98, 7 + sx * 1.6, 1.5, -2); M(sc, bx(3.4, 0.1, 0.1), 0x8a8f98, 7, 3, -2); M(sc, bx(0.6, 0.1, 0.4), 0xe8452a, 7, 1.2, -2);
+        for (let i = 0; i < 4; i++) M(sc, bx(0.5, 0.35, 0.08), [0xe8452a, 0xf6f0e0, 0x3a7ad8, 0xffd23a][i], -10.5 + i * 0.8, 3.3, -1); M(sc, bx(0.05, 0.05, 4), 0x555, -10, 3.5, -1); 
+        M(sc, cyl(0.25, 0.3, 3.2), 0x6a4a2a, 5.5, 1.6, -6); M(sc, sph(2.0), 0x3a8a3a, 5.5, 4, -6);
+        M(sc, bx(0.8, 0.12, 0.8), 0xf6f0e0, -6, 0.6, 3.5); M(sc, bx(0.8, 0.8, 0.1), 0xf6f0e0, -6, 1, 3.1); for (const s of [-1, 1]) M(sc, bx(0.08, 0.6, 0.08), 0xdddddd, -6 + s * 0.35, 0.3, 3.5);
+        const tl = tspG(sc, 'LAP 7... or 8?', '#ffffff', 3.2);
+        return { sc, still: true, color: '#d8527a', label: 'doing laps around the backyard, wearing down the grass',
+          cam: () => ({ p: V(Math.sin(T * 0.25) * 3, 4.6, 9.2), l: V(0, 0.9, -1), fov: 50 }),
+          dress: a => { uniform(a, 0xe86a9a, null, (h, u) => { const vis = new THREE.Mesh(cyl(0.3, 0.3, 0.025, 18), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 })); vis.position.set(0, 0.12, 0.12); h.add(vis); hat(h, 0xf2f2f2, 0.165, 0.11); }); let c0 = null, th = 0, last = null, lapS = 0; a.drive = 9; a.mv = 1;
+            frame(() => { if (!a.av.visible) return true; if (c0 == null) { c0 = T; last = T; } const dt = Math.min(0.05, T - last); last = T; th += dt * 1.25; const R = 3.0; a.x = Math.cos(th) * R; a.z = -1 + Math.sin(th) * R * 0.8; a.yaw = Math.atan2(-Math.sin(th) * R, Math.cos(th) * R * 0.8); a.pose({ lx: -0.9 + Math.sin(a.step) * 0.5, rx: -0.9 - Math.sin(a.step) * 0.5, lz: 0.1, rz: -0.1 }); ring.material.opacity = Math.min(0.92, (T - c0) * 0.16); const lp = Math.floor(th / 6.283); if (lp !== lapS) { lapS = lp; } tl.visible = (T - c0) > 4 && (T - c0) < 6.5; tl.position.set(a.x, a.gy + 2.6, a.z); return false; }); },
+          tick: (a, dt, t) => { if (Math.random() < 0.35) smoke(V(a.x, 0.1, a.z), 1); } };
+      };
+      LABEL.backyard = 'doing laps around the backyard, wearing down the grass';
+      ENV.mall = () => {
+        const sc = skyBg('#e8e4f0', '#f6f2fa', 0xf0ecf6, 0.006); lights(sc, 0xffffff, 0xb8b0c0, 0xffffff, 1.7); ground(sc, 0xe8dcc8, 60, 20, -1);
+        for (let i = -12; i < 12; i++) M(sc, bx(1.6, 0.02, 12), i % 2 ? 0xdcd0bc : 0xf0e6d4, i * 1.6, 0.025, -1); M(sc, bx(60, 6, 0.3), 0xf4eee4, 0, 3, -4.5); M(sc, bx(60, 0.3, 14), 0xfafafa, 0, 6.2, -1);
+        for (let i = -6; i <= 6; i++) { const s = M(sc, bx(2.2, 0.08, 1.2), 0xdff0ff, i * 4.2, 6.0, -1); s.material = new THREE.MeshBasicMaterial({ color: 0xdff0ff }); }
+        const names = ['SHOES', 'SALE', 'CAFE', 'TOYS', 'BOOKS', 'GIFTS', 'PHONES'], cols = [0xf2c8c0, 0xc8e0f0, 0xf6e0a0, 0xd0e8c4, 0xe8c0e8, 0xf4d8b0, 0xc0d8f0];
+        for (let i = -3; i <= 3; i++) { const x = i * 4.6; M(sc, bx(4, 3.4, 0.2), cols[i + 3], x, 1.7, -4.2); M(sc, bx(3.2, 2.2, 0.06), 0x9fd0e8, x, 1.4, -4.05, { m: 0.3 }); const sg = tspG(sc, names[i + 3], '#ffffff', 3.0); sg.visible = true; sg.position.set(x, 3.6, -4.0); for (let m = 0; m < 3; m++) M(sc, cyl(0.12, 0.14, 1.2, 8), [0xe84a6a, 0x4a7ae8, 0xffd23a][m], x - 0.8 + m * 0.8, 0.6, -3.7); }
+        M(sc, cyl(1.4, 1.5, 0.5, 24), 0xc8c0b8, 0, 0.25, -2.6); M(sc, cyl(1.1, 1.1, 0.4, 24), 0x4aa8e0, 0, 0.45, -2.6, { r: 0.2 }); M(sc, cyl(0.12, 0.12, 1.2, 8), 0xdddddd, 0, 1.0, -2.6);
+        for (const px of [-9, 9, -3.2, 5.2]) { M(sc, cyl(0.3, 0.25, 0.5, 10), 0xb06a3a, px, 0.25, -3.2); M(sc, sph(0.7), 0x3a9a4a, px, 1.1, -3.2); }
+        for (const bxp of [-5.5, 7]) { M(sc, bx(1.6, 0.1, 0.5), 0x8a6a42, bxp, 0.5, -3); M(sc, bx(1.6, 0.5, 0.08), 0x8a6a42, bxp, 0.8, -3.2); }
+        const bagCols = [0xe84a6a, 0x2f7ad8, 0xffd23a, 0x3aa86a];
+        return { sc, color: '#e8a02a', label: 'power-walking the mall with the shopping bags',
+          dress: a => { uniform(a, 0xffe08a, null, (h, u) => { const cr = new THREE.Mesh(cone(0.16, 0.2), new THREE.MeshStandardMaterial({ color: 0xffd23a, metalness: 0.6, roughness: 0.3 })); cr.position.set(0, 0.26, 0); h.add(cr); const sg = new THREE.Mesh(bx(0.26, 0.05, 0.03), new THREE.MeshStandardMaterial({ color: 0x111111 })); sg.position.set(0, 0.04, 0.14); h.add(sg); });
+            try { [0, 1].forEach(i => { const bag = new THREE.Group(); const b = new THREE.Mesh(bx(0.3, 0.36, 0.14), new THREE.MeshStandardMaterial({ color: bagCols[i * 2] })); b.position.y = -0.2; bag.add(b); const b2 = new THREE.Mesh(bx(0.3, 0.3, 0.14), new THREE.MeshStandardMaterial({ color: bagCols[i * 2 + 1] })); b2.position.set(0.0, -0.18, 0.16); bag.add(b2); bag.position.set(0, -0.6, 0.06); a.av.userData.armsG[i].add(bag); }); } catch (e) { /* ignore */ } },
+          tick: () => {} };
+      };
+      LABEL.mall = 'power-walking the mall with the shopping bags';
+      ENV.dragged = () => {
+        const sc = skyBg('#6ab8f0', '#eaf6ff', 0xdcecf8, 0.01); lights(sc, 0xffffff, 0x5a8a3a, 0xfff6dc, 2.3); ground(sc, 0x66b044, 90, 40, -8); M(sc, bx(90, 0.04, 3.2), 0xd2b27a, 0, 0.03, 0);
+        for (let i = 0; i < 12; i++) pine(sc, -26 + i * 4.8 + R(-1, 1), R(-12, -5), R(4, 7), false); for (let i = 0; i < 5; i++) { M(sc, bx(1.6, 0.1, 0.5), 0x8a6a42, -18 + i * 9, 0.5, -2.4); M(sc, bx(1.6, 0.5, 0.08), 0x8a6a42, -18 + i * 9, 0.8, -2.6); }
+        const ban = tspG(sc, '10,000 STEPS TODAY', '#ffd23a', 6); ban.visible = true; ban.position.set(0, 4.2, -5); M(sc, bx(0.1, 4, 0.1), 0x555, -3, 2, -5); M(sc, bx(0.1, 4, 0.1), 0x555, 3, 2, -5);
+        const am = makeActor('amanda-drag', '#ffc83a', null, -6, 0, 0.01, Math.PI / 2, sc); onHead(am, (h, u) => { const sh = new THREE.Mesh(bx(0.6, 0.64, 0.34), new THREE.MeshStandardMaterial({ color: 0xff4a8a })); sh.position.set(0, 0.34, 0); u.add(sh); const vis = new THREE.Mesh(cyl(0.3, 0.3, 0.025, 18), new THREE.MeshStandardMaterial({ color: 0xff4a8a })); vis.position.set(0, 0.12, 0.12); h.add(vis); const wh = new THREE.Mesh(sph(0.05, 6, 5), new THREE.MeshStandardMaterial({ color: 0xcccccc })); wh.position.set(0.05, -0.12, 0.17); h.add(wh); });
+        const t1 = tspG(sc, 'COME ON, BRYAN!', '#ffe08a', 2.6), t2 = tspG(sc, 'my legs... noooo', '#cfe0ff', 2.6);
+        let c0 = null;
+        return { sc, walks: true, color: '#3a8ad8', label: 'getting dragged out to do his steps by Amanda',
+          dress: a => { uniform(a, 0x3a8ad8, null, null); a.pitch = -0.3; a.pose({ lx: -1.5, rx: -0.2, lz: 0.15, rz: -0.15 }); },
+          tick: (a, dt, t) => { if (c0 == null) c0 = t; const k = t - c0; am.x = a.x + 1.9; am.z = a.z; am.yaw = Math.PI / 2; am.drive = 8; am.mv = 1; am.pitch = 0.3; am.pose({ lx: -0.5, rx: 1.4, lz: 0.2, rz: -0.2 }); a.pitch = -0.32; a.pose({ lx: -1.5, rx: -0.2, lz: 0.15, rz: -0.15 }); if (Math.random() < 0.5) smoke(V(a.x - 0.2, 0.1, a.z), 1);
+            t1.visible = k > 0.8 && k < 3.6; t1.position.set(am.x, am.gy + 2.6, am.z); t2.visible = k > 3.6 && k < 6.6; t2.position.set(a.x, a.gy + 2.5, a.z); } };
+      };
+      LABEL.dragged = 'getting dragged out to do his steps by Amanda';
+      ENV.cop = () => {
+        const sc = skyBg('#4a5a78', '#c0c8d8', 0x8a96aa, 0.02); lights(sc, 0xd8e0f0, 0x4a4a5a, 0xdfe6f4, 1.6); ground(sc, 0x6a6a70, 60, 26, -2); M(sc, bx(60, 0.04, 6), 0x3a3a40, 0, 0.03, -3.2); M(sc, bx(60, 0.2, 2.2), 0xaaa8a2, 0, 0.1, 0.4);
+        const brick = [0xa8503a, 0x9a4a36, 0xb85c40, 0x8a4a3a]; for (let i = -5; i <= 5; i++) { const x = i * 4.4, g = new THREE.Group(); M(g, bx(4.2, 7 + (i % 3), 3), brick[Math.abs(i) % 4], 0, 3.6, 0); for (let r = 0; r < 3; r++) for (let c = -1; c <= 1; c += 2) M(g, bx(0.8, 1.1, 0.1), 0xf0e2a0, c * 1.1, 1.6 + r * 2.1, 1.55); M(g, bx(0.9, 1.6, 0.1), 0x3a2a1a, 0, 0.9, 1.55); M(g, bx(1.4, 0.2, 0.7), 0xd8d4cc, 0, 1.9, 1.85); g.position.set(x, 0, -9); sc.add(g); }
+        const sh = tspG(sc, 'DONUTS', '#ff9ac8', 3); sh.visible = true; sh.position.set(-2, 2.6, -7.4); const sj = tspG(sc, 'GO SOX!', '#ff6a6a', 2.6); sj.visible = true; sj.position.set(6.5, 3.2, -7.4);
+        for (let x = -22; x <= 22; x += 8) { M(sc, cyl(0.07, 0.09, 4.6), 0x2a2a30, x, 2.3, -0.8); const lb = M(sc, sph(0.25), 0xffe8a0, x, 4.7, -0.8); lb.material = new THREE.MeshBasicMaterial({ color: 0xffe8a0 }); }
+        for (const x of [-5, 3, 11]) { M(sc, cyl(0.35, 0.3, 0.9, 10), 0x4a5a4a, x, 0.55, -0.4); } M(sc, bx(0.7, 1.2, 0.6), 0x2a5ad8, 9, 0.8, -0.2);
+        const car = mkCarG(sc, 0xd8302a, 0xb02420); car.position.set(-18, 0, -3.8); car.visible = false; const th = M(car, sph(0.2, 10, 8), 0x1a1a1a, 0.3, 1.45, 0.25); const arm = M(car, bx(0.5, 0.14, 0.14), 0xf2f2f2, 0.5, 1.2, 0.85); for (const sz of [-0.5, 0.5]) { const tl = M(car, bx(0.1, 0.18, 0.3), 0xff3030, -1.72, 0.65, sz); tl.material = new THREE.MeshBasicMaterial({ color: 0xff3030 }); }
+        const tRad = tspG(sc, 'Dispatch: all quiet...', '#9fb4ff', 4), tStop = tspG(sc, "STOP! THAT'S AMANDA'S CAR!", '#ffe08a', 4.2), tZ = tspG(sc, 'VROOOM!', '#ffffff', 2.8); let c0 = null, said = [0, 0, 0], sprint = false;
+        return { sc, walks: true, color: '#2a4a9a', label: 'on the mean streets of Boston, chasing Amanda\'s stolen car',
+          dress: a => { uniform(a, 0x2a4a9a, 0x1a2a5a, (h, u) => { const bd = new THREE.Mesh(bx(0.1, 0.12, 0.04), new THREE.MeshStandardMaterial({ color: 0xffd23a })); bd.position.set(0.12, 0.38, 0.19); u.add(bd); const bl = new THREE.Mesh(bx(0.64, 0.08, 0.36), new THREE.MeshStandardMaterial({ color: 0x111111 })); bl.position.set(0, 0.04, 0); u.add(bl); const bill = new THREE.Mesh(bx(0.26, 0.03, 0.14), new THREE.MeshStandardMaterial({ color: 0x111111 })); bill.position.set(0, 0.1, 0.2); h.add(bill); }); },
+          tick: (a, dt, t) => { if (c0 == null) c0 = t; const k = t - c0;
+            tRad.visible = k > 0.4 && k < 2.8; tRad.position.set(a.x, a.gy + 2.5, a.z); if (k > 0.5 && !said[0]) { said[0] = 1; say('Jim Post', 'Officer Ronie patrols the mean streets of Boston.'); }
+            if (k > 3.0) { car.visible = true; car.position.x = -16 + (k - 3.0) * 11; if (Math.random() < 0.8) smoke(V(car.position.x - 1.8, 0.3, car.position.z), 2); arm.rotation.z = Math.sin(k * 14) * 0.5; tZ.visible = k < 5.4; tZ.position.set(car.position.x, 3.2, car.position.z); }
+            if (k > 3.4 && !said[1]) { said[1] = 1; say('Jim Post', "Wait... isn't that Amanda's stolen car?"); sfx('boom'); }
+            if (k > 3.8) { tStop.visible = k < 6.4; tStop.position.set(a.x, a.gy + 2.6, a.z); if (!sprint) { sprint = true; a.walk(a.x + 16, 0, 4.4).catch(() => {}); } if (Math.random() < 0.15) sparks(V(a.x, a.gy + 1.6, a.z), 4, 0xffffff, 2); } } };
+      };
+      LABEL.cop = "on the mean streets of Boston, chasing Amanda's stolen car";
+      ENV.datacenter = () => {
+        const sc = skyBg('#7ab8e8', '#eef4f8', 0xe0e8ee, 0.011); lights(sc, 0xfff6e8, 0x6a8a5a, 0xfff0d0, 2.2); ground(sc, 0x7ab050, 120, 60, -10); M(sc, bx(120, 0.04, 3.6), 0x5a5a60, 0, 0.03, 0.4); M(sc, bx(120, 0.2, 1.6), 0xc8c4bc, 0, 0.1, 2.9);
+        for (let i = -6; i <= 6; i++) { const w = 7 + (Math.abs(i) % 3) * 2, x = i * 9.5, g = new THREE.Group(); M(g, bx(w, 4.6, 6.5), 0xb8bcc4, 0, 2.3, 0); M(g, bx(w + 0.2, 0.4, 6.7), 0x8a909a, 0, 4.8, 0); for (let k = 0; k < 4; k++) { M(g, cyl(0.6, 0.6, 0.2, 14), 0x5a606a, -w / 2 + 1.2 + k * 1.6, 5.1, 1); } M(g, bx(1.2, 2.4, 0.15), 0x5a606a, 0, 1.2, 3.3); for (let k = 0; k < 3; k++) M(g, bx(1.2, 0.8, 1.2), 0x7a808a, w / 2 + 0.8, 0.4, -1 + k * 1.8); g.position.set(x, 0, -12 - (i % 2) * 3); sc.add(g); const fence = M(sc, bx(w + 3, 1.6, 0.05), 0x6a6a70, x, 0.8, -7.4); fence.material.transparent = true; fence.material.opacity = 0.5; }
+        for (let i = -3; i <= 3; i++) { const x = i * 17; M(sc, bx(0.3, 14, 0.3), 0x8a909a, x, 7, -6); M(sc, bx(5, 0.25, 0.25), 0x8a909a, x, 13, -6); M(sc, bx(3.4, 0.2, 0.2), 0x8a909a, x, 11, -6); } M(sc, bx(120, 0.03, 0.03), 0x333, 0, 13, -6);
+        M(sc, bx(0.1, 20, 0.1), 0xe8b82a, -20, 10, -20); M(sc, bx(14, 0.3, 0.3), 0xe8b82a, -14, 20, -20); M(sc, bx(5, 3.6, 0.2), 0x2a6a4a, 8, 2.2, 2.9); const sg = tspG(sc, 'DATA CENTER ALLEY', '#ffffff', 5); sg.visible = true; sg.position.set(8, 2.4, 3.1); M(sc, bx(0.12, 2, 0.12), 0x555, 6, 1, 2.9); M(sc, bx(0.12, 2, 0.12), 0x555, 10, 1, 2.9);
+        const str = new THREE.Group(); M(str, bx(1.3, 0.1, 0.7), 0x2a3a5a, 0, 0.6, 0); M(str, bx(0.1, 0.8, 0.7), 0x2a3a5a, -0.62, 0.95, 0, { rot: [0, 0, 0.3] }); M(str, bx(1.2, 0.5, 0.06), 0xd8e8f4, 0.1, 1.15, 0.36, { rot: [0, 0, 0] }); M(str, cyl(0.04, 0.04, 0.9), 0x888e99, -0.7, 1.3, 0, { rot: [Math.PI / 2, 0, 0] });
+        const wh = []; for (const sx of [-0.45, 0.45]) for (const sz of [-0.38, 0.38]) { const w = M(str, new THREE.TorusGeometry(0.22, 0.03, 6, 14), 0x15171c, sx, 0.25, sz); wh.push(w); }
+        const kid = (z, shirt, hair) => { M(str, bx(0.3, 0.36, 0.28), shirt, 0.0, 0.85, z); M(str, sph(0.19, 10, 8), 0xf0c8a0, 0.04, 1.2, z); M(str, sph(0.15, 8, 6), hair, 0.03, 1.3, z, { s: [1, 0.6, 1] }); };
+        kid(-0.18, 0x4aa8e0, 0x6a4a2a); kid(0.18, 0xf0a0c8, 0xd8b84a); sc.add(str); const tM = tspG(sc, 'Mac', '#9fd8ff', 0.9), tS = tspG(sc, "Jacob's son", '#ffd0e0', 1.5);
+        return { sc, walks: true, color: '#c04a8a', label: "pushing Mac and Jacob's son through Loudoun County",
+          dress: a => { uniform(a, 0xc04a8a, null, (h, u) => { const vis = new THREE.Mesh(cyl(0.3, 0.3, 0.025, 18), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 })); vis.position.set(0, 0.12, 0.12); h.add(vis); }); a.pose({ lx: -1.15, rx: -1.15, lz: 0.1, rz: -0.1 }); },
+          tick: (a, dt, t) => { str.position.set(a.x + 1.0, 0, a.z); wh.forEach(w => { w.rotation.z -= a.mv * dt * 5; }); a.pose({ lx: -1.15, rx: -1.15, lz: 0.1, rz: -0.1 }); tM.visible = tS.visible = true; tM.position.set(a.x + 1.0, 2.0, a.z - 0.25); tS.position.set(a.x + 1.0, 2.5, a.z + 0.25); } };
+      };
+      LABEL.datacenter = "pushing Mac and Jacob's son through Loudoun County";
       card('Steps', '', 'low'); hideCard();
       const introBeat = async () => { go(skyBg('#101828', '#1c2840', 0x101828, 0.02)); mood(2); hit('riser'); await fadeTo('#000', 0, 0.3);
         await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
         await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush(); await fadeTo('#000', 1, 0.3); };
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen' && k !== 'hospital' && k !== 'sfhill').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill' && k !== 'kitchen' && k !== 'hospital' && k !== 'sfhill' && !['construction', 'backyard', 'mall', 'dragged', 'cop', 'datacenter'].includes(k)).map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0; const half = Math.floor(order.length / 2), kinds = {};
-      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''); kinds[p.id] = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
+      order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''), nm = p.name || ''; kinds[p.id] = isAm ? 'heist' : /^brian\b/i.test(nm) ? 'construction' : /goober|^lisa\b/i.test(nm) ? 'backyard' : /real winner|courtney/i.test(nm) ? 'mall' : /bryan/i.test(nm) ? 'dragged' : /ronie/i.test(nm) ? 'cop' : /jillian/i.test(nm) ? 'datacenter' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
