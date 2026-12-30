@@ -1006,7 +1006,7 @@ export function createFinale(env) {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
-      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en/i.test(y.name || '') - /amanda|ste(ph|v)en/i.test(x.name || '')).slice(0, 18 - fins.length)];
+      if (all.length > 18) all = [...fins, ...all.filter(p => !finIds.has(p.id)).sort((x, y) => /amanda|ste(ph|v)en|jacob/i.test(y.name || '') - /amanda|ste(ph|v)en|jacob/i.test(x.name || '')).slice(0, 18 - fins.length)];
       const order = all.map(p => [rnd(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       const ENVS = ['cold', 'florida', 'army', 'beach', 'night'];
       const LABEL = { cold: 'in the freezing cold', florida: 'on a Florida trail with alligators', army: 'in uniform, on orders', beach: 'on the beach at sunrise', night: 'through the city at night' };
@@ -1124,22 +1124,42 @@ export function createFinale(env) {
           tick: (a, dt, t) => { if (Math.random() < 0.06) spawn(V(a.x + R(-8, 8), R(0.5, 3), R(-4, 3)), { color: 0xfff6c0, add: true, life: 1.4, a: 0.08, b: 0.12, v: V(0, 0.4, 0), op: 0.7 }); } };
       };
       LABEL.community = 'in a pristine Florida community, perfect weather';
+      ENV.treadmill = () => {
+        const sc = skyBg('#202633', '#3a4256', 0x2a3040, 0.012); lights(sc, 0xdfe8ff, 0x303848, 0xfff0e0, 1.6); ground(sc, 0x6a5a48, 40, 40, -4);
+        M(sc, bx(30, 8, 0.3), 0xdcd6c8, 0, 4, -6); M(sc, bx(0.3, 8, 20), 0xd2ccbe, -15, 4, 2); M(sc, bx(0.3, 8, 20), 0xd2ccbe, 15, 4, 2);
+        for (let i = 0; i < 3; i++) { M(sc, bx(3.6, 2.4, 0.1), 0x9fd8f4, -9 + i * 9, 4.6, -5.8, { m: 0.3 }); M(sc, bx(3.8, 0.12, 0.14), 0xffffff, -9 + i * 9, 3.4, -5.75); }
+        M(sc, bx(5, 2.4, 0.2), 0x151820, 6.5, 4.4, -5.8).material.emissive = new THREE.Color(0x203050);
+        for (let i = 0; i < 4; i++) { M(sc, cyl(0.07, 0.07, 1.4), 0x444a55, -12 + i * 0.7, 0.9, -4.6); M(sc, cyl(0.28, 0.28, 0.1, 16), 0x22252c, -12 + i * 0.7, 0.05 + i * 0, -4.6); }
+        M(sc, bx(0.6, 0.5, 0.6), 0x2a6ab0, -10, 0.25, -3.2); M(sc, cyl(0.4, 0.4, 0.5, 14), 0xd8302a, -11.4, 0.3, -3.2);
+        M(sc, bx(4.2, 0.45, 1.5), 0x23262d, 0, 0.22, 0); const belt = M(sc, bx(3.7, 0.08, 1.2), 0x15171c, -0.2, 0.46, 0); belt.material.roughness = 0.6;
+        const stripes = []; for (let i = 0; i < 8; i++) stripes.push(M(sc, bx(0.1, 0.02, 1.15), 0x6d7480, -1.9 + i * 0.5, 0.505, 0));
+        for (const s of [-1, 1]) { M(sc, cyl(0.04, 0.04, 1.4), 0x888e99, 1.9, 1.15, s * 0.7); M(sc, bx(0.1, 0.1, 0.1), 0x888e99, 1.9, 1.85, s * 0.7); }
+        M(sc, bx(0.14, 0.5, 1.8), 0x15171c, 2.1, 1.9, 0, { rot: [0, 0, -0.5] }); const disp = M(sc, bx(0.04, 0.28, 0.9), 0x70ffa0, 2.0, 2.0, 0, { rot: [0, 0, -0.5] }); disp.material = new THREE.MeshBasicMaterial({ color: 0x70ffa0 });
+        const heart = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff4a4a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); heart.scale.set(0.8, 0.8, 1); heart.position.set(2.3, 2.4, 0); sc.add(heart);
+        return { sc, still: true, color: '#7a8aa8', label: 'on a treadmill, eating pie',
+          dress: a => { onHead(a, (h, u) => { const hb = new THREE.Mesh(cyl(0.16, 0.16, 0.05, 14), new THREE.MeshStandardMaterial({ color: 0xe8e8ee })); hb.position.y = 0.1; h.add(hb); });
+            const pie = new THREE.Group(); M(pie, cyl(0.2, 0.17, 0.07, 16), 0xb0b6c0, 0, 0, 0); M(pie, cyl(0.18, 0.18, 0.05, 16), 0xd89a4a, 0, 0.05, 0); M(pie, cyl(0.15, 0.15, 0.04, 14), 0xf8f2e4, 0, 0.09, 0); M(pie, sph(0.045, 8, 6), 0xd8302a, 0, 0.13, 0);
+            const wedge = new THREE.Mesh(bx(0.11, 0.07, 0.12), new THREE.MeshStandardMaterial({ color: 0x15171c })); wedge.position.set(0.1, 0.07, 0.1); pie.add(wedge); pie.rotation.x = 1.3; pie.position.set(0, -0.56, 0.08); try { a.av.userData.armsG[0].add(pie); } catch (e) { /* ignore */ }
+            a.drive = 7.5; a.mv = 1; frame(() => { a.pose({ lx: -1.3, rx: -1.0 - Math.abs(Math.sin(T * 3.4)) * 0.85, lz: 0.1, rz: -0.1 }); a.bounce = 0; a.x = 0; return !a.av.visible; }); },
+          tick: (a, dt, t) => { stripes.forEach((s, i) => { s.position.x = -1.9 + ((i * 0.5 - t * 1.6) % 4 + 4) % 4; }); heart.scale.setScalar(0.7 + Math.abs(Math.sin(t * 3.4)) * 0.25); if (Math.random() < 0.05) smoke(V(0.3, 1.9, 0.2), 1); } };
+      };
+      LABEL.treadmill = 'on a treadmill, eating pie';
       card('Steps', '', 'low'); hideCard();
       mood(2); hit('riser');
       await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
       await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
-      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN)].filter(k => k !== 'heist' && k !== 'community' && k !== 'treadmill').map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0, half = Math.floor(order.length / 2), tt = 0;
       for (const p of order) {
-        const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''); const kind = isAm ? 'heist' : isSt ? 'community' : envPick[n % envPick.length]; n++;
+        const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''); const kind = isAm ? 'heist' : isSt ? 'community' : isJa ? 'treadmill' : envPick[n % envPick.length]; n++;
         const e = ENV[kind](); go(e.sc);
-        const a = makeActor('st-' + p.id, e.color || p.color, p.look, -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
+        const a = makeActor('st-' + p.id, e.color || p.color, p.look, e.still ? 0 : -7.5, 0, 0.01, Math.PI / 2, e.sc); e.dress(a);
         const live = { on: true }; const HUNCH = new Set(['cold', 'arctic', 'summit', 'storm', 'desert', 'volcano', 'swamp', 'jungle', 'canyon', 'dock', 'night']);
         const hunch = HUNCH.has(kind); if (hunch) { a.pitch = 0.55; a.pose({ lx: -1.25, rx: -1.35, lz: 0.55, rz: -0.55 }); frame(() => { if (!live.on) return true; a.roll = Math.sin(T * 5.5) * 0.07; a.pitch = 0.5 + Math.sin(T * 3.1) * 0.07; a.bounce = -0.12; }); }
-        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; a.walk(7.5, 0, sp * (hunch ? 0.6 : 0.74)).catch(() => {});
+        a.sp = 4.4; const sp = finIds.has(p.id) ? 4.6 : 4.0; if (!e.still) a.walk(7.5, 0, sp * (hunch ? 0.6 : 0.74)).catch(() => {});
         frame(() => { if (!live.on) return true; if (e.tick) e.tick(a, 0.016, T); });
-        shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
+        if (e.still) shot(() => ({ p: V(4.5 + Math.sin(T * 0.5) * 1.5, 1.7, 5.6), l: V(0, 1.4, 0), fov: 46 }), { cut: true, rate: 7 }); else shot(() => ({ p: V(a.x * 0.55, 1.55, 6.2), l: V(a.x, 1.25, 0), fov: 44 }), { cut: true, rate: 7 });
         const have = steps[p.id] > 0;
         const dur = 4.8;
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
