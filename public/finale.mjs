@@ -1093,11 +1093,28 @@ export function createFinale(env) {
             tick: a => { if (!w) return; const down = !!(c.snow || c.rain); for (let i = 0; i < 3; i++) spawn(V(a.x + R(-9, 9), down ? 8 : R(0.3, 3), R(-6, 3)), { color: w, life: 1.6, a: down && c.rain ? 0.05 : 0.14, b: 0.12, v: V(down ? -0.6 : -4, down ? (c.rain ? -12 : -3) : (c.ember ? 1.5 : -0.5), 0), op: c.rain ? 0.5 : 0.85 }); } };
         };
       });
+      ENV.heist = () => {
+        const base = ENV.night(), sc = base.sc;
+        const car = new THREE.Group(); M(car, bx(3.2, 0.7, 1.5), 0xd8302a, 0, 0.55, 0); M(car, bx(1.7, 0.6, 1.3), 0xb02420, -0.1, 1.15, 0);
+        M(car, bx(1.5, 0.45, 1.34), 0x9fd0f0, -0.1, 1.15, 0, { m: 0.2 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(car, cyl(0.32, 0.32, 0.22, 12), 0x111111, sx * 1.0, 0.32, sz * 0.75, { rot: [Math.PI / 2, 0, 0] });
+        for (const sz of [-1, 1]) { const hl = M(car, bx(0.1, 0.18, 0.3), 0xfff2b0, 1.62, 0.6, sz * 0.5); hl.material = new THREE.MeshBasicMaterial({ color: 0xfff2b0 }); }
+        car.position.set(-2, 0, -1.5); sc.add(car);
+        const bandit = makeActor('bandit', '#222222', null, -4.6, -3.4, 0.01, 0, sc), owner = makeActor('owner', '#e8a02a', null, -3.4, -2.6, 0.01, Math.PI / 2, sc);
+        onHead(bandit, (h, u) => { const mask = new THREE.Mesh(sph(0.175, 12, 8), new THREE.MeshStandardMaterial({ color: 0x15151a })); mask.scale.set(1, 0.8, 1); mask.position.y = 0.02; h.add(mask); const eye = new THREE.Mesh(bx(0.2, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff })); eye.position.set(0, 0.04, 0.16); h.add(eye); });
+        let c0 = null, said = false, vx = 0, phase = 0;
+        return { sc, color: base.color, dress: base.dress, label: 'through the city while a getaway happens',
+          tick: (a, dt, t) => { base.tick(a, dt, t); if (c0 == null) c0 = t; const k = t - c0;
+            if (phase === 0 && k > 0.5) { phase = 1; bandit.walk(-2.8, -2.7, 3.4).catch(() => {}); }
+            if (phase === 1 && k > 1.3) { phase = 2; bandit.av.visible = false; vx = 0.1; owner.pose({ lz: -2.7, rz: 2.7 }); owner.walk(14, -2.6, 3.6).catch(() => {}); if (!said) { said = true; say('Car owner', 'HEY! That is my car!'); } }
+            if (phase === 2) { vx += dt * 7; car.position.x += vx * dt; } } };
+      };
+      LABEL.heist = 'through the city while a getaway happens';
       card('Steps', '', 'low'); hideCard();
       mood(2); hit('riser');
       await title('Every step counted', 'Freezing mornings. Florida gators. Orders at dawn.', 3.0);
       await jim('Before we hear the cases, a moment for everybody who walked here.', 3.2); hush();
-      const envPick = [...ENVS, ...Object.keys(GEN)].map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      const envPick = [...ENVS, ...Object.keys(GEN), 'heist'].map(k => [rnd(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0, half = Math.floor(order.length / 2), tt = 0;
       for (const p of order) {
         const kind = envPick[n % envPick.length]; n++;
@@ -1111,7 +1128,7 @@ export function createFinale(env) {
         card(p.name, `${have ? fmt(steps[p.id]) + ' steps' + (D.demoSteps ? ' (demo)' : '') : 'Every single step counted'}  ·  ${LABEL[kind]}${finIds.has(p.id) ? '  ·  Finalist' : ''}`, 'low');
         await fadeTo('#000', 0, 0.35); await sleep(dur - 0.35); hideCard();
         if (n === half) { await jim('Many steps have got us to this point. Good job. You have all done a great job.', 3.2); hush(); }
-        live.on = false; a.av.visible = false; await fadeTo('#000', 1, 0.3);
+        live.on = false; a.av.visible = false; hush(); await fadeTo('#000', 1, 0.3);
       }
       hideCard();
       /* the long walk, and the storm */
@@ -1172,10 +1189,10 @@ export function createFinale(env) {
       const props = [], P = o => { add(o); props.push(o); return o; }, acts = [], scr = q('fScr'); let nId = 0;
       const lit = []; curScene.traverse(o => { if (o.isLight) { lit.push([o, o.intensity]); o.intensity = o.intensity * 2.4 + 0.5; } });
       const cam = (px, py, pz, lx, ly, lz, fov = 46, rate = 2.4) => shot(() => ({ p: WP(px, py + Math.sin(T * 1.3) * 0.04, pz + Math.cos(T * 0.9) * 0.05), l: WP(lx, ly, lz), fov }), { cut: true, rate });
-      const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); inn.style.setProperty('--mv', -Math.max(0, inn.scrollHeight - sb.clientHeight) + 'px'); inn.style.setProperty('--d', Math.max(1, dur - 1.4) + 's'); };
+      const showScr = (head, body, dur, cls = '') => { scr.className = 'fscr on ' + cls; scr.innerHTML = `<h4>${esc(head)}</h4><div class="sb"><div class="in">${esc(body)}</div></div>`; const sb = scr.querySelector('.sb'), inn = scr.querySelector('.in'); const fit = () => { const over = inn.scrollHeight - sb.clientHeight; inn.style.setProperty('--mv', -(over > 0 ? over + 10 : 0) + 'px'); }; fit(); try { requestAnimationFrame(fit); } catch (e) { /* ignore */ } inn.style.setProperty('--d', Math.max(1, (dur - 1.4) * 0.72) + 's'); };
       const hideScr = () => { scr.className = 'fscr'; };
       const clip = (t, n = 1100) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };   // very long writing is trimmed so the show still ends
-      const rd = t => clamp(3.5 + String(t || '').length / 24, 5, 34);   // reading time that fits the length (about 24 letters a second)
+      const rd = t => clamp(3.5 + String(t || '').length / 20, 5, 42);   // reading time that fits the length (about 24 letters a second)
       const tallOf = t => (String(t || '').length > 260 ? ' tall' : '');
       const mkp = (p, x, z, gy) => { const a = makeActor('pre' + (nId++), p && p.color || '#ff8a3a', p && p.look || null, C.x + x, C.z + z, gy, 0); acts.push(a); return a; };
       const babble = a => { let on = true; frame(() => { const k = T * 9; a.pose({ lx: -0.5 + Math.sin(k) * 0.55, rx: -0.5 + Math.sin(k + 2) * 0.55, lz: 0.3, rz: -0.3 }); a.yaw = Math.sin(T * 2.3) * 0.22; a.bounce = Math.abs(Math.sin(k)) * 0.04; return !on; }); return () => { on = false; a.pose(null); a.yaw = 0; a.bounce = 0; }; };
