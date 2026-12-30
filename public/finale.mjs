@@ -25,6 +25,7 @@ export function createFinale(env) {
   const MOON0 = V(-210, 170, -330), SPLASH = V(-58, -0.45, -150);
 
   let live = false, aborted = false, speed = 1, root = null, curScene = MAIN;
+  const nav = { go: null, wake: null, on: false };
   let waits = [], tweens = [], ticks = [], actors = [], torches = [], fx = [], temp = [];
   let tv = null, shotFn = null, shotRaw = false, shotRate = 2.2, cutNow = true, T = 0;
   let stageNow = 'read', skipTo = null, ivs = [];
@@ -68,11 +69,12 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' + (opts_.only === 'cases' ? '<button class="fskip fx2 fprev" id="fCP" type="button" aria-label="Previous card">◀ Card</button><button class="fskip fx2 fnext" id="fCN" type="button" aria-label="Next card">Card ▶</button>' : '') : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
     { const fx = root.querySelector('#fX'); if (fx) { const paint = () => { fx.textContent = speed + '× speed'; fx.classList.toggle('on', speed !== 1); }; paint(); fx.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 5 : 1; paint(); }; } };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
     { const fp = root.querySelector('#fP'); if (fp) fp.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = PREV[stageNow] || 'read'; abort(); }; }
+    { const go = d => () => { if (aborted || !nav.on) return; nav.go = d; if (nav.wake) nav.wake(); }; const cp = root.querySelector('#fCP'), cn = root.querySelector('#fCN'); if (cp) cp.onclick = go(-1); if (cn) cn.onclick = go(1); }
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
   const q = id => root && root.querySelector('#' + id);
@@ -1278,23 +1280,27 @@ export function createFinale(env) {
         const a = mkp(p, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(head, body, dur, tallOf(body));
         await sleep(dur * 0.55); if (throwIt) await toss(a); await sleep(dur * (throwIt ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; await sleep(0.4);
       };
-      if (cases.length) {
-        await jim(parts.stage ? 'Welcome to the cases stage. First: what each finalist is telling the jury.' : 'Before I read the votes, let us remember how we got here. First: the cases.', 3.0); sfx('boom');
-        for (let i = 0; i < cases.length; i++) { const f = cases[i], pt = clip(f.pitch), dur = rd(pt) + 1.5; say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`); await onStage(f, `${f.name} makes the case`, pt, dur, i % 2 === 0 || Math.random() < 0.4); }
-      }
-      if (qa.length) {
-        await jim('Then the jury had questions. Some of them were very pointed.', 3.0);
-        for (let i = 0; i < qa.length; i++) { const { q, items } = qa[i], qT = clip(q.text), dq = rd(qT);
+      // the cases and the jury questions are a list of cards the viewer can step through (◀ Card / Card ▶) as well as watch
+      const cs = sec => nav.go != null ? Promise.resolve() : Promise.race([sleep(sec), new Promise(r => { nav.wake = r; })]);
+      const beats = [];
+      cases.forEach((f, i) => beats.push(async () => {
+        if (i === 0) await jim(parts.stage ? 'Welcome to the cases stage. First: what each finalist is telling the jury.' : 'Before I read the votes, let us remember how we got here. First: the cases.', 2.4);
+        const pt = clip(f.pitch), dur = rd(pt) + 1.5; say('Jim Post', i ? `Next, ${f.name}.` : `${f.name}, the floor is yours.`);
+        const a = mkp(f, -5, 0.2, 0.52); a.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46); const stop = babble(a); showScr(`${f.name} makes the case`, pt, dur, tallOf(pt)); const th = (i % 2 === 0 || Math.random() < 0.4);
+        await cs(dur * 0.55); if (th && nav.go == null) await toss(a); await cs(dur * (th ? 0.3 : 0.45)); stop(); hideScr(); a.av.visible = false; }));
+      qa.forEach((g, gi) => { const { q, items } = g;
+        beats.push(async () => { if (gi === 0) await jim('Then the jury had questions. Some of them were very pointed.', 2.4); const qT = clip(q.text), dq = rd(qT);
           say('Jim Post', `${q.jurorName} asks ${q.toName || 'the finalists'}…`);
           const asker = mkp(per(q.jurorName) || null, -5, 0.2, 0.52); asker.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
-          showScr(`${q.jurorName} asks ${q.toName || 'the finalists'}`, qT, dq, 'tall'); await sleep(dq); hideScr(); asker.av.visible = false;
-          for (const { f, a } of items) { const who = a.name || (f && f.name) || 'Finalist', aT = clip(a.text), da = rd(aT);
-            say('Jim Post', a.filler ? `${who} has nothing to say.` : `${who} answers.`);
-            const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
-            const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = !a.filler && Math.random() < 0.3;
-            await sleep(da * 0.55); if (th) await toss(act); await sleep(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; await sleep(0.3); }
-          await sleep(0.3); }
-      }
+          showScr(`${q.jurorName} asks ${q.toName || 'the finalists'}`, qT, dq, 'tall'); await cs(dq); hideScr(); asker.av.visible = false; });
+        items.forEach(({ f, a }) => beats.push(async () => { const who = a.name || (f && f.name) || 'Finalist', aT = clip(a.text), da = rd(aT);
+          say('Jim Post', a.filler ? `${who} has nothing to say.` : `${who} answers.`);
+          const act = mkp(f, -5, 0.2, 0.52); act.av.visible = true; cam(-5, 2.5, 8.4, -5, 3.0, 0, 46);
+          const stop = babble(act); showScr(`${who} answers`, aT, da, 'tall'); const th = !a.filler && Math.random() < 0.3;
+          await cs(da * 0.55); if (th && nav.go == null) await toss(act); await cs(da * (th ? 0.3 : 0.45)); stop(); hideScr(); act.av.visible = false; })); });
+      nav.on = opts_.only === 'cases';
+      for (let bi = 0; bi < beats.length;) { nav.go = null; await beats[bi](); hideScr(); const g = nav.go; nav.go = null; bi = g == null ? bi + 1 : Math.max(0, Math.min(beats.length, bi + g)); if (g != null) { hush(); await sleep(0.15); } }
+      nav.on = false;
       if (beach.length) {
         await jim('And then there is what they said when they thought nobody was listening. Or, in some cases, what they did not say.', 3.4);
         // ten odd places to talk to the camera, each built from simple shapes and torn down afterwards
@@ -2251,7 +2257,7 @@ export function createFinale(env) {
     if (live) return;
     const cast = d.finalists.map(f => ({ id: f.id, name: f.name, color: f.color, look: f.look }));
     data = { seed: d.seed, name: d.name || '', results: d.results || [], finalists: d.finalists, jurors: d.jurors || [], cast, ended: d.ended, questions: d.questions || [], confessions: d.confessions || [], steps: d.steps || {}, demoSteps: !!d.demoSteps };
-    live = true; aborted = false; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
+    live = true; aborted = false; nav.on = false; nav.go = null; speed = opts.speed || 1; T = 0; waits = []; tweens = []; ticks = []; actors = []; torches = []; fx = []; temp = []; shotFn = null; cutNow = true; curScene = MAIN; wakeStart = 0;
     saved = { hostVis: hostMan.visible };
     opts_ = opts; buildUi(); env.beginCine();
     let res = 'done';
