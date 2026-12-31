@@ -780,3 +780,9 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #rushc .rstick{position:absolute;left:16px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:5;width:104px;height:104px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.45);touch-action:none;-webkit-user-select:none;user-select:none}#rushc .rstick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.7);box-shadow:0 3px 10px rgba(0,0,0,.4);pointer-events:none}
 #fin .fscr.tall .sb{max-height:36vh}#fin .fscr.tall{top:17%}#fin .fscr.low.tall{top:auto}#fin .fscr.low.tall .sb{max-height:32vh}#fin .fscr h4{overflow-wrap:anywhere}
 #fin .fcard p.long{font-size:clamp(14px,3.7vw,18px);line-height:1.38;max-height:52vh;overflow:hidden}
+
+#fin .fbub{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 124px);transform:translateX(-50%) scale(.9);width:min(86vw,360px);background:#fff;color:#1b1b22;border-radius:22px;padding:12px 16px 14px;text-align:center;font:600 16px/1.35 Georgia,serif;opacity:0;transition:opacity .25s,transform .25s;box-shadow:0 8px 26px rgba(0,0,0,.45);pointer-events:none;z-index:6}
+#fin .fbub.on{opacity:1;transform:translateX(-50%) scale(1)}
+#fin .fbub:after{content:'';position:absolute;left:50%;bottom:-13px;margin-left:-12px;border:12px solid transparent;border-top-color:#fff;border-bottom:0}
+#fin .fbub b{display:block;font-size:19px;margin-bottom:2px}
+#fin .fbub i{display:block;margin-top:7px;color:#8a4a12;font-weight:500}

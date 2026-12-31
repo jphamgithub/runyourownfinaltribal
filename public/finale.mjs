@@ -70,7 +70,7 @@ export function createFinale(env) {
   /* ------------ overlay ------------ */
   function buildUi() {
     root = document.createElement('div'); root.id = 'fin';
-    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' + (opts_.only === 'cases' ? '<button class="fskip fx2 fprev" id="fCP" type="button" aria-label="Previous card">◀ Prev</button><button class="fskip fx2 fnext" id="fCN" type="button" aria-label="Next card">Next ▶</button>' : '') : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
+    root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fbub" id="fBub"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' + (opts_.only === 'cases' ? '<button class="fskip fx2 fprev" id="fCP" type="button" aria-label="Previous card">◀ Prev</button><button class="fskip fx2 fnext" id="fCN" type="button" aria-label="Next card">Next ▶</button>' : '') : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
     { const fx = root.querySelector('#fX'); if (fx) { const paint = () => { fx.textContent = speed + '× speed'; fx.classList.toggle('on', speed !== 1); }; paint(); fx.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 5 : 1; paint(); }; } };
     document.body.appendChild(root); document.body.classList.add('finOn');
     { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted) return; if (nav.step) { nav.go = 1; if (nav.wake) nav.wake(); return; } if (!(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
@@ -1057,7 +1057,7 @@ export function createFinale(env) {
 
 
     /* ===== 00. the steps montage: everyone, somewhere hard, then the tornado and the final four ===== */
-    const stepsMontage = async () => {
+    const stepsMontage = async (vouch) => {
       const fins = D.finalists || [], finIds = new Set(fins.map(f => f.id));
       let all = [...fins, ...(D.jurors || [])].filter((p, i, a) => p && a.findIndex(x => x.id === p.id) === i);
       const rnd = rngOf('steps' + (D.seed || '')), R = (a, b) => a + rnd() * (b - a), fmt = n => Number(n).toLocaleString('en-US'), steps = D.steps || {};
@@ -1425,6 +1425,7 @@ export function createFinale(env) {
       try { if (window.__forceEnv) envPick.unshift(window.__forceEnv); } catch (e) { /* ignore */ }
       let n = 0; const half = Math.floor(order.length / 2), kinds = {};
       order.forEach(p => { const isAm = /amanda/i.test(p.name || ''), isSt = /ste(ph|v)en/i.test(p.name || ''), isJa = /jacob/i.test(p.name || ''), isSx = /sexymemaw/i.test(p.name || ''), isPb = /pballs/i.test(p.name || ''), isKa = /kathy/i.test(p.name || ''), nm = p.name || ''; kinds[p.id] = isAm ? 'heist' : /^brian\b/i.test(nm) ? 'construction' : /goober/i.test(nm) ? 'sorority' : /briana/i.test(nm) ? 'theater' : /^lisa\b/i.test(nm) ? 'backyard' : /real winner|courtney/i.test(nm) ? 'mall' : /bryan/i.test(nm) ? 'dragged' : /ronie/i.test(nm) ? 'cop' : /jillian/i.test(nm) ? 'datacenter' : isSt ? 'community' : isJa ? 'treadmill' : isSx ? 'kitchen' : isPb ? 'hospital' : isKa ? 'sfhill' : envPick[n % envPick.length]; n++; });
+      if (vouch) return { ENV, go, kinds, pick: p => kinds[p.id] || envPick[Math.abs(hash(String(p.id))) % envPick.length] };
       const personBeat = async (p, idx) => {
         const kind = kinds[p.id];
         const e = ENV[kind](); go(e.sc);
@@ -2603,6 +2604,29 @@ export function createFinale(env) {
         await sleep(4);
         await credit('Big steps.', 'Patsy’s famous wings', 4.2);
         await fadeTo('#fff3dc', 1, 2.6); await fadeTo('#000', 1, 1.6);
+        // ---- the very last thing: each juror holds up their parchment (only when the host switched "show who voted for whom" on) ----
+        try {
+          const byJ = new Map((D.jurors || []).map(j => [j.id, j])), rows = (R || []).filter(r => r.jurorId && byJ.has(r.jurorId));
+          if (rows.length) {
+            const api = await stepsMontage(true), bub = html => { const b = q('fBub'); if (!b) return; if (!html) { b.classList.remove('on'); return; } b.innerHTML = html; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); };
+            const rr = rngOf('vouch' + (D.seed || '')), LINES = ['Make it count, Jim.', 'Torches up. Egos down.', 'May the best fire win.', 'Do not hate the player. Hate the vote.', 'I came, I walked, I voted.', 'Count my vote twice. It is that good.', 'My vote is final. My snacks are not.', 'Sleep tight, losers.', 'Tag, {f}. You are it.', 'This one is for the wings.', 'Somebody call the vote. Oh wait, I did.', 'Now if you will excuse me, I have steps to take.', 'Let the best finalist win. Spoiler: {f}.', 'Hope {f} likes wings.', 'The tribe has spoken. I spoke first.', 'No refunds, no takebacks.'];
+            const shuf = LINES.map(l => [rr(), l]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+            mood(2); hush(); hook('The jury, one last time');
+            for (let i = 0; i < rows.length; i++) {
+              const r = rows[i], j = byJ.get(r.jurorId), e = api.ENV[api.pick(j)](); api.go(e.sc);
+              const a = makeActor('vo-' + i, j.color, j.look, 0, 1.2, 0.01, 0, e.sc); a.pose({ lx: -1.3, rx: -1.3, lz: 0.3, rz: -0.3 });
+              const sc = makeScroll(r.finalistName, r.drawing); sc.userData.roll.visible = false; sc.userData.sheet.scale.y = 1; sc.scale.setScalar(1.12); sc.position.set(0, 1.12, a.z + 0.55); e.sc.add(sc); const ph = Math.random() * 6;
+              frame(() => { if (curScene !== e.sc) return true; sc.rotation.z = Math.sin(T * 1.6 + ph) * 0.03; sc.position.y = 1.12 + Math.sin(T * 2.1 + ph) * 0.012; a.bounce = Math.sin(T * 2.4 + ph) * 0.01; });
+              const t0 = T; shot(() => ({ p: V(Math.sin((T - t0) * 0.3) * 0.25, 1.5, 5.4 - Math.min(1, (T - t0) / 6) * 0.5), l: V(0, 1.5, 1.2), fov: 40 }), { cut: true, raw: true });
+              await fadeTo('#000', 0, 0.45);
+              const line = shuf[i % shuf.length].replace('{f}', r.finalistName), nm = esc(r.finalistName), jn = esc(j.name);
+              bub(`<b>I vote for ${nm}.</b>`); speak(j.name, `I vote for ${r.finalistName}. My name is ${j.name}. ${line}`); sfx('pop'); await sleep(1.9);
+              bub(`<b>I vote for ${nm}.</b>My name is ${jn}.`); await sleep(1.9);
+              bub(`<b>I vote for ${nm}.</b>My name is ${jn}.<i>${esc(line)}</i>`); a.cheer = 0; await sleep(3.2);
+              bub(''); hook(''); await fadeTo('#000', 1, 0.4); a.av.visible = false;
+            }
+          }
+        } catch (e) { if (e === ABORT) throw e; console.error('vouch', e); }
         try { window.RYO && window.RYO.musicBack(); } catch (e) { /* no sound */ }
       } else await fadeTo('#000', 1, 1.6);
     }
@@ -2645,7 +2669,7 @@ export function createFinale(env) {
     actors = []; torches = []; fx = []; temp = []; waits = []; tweens = []; ticks = []; shotFn = null; cutNow = true;
     setScene(null); curScene = MAIN; hostMan.visible = saved ? saved.hostVis : true; hotAvatars.forEach(a => { a.visible = true; });
     const m = getMoon(); if (m.sprite) { m.sprite.position.copy(MOON0); m.sprite.scale.setScalar(32); m.sprite.visible = true; }
-    for (const id of ['fC', 'fH', 'fK', 'fR', 'fB']) { const el = q(id); if (el) el.classList.remove('on'); }
+    for (const id of ['fC', 'fH', 'fK', 'fR', 'fB', 'fBub']) { const el = q(id); if (el) el.classList.remove('on'); }
     { const sc = q('fScr'); if (sc) sc.classList.remove('on'); } nav.step = false; nav.go = null;
     const f = q('fF'); if (f) { f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = '1'; }
     aborted = false;

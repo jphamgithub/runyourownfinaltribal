@@ -2859,6 +2859,7 @@ function demoFinale(tie, o2 = {}) {
   for (let i = picks.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [picks[i], picks[j]] = [picks[j], picks[i]]; }
   R = picks.map(f => ({ finalistId: f.id, finalistName: f.name, drawing: null }));
   }
+  R.forEach((r, i) => { if (jur[i]) r.jurorId = jur[i].id; });
   toast(tie ? (three ? 'Demo three-way tie finale' : 'Demo tie finale') + '. Everyone tied wins. Nothing will be saved or changed.' : 'Demo finale. Nothing will be saved or changed.');
   finale.start({
     seed: S.season.id + '-demo' + Math.floor(Math.random() * 1e6), name: S.season.name, results: R, finalists: fins, jurors: jur, questions: S.questions || [], confessions: (S.season && S.season.confessions) || [], ended: false,
@@ -3145,6 +3146,8 @@ function openHost() {
     <div class="hrow"><span>Step totals for the montage<br><small>Type each player's total steps. The cases stage opens with a quick montage of everyone's steps, with their name and number.</small></span><button class="btn gold sm" id="stepTotals">👟 Enter steps</button></div>
     <div class="hrow"><span>Reset my lights<br><small>Marks the cases as not watched on this device, so the stage and booth lights come back for you. Handy for testing.</small></span><button class="btn gold sm" id="resetLights">💡 Reset my lights</button></div>
     <div class="hrow"><span>Preview the cases stage<br><small>Plays the cases and the jury's questions and answers right now, even while they are sealed or voting is closed. This device only, nothing saved.</small></span><button class="btn gold sm" id="finDemoCases">🎬 Play cases</button></div>
+    <h3>Closing scene</h3>
+    <div class="hrow"><span><b>${s.showVoters ? 'On' : 'Off'}</b> · Show who voted for whom<br><small>After the finale, each juror holds up their parchment and says who they voted for. Votes are secret until you switch this on.</small></span><span class="acts"><button class="btn ghost sm" id="svT">${s.showVoters ? 'Keep secret' : 'Show voters'}</button></span></div>
     <h3>Weather</h3>
     <div class="hrow"><span>Weather at Tribal Council<br><small>Everyone in the vote sees it.</small></span><span class="acts"><select id="wx">${[['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog']].map(([k, n]) => `<option value="${k}" ${(S.season.weather || 'clear') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span></div>
     <h3>Hidden idol</h3>
@@ -3172,6 +3175,7 @@ function openHost() {
   sheet.querySelectorAll('[data-seat]').forEach(b => { b.onclick = async () => { if (await act(api.host('seat', { userId: b.dataset.seat, role: b.dataset.role }), b.dataset.role === 'finalist' ? 'Moved into the ' + FN() + '.' : 'Moved to the jury.')) again(); }; });
   sheet.querySelectorAll('[data-cohost]').forEach(b => { b.onclick = async () => { const on = b.dataset.on === '1'; if (await act(api.host('cohost', { userId: b.dataset.cohost, on }), on ? 'They are now a co-host. They get the same controls as you.' : 'Co-host removed.')) again(); }; });
   sheet.querySelectorAll('[data-clear]').forEach(b => armed(b, 'Tap again to remove', async () => { if (await act(api.host('clear-seat', { userId: b.dataset.clear }), 'Removed from this vote.')) again(); }));
+  { const sv = $('#svT', sheet); if (sv) sv.onclick = async () => { const on = !s.showVoters; if (await act(api.host('showvoters', { on }), on ? 'Jurors will show who they voted for at the very end.' : 'Votes stay secret.')) again(); }; }
   $('#idolT', sheet).onclick = async () => { const on = !(s.idol && s.idol.active); if (await act(api.host('idol', { on }), on ? 'The idol is live again.' : 'The idol is switched off.')) again(); };
   const ir = $('#idolR', sheet); if (ir) armed(ir, 'Tap again — erases any idol vote', async () => { if (await act(api.host('idol-rehide'), 'The idol is hidden again.')) again(); });
   wirePhases(sheet, s, again);
