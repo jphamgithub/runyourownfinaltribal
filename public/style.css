@@ -722,9 +722,10 @@ body.dream #dream{display:block}
 #fin .fscr .sb{max-height:19vh;overflow:hidden}
 #fin .fscr .in{padding-bottom:6px;font:600 clamp(14px,3.6vw,18px)/1.4 Georgia,serif;white-space:pre-wrap;animation:fscrl var(--d,6s) linear 0.7s forwards}
 @keyframes fscrl{from{transform:translateY(0)}to{transform:translateY(var(--mv,0px))}}
-#fin .fscr.low{top:auto;bottom:calc(7vh + 78px);transform:translateX(-50%) translateY(8px)}
+#fin .fscr.low{top:auto;bottom:calc(7vh + 132px);transform:translateX(-50%) translateY(8px)}
 #fin .fscr.low.on{transform:translateX(-50%)}
-#fin .fscr.low .sb{max-height:16vh}
+#fin .fscr.low .sb{max-height:15vh}
+#fin:has(.fscr.low.on) .fcap span{font-size:clamp(13px,3.3vw,16px);padding:6px 11px}
 
 /* Tribe Rush */
 body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!important}

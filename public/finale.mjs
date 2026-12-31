@@ -73,8 +73,8 @@ export function createFinale(env) {
     root.innerHTML = '<div class="fbar t"></div><div class="fbar b"></div><div class="ftally" id="fT"></div><div class="fhook" id="fHook"></div><div class="ftitle" id="fH"></div><div class="fcap" id="fC"></div><div class="fcard" id="fK"></div><div class="fscr" id="fScr"></div><div class="fcredit" id="fR"></div><div class="fballot" id="fB"></div><div class="fflash" id="fF"></div><button class="fskip" id="fS" type="button">Skip ▸▸</button>' + ((opts_.noSkip || opts_.only) ? '<button class="fskip fx2" id="fX" type="button">1× speed</button>' + (opts_.only === 'cases' ? '<button class="fskip fx2 fprev" id="fCP" type="button" aria-label="Previous card">◀ Prev</button><button class="fskip fx2 fnext" id="fCN" type="button" aria-label="Next card">Next ▶</button>' : '') : '<button class="fskip fx2" id="fX" type="button">1× speed</button><button class="fskip fx2 fprev" id="fP" type="button" aria-label="Previous scene">⏮ Back</button><button class="fskip fx2 fnext" id="fN" type="button">Next ⏭</button>');
     { const fx = root.querySelector('#fX'); if (fx) { const paint = () => { fx.textContent = speed + '× speed'; fx.classList.toggle('on', speed !== 1); }; paint(); fx.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 5 : 1; paint(); }; } };
     document.body.appendChild(root); document.body.classList.add('finOn');
-    { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
-    { const fp = root.querySelector('#fP'); if (fp) fp.onclick = () => { if (aborted || !(stageNow in NEXT)) return; skipTo = PREV[stageNow] || 'read'; abort(); }; }
+    { const fn = root.querySelector('#fN'); if (fn) fn.onclick = () => { if (aborted) return; if (nav.step) { nav.go = 1; if (nav.wake) nav.wake(); return; } if (!(stageNow in NEXT)) return; skipTo = NEXT[stageNow] || 'END'; abort(); }; }
+    { const fp = root.querySelector('#fP'); if (fp) fp.onclick = () => { if (aborted) return; if (nav.step && nav.idx > 0) { nav.go = -1; if (nav.wake) nav.wake(); return; } if (!(stageNow in NEXT)) return; skipTo = PREV[stageNow] || 'read'; abort(); }; }
     { const go = d => () => { if (aborted || !nav.on) return; nav.go = d; if (nav.wake) nav.wake(); }; const cp = root.querySelector('#fCP'), cn = root.querySelector('#fCN'); if (cp) cp.onclick = go(-1); if (cn) cn.onclick = go(1); }
     root.querySelector('#fS').onclick = () => abort(); if (opts_.noSkip) root.querySelector('#fS').style.display = 'none';
   }
@@ -1588,10 +1588,11 @@ export function createFinale(env) {
           ['a giant clam', p => { const sh = 0xe8a0b0; M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), sh, 7, 1.1, 0.1, { r: [Math.PI, 0, 0], s: [1, 0.5, 1], ds: true }); M(sph(2.3, 22, 10, 0, 6.283, 0, 1.5708), 0xf3c4cf, 7, 2.9, -1.6, { r: [-0.9, 0, 0], s: [1, 0.5, 1], ds: true });
             const pr = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); pr.position.set(C.x + 8.3, 0.8, C.z + 1.2); Q(pr); cam(7, 3.2, 6.6, 7, 2.0, 0, 42, 1.2); return sit(p, 7, 0.1, 0.62); }]
         ];
-        for (let i = 0; i < beach.length; i++) { const c = beach[i], p = per(c.name), [where, build] = SPOTS[i % SPOTS.length]; if (c.dflt) c.text = c.ln.replace(/\{n\}/g, c.name).replace(/\{where\}/g, where); const ct = clip(c.text, 1400), dur = rd(ct) + 1;
+        nav.step = true; for (let i = 0; i < beach.length; i++) { nav.idx = i; nav.go = null; const c = beach[i], p = per(c.name), [where, build] = SPOTS[i % SPOTS.length]; if (c.dflt) c.text = c.ln.replace(/\{n\}/g, c.name).replace(/\{where\}/g, where); const ct = clip(c.text, 1400), dur = rd(ct) + 1;
           const a = build(p); a.av.visible = true;
           showScr(`Confessional: ${c.name}`, ct, dur, 'low' + tallOf(ct)); const stop = babble(a); say('Jim Post', c.dflt ? `${c.name}, from ${where}. ${c.name} did not submit a confessional, so here is what we found in the editing room.` : (i === 0 ? `${c.name}, in the confessional, from ${where}.` : `${c.name}, from ${where}.`));
-          await sleep(dur); stop(); a.leg = null; hideScr(); a.av.visible = false; sp.forEach(o => { if (o.__stop) o.__stop(); }); sp = sp.filter(o => !o.__stop); kill(); await sleep(0.4); }
+          await cs(dur); const gj = nav.go; nav.go = null; stop(); a.leg = null; hideScr(); a.av.visible = false; sp.forEach(o => { if (o.__stop) o.__stop(); }); sp = sp.filter(o => !o.__stop); kill(); await sleep(0.4); if (gj === -1) i = Math.max(-1, i - 2); }
+        nav.step = false; nav.go = null;
       }
       hush(); hideScr(); props.splice(0).forEach(dropObj); acts.forEach(x => { x.av.visible = false; x.leg = null; x.pose(null); }); lit.forEach(([o, v]) => { o.intensity = v; });
       shot(() => ({ p: V(7.5, 3.4, -1.2), l: V(1.6, 1.6, 3.0), fov: 58 }), { cut: true, rate: 1.4 });
@@ -2557,6 +2558,7 @@ export function createFinale(env) {
     setScene(null); curScene = MAIN; hostMan.visible = saved ? saved.hostVis : true; hotAvatars.forEach(a => { a.visible = true; });
     const m = getMoon(); if (m.sprite) { m.sprite.position.copy(MOON0); m.sprite.scale.setScalar(32); m.sprite.visible = true; }
     for (const id of ['fC', 'fH', 'fK', 'fR', 'fB']) { const el = q(id); if (el) el.classList.remove('on'); }
+    { const sc = q('fScr'); if (sc) sc.classList.remove('on'); } nav.step = false; nav.go = null;
     const f = q('fF'); if (f) { f.style.transition = 'none'; f.style.background = '#000'; f.style.opacity = '1'; }
     aborted = false;
   }
