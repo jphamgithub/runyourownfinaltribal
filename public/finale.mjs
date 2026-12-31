@@ -503,6 +503,60 @@ export function createFinale(env) {
     }
     return sc;
   }
+
+  /* ---- the last scene: a dream of Baxter Street, South Boston, a long time ago (triple-deckers, a chain-link pocket park, a picnic table) ---- */
+  function makeBaxter() {
+    const sc = new THREE.Scene(), rnd = rngOf('baxter-street'), ud = { kids: [], motes: null };
+    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256; const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#a6c8ee'); gr.addColorStop(0.5, '#f8e0b8'); gr.addColorStop(1, '#fff1d6'); cx.fillStyle = gr; cx.fillRect(0, 0, 4, 256);
+    const bg = new THREE.CanvasTexture(cv); bg.colorSpace = THREE.SRGBColorSpace; sc.background = bg; sc.fog = new THREE.FogExp2(0xfbe6c2, 0.014);
+    sc.add(new THREE.HemisphereLight(0xfff2d8, 0x8a8a5a, 2.1)); const sun = new THREE.DirectionalLight(0xffd8a0, 2.4); sun.position.set(-14, 16, 12); sc.add(sun);
+    const mat = (col, o = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: o.r == null ? 0.9 : o.r, transparent: !!o.t, opacity: o.t || 1, side: o.ds ? THREE.DoubleSide : THREE.FrontSide });
+    const put = (g, m, x, y, z, o = {}) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); if (o.ry) k.rotation.y = o.ry; if (o.rz) k.rotation.z = o.rz; if (o.s) k.scale.set(...o.s); (o.p || sc).add(k); return k; };
+    const B = (w, h, d, col, x, y, z, o) => put(new THREE.BoxGeometry(w, h, d), typeof col === 'object' ? col : mat(col), x, y, z, o);
+    const Cy = (r1, r2, h, col, x, y, z, o) => put(new THREE.CylinderGeometry(r1, r2, h, 10), mat(col), x, y, z, o);
+    const Sp = (r, col, x, y, z, o) => put(new THREE.SphereGeometry(r, 10, 8), mat(col), x, y, z, o);
+    const gingham = (rx, ry) => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#fffaf0'; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(206,52,46,0.6)'; g.fillRect(0, 0, 32, 64); g.fillRect(0, 0, 64, 32); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, roughness: 1 }); };
+    // grass, sidewalk, street
+    B(300, 0.1, 300, 0x86b862, 0, -0.05, 0); B(70, 0.12, 2, 0xb9a88e, 0, 0.02, -8.4); B(300, 0.06, 11, 0x4a4c52, 0, 0.0, 17); for (let i = -14; i < 14; i++) B(1.6, 0.02, 0.18, 0xf2d24a, i * 3.4, 0.05, 17);
+    B(70, 0.14, 0.4, 0xc8c2b4, 0, 0.04, 11.5);
+    // a row of triple-deckers, three bay windows tall, flat roofs and back porches
+    const walls = [0xd8c7a4, 0x9db4c8, 0xc58c86, 0xe4d48c, 0x92ae98, 0xd9b99a, 0xb7a2c2], trims = [0xfaf5e8, 0xf4efe2, 0xf8f0e0];
+    const house = (x, z, w, i, face) => {
+      const col = walls[i % walls.length], tr = trims[i % 3], g = new THREE.Group(); g.position.set(x, 0, z); if (face) g.rotation.y = Math.PI; sc.add(g);
+      B(w, 9, 6, col, 0, 4.5, 0, { p: g }); B(w + 0.5, 0.55, 6.5, tr, 0, 9.25, 0, { p: g }); B(w * 0.9, 0.4, 5.6, 0x55545a, 0, 9.6, 0, { p: g });
+      B(3.2, 8.6, 1.2, col, -w * 0.18, 4.5, 3.6, { p: g });
+      for (let f = 0; f < 3; f++) { for (const dx of [-1.0, 0, 1.0]) B(0.8, 1.5, 0.06, 0xb4d2e6, -w * 0.18 + dx, 2.2 + f * 2.8, 4.22, { p: g }); B(3.3, 0.18, 1.3, tr, -w * 0.18, 3.3 + f * 2.8, 3.62, { p: g }); B(1.0, 1.6, 0.06, 0xb4d2e6, w * 0.3, 2.3 + f * 2.8, 3.03, { p: g }); B(1.2, 0.12, 0.3, tr, w * 0.3, 1.45 + f * 2.8, 3.1, { p: g }); }
+      B(1.0, 2.1, 0.07, 0x6a3a2a, w * 0.3, 1.05, 3.05, { p: g }); for (let s = 0; s < 3; s++) B(1.6, 0.18, 0.5, 0xbcb4a4, w * 0.3, 0.1 + s * 0.18, 3.55 - s * 0.45 + 0.0, { p: g });
+      B(0.1, 9, 0.1, tr, -w / 2, 4.5, 3, { p: g }); B(0.1, 9, 0.1, tr, w / 2, 4.5, 3, { p: g });
+    };
+    for (let i = 0; i < 7; i++) house(-21 + i * 7, -12, 6.4, i, false);
+    for (let i = 0; i < 7; i++) house(-21 + i * 7 + 2, 34, 6.4, i + 3, true);
+    // a low chain-link fence round the little pocket park, a gate, a utility pole, a street lamp
+    const fenceMat = mat(0xcfd8de, { t: 0.28, ds: true });
+    for (const sx of [-9.5, 9.5]) { put(new THREE.PlaneGeometry(18.5, 1.3), fenceMat, sx, 0.7, 1.2, { ry: Math.PI / 2 }); for (let k = 0; k < 8; k++) Cy(0.04, 0.04, 1.4, 0x8a9096, sx, 0.7, -7.6 + k * 2.65); }
+    put(new THREE.PlaneGeometry(19, 1.3), fenceMat, 0, 0.7, 10.5); for (let k = 0; k < 8; k++) Cy(0.04, 0.04, 1.4, 0x8a9096, -9.5 + k * 2.7, 0.7, 10.5);
+    Cy(0.18, 0.22, 11, 0x5a4330, -13, 5.5, -7.6); B(3.2, 0.2, 0.2, 0x5a4330, -13, 10, -7.6); B(2.2, 0.16, 0.16, 0x5a4330, -13, 8.8, -7.6);
+    Cy(0.07, 0.09, 4.4, 0x3a3d44, 11.4, 2.2, 11.5); B(1.0, 0.1, 0.2, 0x3a3d44, 10.9, 4.4, 11.5); put(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff0b8 }), 10.4, 4.3, 11.5);
+    // trees
+    for (const [tx, tz, s] of [[-8, -5, 1.3], [11.5, -5.5, 1.5], [-12, 7, 1.0], [-15, 2, 1.6], [17, 0, 1.4], [-19, -4, 1.5]]) { Cy(0.28 * s, 0.38 * s, 4.2 * s, 0x6a4a2a, tx, 2.1 * s, tz); for (let k = 0; k < 4; k++) Sp((1.8 + rnd() * 0.8) * s, [0x4f9a3a, 0x68ae44, 0x5aa03c, 0xb8b43a][k % 4], tx + (rnd() - 0.5) * 2.2 * s, (4.4 + rnd() * 1.4) * s, tz + (rnd() - 0.5) * 2 * s); }
+    // two old parked sedans and a basketball hoop
+    const car = (x, col, ry) => { const g = new THREE.Group(); g.position.set(x, 0, 13.4); g.rotation.y = ry; sc.add(g); B(4.4, 0.7, 1.8, col, 0, 0.7, 0, { p: g }); B(2.4, 0.65, 1.6, col, -0.1, 1.33, 0, { p: g }); B(2.2, 0.5, 1.62, 0xb4d2e6, -0.1, 1.35, 0, { p: g }); for (const wx of [-1.4, 1.4]) for (const wz of [-0.9, 0.9]) put(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 12), mat(0x1c1c20), wx, 0.34, wz, { p: g }).rotation.x = Math.PI / 2; };
+    car(-6, 0x8a2a2a, 0); car(5, 0x2f5a8a, 0);
+    // the picnic table: gingham tablecloth, benches, a platter of wings, plates, lemonade
+    const top = gingham(8, 2.4), sideL = gingham(8, 0.6), sideE = gingham(2.4, 0.6);
+    B(6.6, 0.06, 1.9, top, 0, 0.7, 0); B(6.6, 0.4, 0.03, sideL, 0, 0.49, 0.95); B(6.6, 0.4, 0.03, sideL, 0, 0.49, -0.95); B(0.03, 0.4, 1.9, sideE, 3.3, 0.49, 0); B(0.03, 0.4, 1.9, sideE, -3.3, 0.49, 0);
+    B(6.2, 0.08, 0.42, 0x9a6a3a, 0, 0.36, 1.3); B(6.2, 0.08, 0.42, 0x9a6a3a, 0, 0.36, -1.3); for (const sx of [-2.6, 2.6]) for (const sz of [-1.3, 1.3]) B(0.1, 0.36, 0.36, 0x7a5028, sx, 0.18, sz);
+    const wing = (x, y, z, ry) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; const m = put(new THREE.SphereGeometry(0.075, 8, 6), mat(0xb8571f, { r: 0.45 }), 0, 0, 0, { p: g, s: [1.5, 0.85, 1] }); put(new THREE.CylinderGeometry(0.02, 0.025, 0.1, 6), mat(0xf4ecd8), 0.12, 0, 0, { p: g }).rotation.z = Math.PI / 2; sc.add(g); return g; };
+    Cy(0.46, 0.46, 0.03, 0xf2eee4, 0, 0.75, 0); for (let k = 0; k < 20; k++) wing((rnd() - 0.5) * 0.5, 0.8 + (k % 3) * 0.07 + (k > 12 ? 0.06 : 0), (rnd() - 0.5) * 0.5, rnd() * 6.28);
+    for (const sx of [-1.5, 1.5]) { Cy(0.15, 0.12, 0.34, 0xf6e27a, sx, 0.9, 0); Cy(0.2, 0.2, 0.08, 0xf2eee4, sx + 0.5, 0.78, 0.2); }
+    ud.seatX = []; for (let i = 0; i < 8; i++) ud.seatX.push(-2.7 + i * 0.77);
+    for (const sx of ud.seatX) for (const sz of [-0.55, 0.55]) { Cy(0.19, 0.19, 0.02, 0xffffff, sx, 0.74, sz); wing(sx - 0.04, 0.79, sz, rnd() * 6); wing(sx + 0.05, 0.79, sz + 0.03, rnd() * 6); Cy(0.05, 0.04, 0.12, [0xe84a6a, 0x4a7ae8, 0xffd23a, 0x3aa86a][(rnd() * 4) | 0], sx + 0.26, 0.78, sz); }
+    // dust motes drifting in the golden light
+    const mp = new Float32Array(160 * 3); for (let i = 0; i < 160; i++) { mp[i * 3] = (rnd() - 0.5) * 24; mp[i * 3 + 1] = rnd() * 7; mp[i * 3 + 2] = (rnd() - 0.5) * 18; }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3)); ud.motes = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xfff4d0, size: 0.09, transparent: true, opacity: 0.8, depthWrite: false })); sc.add(ud.motes);
+    sc.userData = ud; return sc;
+  }
   const cupOf = () => { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.13, 10), std(0xf4ece0), 0, 0, 0, false)); g.add(mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.025, 10), std(0x3a2a20), 0, 0.075, 0, false)); g.add(mesh(new THREE.CylinderGeometry(0.057, 0.057, 0.045, 10), std(0x8a5a3a), 0, -0.01, 0, false)); return g; };
 
   /* ------------ the seeded chaos (the same for every viewer of the same vote) ------------ */
@@ -2516,6 +2570,40 @@ export function createFinale(env) {
         await credit('Your steps are not going to take themselves.', 'Take them anyway', 3.2);
         await credit('Soft today. Strong tomorrow. Step.', 'Stay hard', 3.2);
         await credit('See you next season', 'Thanks for staying to the end', 4.0);
+
+        // ---- the last scene: a dream. Everyone is a child again, and Patsy has made her famous wings ----
+        hook(''); hush(); mood(0); try { window.RYO && window.RYO.musicTo('hope'); } catch (e) { /* no sound */ }
+        await fadeTo('#fff3dc', 1, 1.4);
+        const bax = makeBaxter(); setScene(bax); curScene = bax; hostMan.visible = false;
+        const kids = everyone.slice(0, 16), seatX = bax.userData.seatX, KS = 0.62;
+        const kidAs = kids.map((p, i) => { const fdp = D.finalists.find(ff => ff.id === p.id), side = i % 2 ? 1 : -1, x = seatX[i >> 1], a = makeActor('baxter-' + p.id, p.color, (fdp && fdp.look) || p.look, x, side * 1.3, 0.58, side > 0 ? Math.PI : 0, bax);
+          a.av.scale.setScalar(KS); a.leg = [-1.45, -1.45]; a.ph2 = Math.random() * 6; a.pose({ lx: -0.55, lz: 0.12, rx: -1.5 }); a.eat = true;
+          const w = new THREE.Group(); w.add(mesh(new THREE.SphereGeometry(0.075, 8, 6), std(0xb8571f), 0, 0, 0, false)); w.children[0].scale.set(1.5, 0.85, 1); w.add(mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.1, 6), std(0xf4ecd8), 0.12, 0, 0, false)); a.av.userData.armsG[1].add(w); w.position.set(0, -0.56, 0.09); return a; });
+        const patsy = makeActor('baxter-patsy', '#f0a8bc', { build: 'f', skin: 1, hair: 1, hairColor: 5 }, 4.3, 0.1, 0.01, -Math.PI / 2, bax);
+        try { const u = patsy.av.userData.upper, ap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.04), new THREE.MeshStandardMaterial({ color: 0xf7ecd6 })); ap.position.set(0, 0.28, 0.2); u.add(ap); const st = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.045), new THREE.MeshStandardMaterial({ color: 0xd8527a })); st.position.set(0, 0.42, 0.2); u.add(st); } catch (e) { /* rig changed */ }
+        patsy.pose({ lx: -1.3, rx: -1.3, lz: 0.2, rz: -0.2 });
+        let dk = 0, flap = 0, cheerK = 0;
+        frame(() => { if (curScene !== bax) return true; const t = T; kidAs.forEach((a, i) => { if (!a.eat) return; const ph = a.ph2; a.w.rx = -1.55 + Math.sin(t * 2.2 + ph) * 0.62; a.bounce = Math.sin(t * 3 + ph) * 0.012; if (flap > 0) { a.w.lz = -2.2 + Math.sin(t * 11 + i) * 0.5; a.w.rz = 2.2 - Math.sin(t * 11 + i) * 0.5; a.w.lx = a.w.rx = 0; } }); const m = bax.userData.motes; if (m) { const pos = m.geometry.attributes.position; for (let i = 0; i < pos.count; i++) { let y = pos.getY(i) + 0.003 + Math.sin(t + i) * 0.0008; if (y > 7) y = 0.2; pos.setY(i, y); pos.setX(i, pos.getX(i) + Math.sin(t * 0.4 + i) * 0.0014); } pos.needsUpdate = true; } });
+        shot(() => { const k = dk, e = k * k * (3 - 2 * k); return { p: V(lerp(13, 5.8, e), lerp(3.4, 1.5, e), lerp(14, 6.6, e)), l: V(lerp(0, 1.4, e), lerp(2.4, 0.95, e), lerp(-4, 0, e)), fov: lerp(52, 44, e) }; }, { cut: true, raw: true, rate: 1.1 });
+        await sleep(0.2); fadeTo('#fff3dc', 0, 3.6); hook('Baxter Street, South Boston · a long, long time ago');
+        tween(15, u => { dk = u; }, u => u);
+        await sleep(3.4);
+        say('Patsy', 'Eat up, my loves. There is plenty. Careful, they are hot.'); await sleep(4.4);
+        say('Patsy', 'Wipe your hands, my loves. Nobody is going anywhere until every plate is clean.'); await sleep(4.6);
+        hook(''); hush();
+        // the long, soft close-up on Patsy
+        const pc = () => V(patsy.x, 1.25, patsy.z);
+        shot(() => ({ p: V(patsy.x - 3.2, 1.5, patsy.z + 5.4), l: V(patsy.x - 0.4, 1.25, patsy.z), fov: 42 }), { rate: 1.2, raw: true });
+        patsy.pose({ lx: -0.1, lz: 0.25, rx: -0.4, rz: -0.25 }); mood(2);
+        say('Patsy', 'When you grow up, these wings are gonna help you fly.'); await sleep(5.2);
+        flap = 1; sfx('whoosh'); say('Patsy', 'They are gonna help you take big steps in life.'); await sleep(5.2);
+        flap = 0; kidAs.forEach(a => { a.w.lz = 0.12; a.w.rz = -0.12; a.w.lx = -0.55; }); mood(3);
+        const T0 = T;
+        shot(() => ({ p: V(10, 2.2 + Math.min(1, (T - T0) / 9) * 9, 15 + Math.min(1, (T - T0) / 9) * 14), l: V(0, 1.4 + Math.min(1, (T - T0) / 9) * 6, 0), fov: 50 }), { rate: 0.9, raw: true });
+        await sleep(4);
+        await credit('Big steps.', 'Patsy’s famous wings', 4.2);
+        await fadeTo('#fff3dc', 1, 2.6); await fadeTo('#000', 1, 1.6);
+        try { window.RYO && window.RYO.musicBack(); } catch (e) { /* no sound */ }
       } else await fadeTo('#000', 1, 1.6);
     }
     return 'done';

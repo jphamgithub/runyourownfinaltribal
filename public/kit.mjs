@@ -47,6 +47,8 @@ export function createKit() {
     fair: { bpm: 128, root: 55, fair: true, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]], tune: [[12, null, 16, null, 19, 16, null, 12], [17, null, 21, null, 17, null, 14, null], [19, null, 23, 19, null, 14, 17, null], [16, 14, 12, null, 7, null, 12, null]] },
     // The finale: fast, driving and triumphant. Four on the floor, a saw bass, a racing arpeggio and brassy power-chord stabs, in minor.
     epic: { bpm: 124, root: 55, epic: true, chords: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12], [0, 4, 7], [7, 11, 14], [5, 9, 12], [7, 11, 14]], arp: [0, 4, 7, 12, 7, 4, 0, 4], hook: [[7, null, 9, 7, 12, null, 11, null], [9, null, 11, 9, 14, null, 12, null], [12, null, 11, 9, 7, null, 9, null], [9, 7, 4, null, 7, null, 12, null], [7, null, 9, 7, 12, null, 14, null], [14, null, 16, 14, 11, null, 9, null], [12, null, 14, 12, 9, null, 7, null], [11, null, 14, null, 11, null, 14, null]] },
+    // Slow, warm, hopeful: a patient piano figure over wide chords, a few long string-like pads, and a simple rising tune of our own.
+    hope: { bpm: 54, root: 50, hope: true, chords: [[0, 7, 12, 16], [-5, 2, 7, 11], [-3, 4, 9, 12], [-7, 0, 5, 9]], tune: [[null, null, 14, null, 16, null, 19, null], [21, null, null, null, 19, null, null, null], [null, null, 16, null, 19, null, 23, null], [26, null, null, null, 24, null, 21, null]] },
     tribal: { bpm: 62, root: 45, chords: [[0, 7, 12], [-2, 5, 10], [-4, 3, 8], [-2, 5, 10]], mel: [0, 3, 5, 7, 10, 12, 15], drum: true },
   };
   function mnote(f, d, type, g, t) {
@@ -131,6 +133,13 @@ export function createKit() {
   function mstep(st, i, t) {   // one eighth note
     if (st.ambient) return astep(st, i, t);
     if (st.epic) return estep(st, i, t);
+    if (st.hope) {
+      const eighth = 30 / st.bpm, bar = Math.floor(i / 8) % 4, ch = st.chords[bar], k = i % 8, seq = [0, 1, 2, 3, 2, 1, 2, 3];
+      if (k === 0) { ch.forEach((c, j) => mnote(MIDI(st.root + c + (j ? 0 : -12)), eighth * 8.5, 'sine', j ? 0.045 : 0.1, t)); }
+      mnote(MIDI(st.root + ch[seq[k]] + 12), eighth * 2.4, 'triangle', 0.075, t);
+      const n = st.tune[bar][k]; if (n != null) { mnote(MIDI(st.root + n + 12), eighth * 3.2, 'triangle', 0.1, t); mnote(MIDI(st.root + n + 24), eighth * 2, 'sine', 0.018, t); }
+      return;
+    }
     if (st.fair) {
       const eighth = 30 / st.bpm, bar = Math.floor(i / 8) % 4, ch = st.chords[bar], k = i % 8;
       if (k === 0 || k === 4) mnote(MIDI(st.root + ch[0] - 12 + (k ? 7 : 0)), eighth * 1.6, 'triangle', 0.16, t);
