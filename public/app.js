@@ -1251,6 +1251,104 @@ const courseGate = new THREE.Group(); courseGate.position.copy(COURSE_AT); cours
   const pole = mesh(new THREE.CylinderGeometry(0.04, 0.04, 6.4, 5), std(0xb8b8b8), 3.2, 3.2, 0); courseGate.add(pole);
   courseGate.add(mesh(new THREE.BoxGeometry(1.2, 0.8, 0.04), std(0xd9a93a), 3.8, 5.9, 0));
 }
+
+/* ---- the shrine: a giant gold trophy, a Statue of Liberty version of the winner, candles and offerings, out past the outer beach ---- */
+const SHRINE_AT = V(-26, 0, 54);
+const shrine = new THREE.Group(); shrine.position.copy(SHRINE_AT); shrine.visible = false; scene.add(shrine); shrine.lookAt(FIRE.x, 0, FIRE.z);
+const shrineUD = { key: '', statue: null, flames: [], plates: [], candles: [], name: '' };
+const shrineGold = std(0xe9b838, { metalness: 0.5, roughness: 0.32, emissive: 0x6b4808 });
+const shrineStone = std(0x9c9688, { roughness: 0.95 });
+const shrineGlow = (color, s, x, y, z, op = 0.9) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.set(s, s * 1.2, 1); sp.position.set(x, y, z); return sp; };
+function shrinePlate(w, h, pw, ph, draw, x, y, z, ry = 0) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, transparent: true })); m.position.set(x, y, z); m.rotation.y = ry; shrine.add(m);
+  const o = { c, tex, mesh: m, redraw: name => { draw(c.getContext('2d'), w, h, name); tex.needsUpdate = true; } }; shrineUD.plates.push(o); return o;
+}
+const fitText = (g, txt, maxW, size, wt = 700) => { let fs = size; g.font = `${wt} ${fs}px Georgia, serif`; while (g.measureText(txt).width > maxW && fs > 16) { fs -= 3; g.font = `${wt} ${fs}px Georgia, serif`; } };
+{
+  // stepped stone platform that rises out of the sea
+  for (const [r, y0, h] of [[36, -5, 7.5], [31, 2.5, 2.5], [26, 5, 2.5]]) shrine.add(mesh(new THREE.CylinderGeometry(r, r + 1.5, h, 40), shrineStone, 0, y0 + h / 2, 0));
+  const TOP = 7.5;
+  // the trophy: a lathe cup, a stem, a foot, two loop handles, a wooden base with a CHAMPION plaque, a torch flame on top
+  const prof = [[0, 0], [15, 0], [15, 2], [12, 2.4], [12, 4.4], [6.4, 6.4], [3.2, 8.6], [3, 18], [5.6, 19.6], [5.6, 21.4], [3.6, 23], [3.6, 24], [9, 26], [14, 32], [17, 41], [18.2, 50], [18, 56], [17, 57.2]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tro = new THREE.Group(); tro.position.y = TOP + 6; shrine.add(tro);
+  tro.add(mesh(new THREE.LatheGeometry(prof, 48), shrineGold, 0, 0, 0));
+  const inner = mesh(new THREE.CircleGeometry(16.6, 40), std(0x2a1404, { emissive: 0xff7a18, emissiveIntensity: 0.55 }), 0, 56.6, 0, false); inner.rotation.x = -Math.PI / 2; tro.add(inner);
+  for (const s of [-1, 1]) { const h = mesh(new THREE.TorusGeometry(8.5, 1.9, 10, 30), shrineGold, s * 22.5, 41, 0); tro.add(h); }
+  const fl = new THREE.Group(); fl.position.y = 57; tro.add(fl);
+  for (let i = 0; i < 5; i++) { const a = mesh(new THREE.ConeGeometry(4.2 - i * 0.5, 16 + i * 2.5, 12), new THREE.MeshBasicMaterial({ color: [0xe2461a, 0xff8a26, 0xffb02e, 0xffd25a, 0xfff2b0][i], transparent: true, opacity: 0.9 - i * 0.05, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), (i - 2) * 1.1, 8 + i, (i % 2 ? 1 : -1) * 0.8, false); fl.add(a); shrineUD.flames.push(a); }
+  fl.add(shrineGlow(0xffc060, 70, 0, 14, 0, 0.7)); shrineUD.flameG = fl;
+  const base = mesh(new THREE.BoxGeometry(34, 6, 34), std(0x5a3219, { roughness: 0.8 }), 0, TOP + 3, 0); shrine.add(base);
+  shrinePlate(512, 128, 22, 4.6, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#8a5a0c'); gr.addColorStop(0.5, '#fff0a8'); gr.addColorStop(1, '#8a5a0c'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#3a1a06'; g.font = '800 76px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CHAMPION', w / 2, h / 2 + 4); }, 0, TOP + 3, 17.1).redraw('');
+  shrinePlate(512, 512, 17, 17, (g, w, h, name) => { g.clearRect(0, 0, w, h); g.fillStyle = '#fff3b8'; g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 90 : 200, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(256 + Math.cos(a) * r, 220 + Math.sin(a) * r); } g.closePath(); g.fill(); g.lineWidth = 10; g.strokeStyle = '#8a5a0c'; g.stroke(); g.fillStyle = '#4a2a06'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, (name || '').toUpperCase(), 470, 76, 800); g.fillText((name || '').toUpperCase(), 256, 452); }, 0, TOP + 6 + 40, 17.9);
+  tro.add(shrineGlow(0xffd36a, 150, 0, 40, -10, 0.38));
+  // a beam of light from the flame into the night
+  shrine.add(mesh(new THREE.CylinderGeometry(7, 24, 260, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 0, TOP + 6 + 57 + 130, 0, false));
+  const pl = new THREE.PointLight(0xffd080, 5000, 260); pl.position.set(0, TOP + 40, 24); shrine.add(pl);
+  // the tablet on the left
+  shrine.add(mesh(new THREE.BoxGeometry(30, 40, 4.6), shrineStone, -54, 20, -2)); shrine.add(mesh(new THREE.CylinderGeometry(20, 22, 5, 28), shrineStone, -54, -0.5, 0));
+  shrinePlate(512, 640, 26, 32.5, (g, w, h, name) => { g.fillStyle = '#8f897b'; g.fillRect(0, 0, w, h); for (let q = 0; q < 1200; q++) { g.fillStyle = `rgba(${60 + Math.random() * 80},${55 + Math.random() * 80},${50 + Math.random() * 70},.16)`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } g.textAlign = 'center'; g.textBaseline = 'middle'; const carve = (t, y, s, wt = 700) => { fitText(g, t, 440, s, wt); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillText(t, w / 2 + 1, y + 3); g.fillStyle = '#2b2722'; g.fillText(t, w / 2, y); }; carve('THE SHRINE OF', 90, 44); carve((name || '').toUpperCase(), 210, 90, 800); carve('CHAMPION OF THE', 340, 40); carve('FINAL TRIBAL VOTE', 395, 44); carve('5 OF 10 JURY VOTES', 500, 34); }, -54, 20, 0.6);
+  // the offering platter of wings in front, candles on every step, flowers, tiki torches round the rim
+  const plat = new THREE.Group(); plat.position.set(0, TOP + 0.6, 24); shrine.add(plat); plat.add(mesh(new THREE.CylinderGeometry(5.2, 5.2, 0.5, 24), shrineGold, 0, 0.25, 0));
+  for (let i = 0; i < 16; i++) { const w = mesh(new THREE.SphereGeometry(1.15, 10, 8), std(0xb8571f, { roughness: 0.45 }), (Math.random() - 0.5) * 4.4, 1.2 + (i % 3) * 0.9, (Math.random() - 0.5) * 4.4); w.scale.set(1.5, 0.85, 1); w.rotation.y = Math.random() * 6; plat.add(w); }
+  const wax = std(0xf5ecd4, { roughness: 0.6 });
+  for (const [r, y, n] of [[29, 7.5, 36], [24, 5, 30], [34, 2.5, 40]]) for (let i = 0; i < n; i++) { const a = i / n * 6.283; if (a > 1.2 && a < 1.9 && r < 30) continue; const c = new THREE.Group(); c.position.set(Math.sin(a) * r, y, Math.cos(a) * r); c.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.5, 8), wax, 0, 0.75, 0, false)); const f = shrineGlow(0xffb44a, 2.2, 0, 1.9, 0, 0.95); c.add(f); c.userData.f = f; c.userData.ph = Math.random() * 6; shrine.add(c); shrineUD.candles.push(c); }
+  for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 21 + Math.random() * 13, fl2 = mesh(new THREE.SphereGeometry(0.7 + Math.random() * 0.5, 8, 6), std([0xe8506a, 0xf2d24a, 0xf08a3c, 0xf5f0e6, 0xb36bd6][i % 5]), Math.sin(a) * r, 2.6 + (r < 27 ? 5 : 0) + 0.4, Math.cos(a) * r, false); shrine.add(fl2); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + 0.4, x = Math.sin(a) * 36, z = Math.cos(a) * 36, t = new THREE.Group(); t.position.set(x, 2.5, z); t.add(mesh(new THREE.CylinderGeometry(0.45, 0.6, 14, 8), std(0x5b3a20), 0, 7, 0, false)); t.add(mesh(new THREE.CylinderGeometry(2.4, 1.2, 1.8, 10), std(0x2a1a0e), 0, 14.4, 0, false)); const f = shrineGlow(0xff9a3a, 11, 0, 17, 0, 0.95); t.add(f); t.userData.f = f; t.userData.ph = i; shrine.add(t); shrineUD.flames.push({ tiki: t }); }
+  // the giant hit area for taps
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(40, 40, 90, 10), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 40; shrine.add(hit); shrine.userData.hit = hit;
+  shrine.userData.statueAt = new THREE.Group(); shrine.userData.statueAt.position.set(56, 0, -2); shrine.add(shrine.userData.statueAt);
+  const sa = shrine.userData.statueAt; sa.add(mesh(new THREE.CylinderGeometry(17, 19, 7, 30), shrineStone, 0, -1.5, 0)); sa.add(mesh(new THREE.BoxGeometry(19, 22, 19), shrineStone, 0, 13, 0));
+  const pcv = shrinePlate(512, 256, 15, 7.5, (g, w, h, name) => { g.fillStyle = '#8f897b'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, 'SOLE SURVIVOR', 440, 56); g.fillStyle = '#2b2722'; g.fillText('SOLE SURVIVOR', w / 2, 70); fitText(g, (name || '').toUpperCase(), 450, 74, 800); g.fillText((name || '').toUpperCase(), w / 2, 170); }, 0, 13, 9.6);
+}
+function shrineWinner() {
+  try {
+    if (!S || !S.season) return null;
+    const fins = S.finalists || [], R = S.results || [];
+    if (S.revealed && R.length) { const n = {}; R.forEach(r => { n[r.finalistId] = (n[r.finalistId] || 0) + 1; }); const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; const f = fins.find(x => x.id === (top && top[0])); if (f) return { id: f.id, name: f.name, color: f.color, look: f.look }; }
+    const a = fins.find(x => /amanda/i.test(x.name)); return a ? { id: a.id, name: a.name, color: a.color, look: a.look } : null;
+  } catch (e) { return null; }
+}
+function setShrine(win) {
+  const key = win ? win.id + '|' + win.name : ''; if (key === shrineUD.key) return; shrineUD.key = key; shrine.visible = !!win; shrineUD.name = win ? win.name : '';
+  if (!win) return;
+  shrineUD.plates.forEach(o => o.redraw(win.name));
+  const sa = shrine.userData.statueAt; if (shrineUD.statue) { sa.remove(shrineUD.statue); shrineUD.statue = null; }
+  const SC = 16, av = makeAvatar('shrine-' + win.id, win.color, win.look, 'walker'); av.scale.setScalar(SC); av.position.set(0, 24 + 0.93 * SC, 0);
+  const gm = shrineGold.clone(); av.traverse(o => { if (o.isMesh) { o.material = gm; o.castShadow = false; } });
+  const u = av.userData; u.armsG[1].rotation.x = -3.05; u.armsG[1].rotation.z = -0.1; u.armsG[0].rotation.x = 0.15;
+  const torch = new THREE.Group(); torch.position.set(0, -0.78, 0); torch.add(mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.3, 8), gm, 0, 0, 0, false)); torch.add(mesh(new THREE.CylinderGeometry(0.09, 0.04, 0.05, 10), gm, 0, -0.16, 0, false)); const tf = shrineGlow(0xffb040, 0.55, 0, -0.27, 0, 1); torch.add(tf); u.armsG[1].add(torch); shrineUD.torchGlow = tf;
+  for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.38, r = mesh(new THREE.ConeGeometry(0.014, 0.16, 6), gm, Math.sin(a) * 0.15, 0.13 + Math.cos(a) * 0.06, -0.03, false); r.rotation.z = -a; u.head.add(r); }
+  sa.add(av); shrineUD.statue = av;
+  const lamp = new THREE.PointLight(0xffd080, 2400, 170); lamp.position.set(0, 52, 14); sa.add(lamp);
+  if (!shrineUD.lampAdded) shrineUD.lampAdded = true;
+}
+function tickShrine(dt, t) {
+  if (((t * 1) | 0) !== shrineUD.sec) { shrineUD.sec = (t * 1) | 0; setShrine(shrineWinner()); }
+  if (!shrine.visible) return;
+  shrineUD.flames.forEach((f, i) => { if (f.tiki) { const g = f.tiki.userData.f; g.scale.set(11 + Math.sin(t * 9 + i) * 1.5, 13 + Math.sin(t * 7 + i * 2) * 2, 1); } else { f.scale.y = 1 + Math.sin(t * 8 + i * 1.7) * 0.14; f.scale.x = 1 + Math.cos(t * 6 + i) * 0.08; } });
+  shrineUD.candles.forEach(c => { const f = c.userData.f; f.scale.set(2.2 + Math.sin(t * 10 + c.userData.ph) * 0.3, 2.6 + Math.sin(t * 8 + c.userData.ph) * 0.4, 1); });
+  if (shrineUD.torchGlow) { const s = 0.55 + Math.sin(t * 9) * 0.06; shrineUD.torchGlow.scale.set(s, s * 1.2, 1); }
+}
+function shrineLit() { return parseInt(pref.get('ryo-candles') || '0', 10) || 0; }
+function openShrine() {
+  const nm = shrineUD.name || 'the champion', n = shrineLit();
+  openModal(`<h2>🏆 The Shrine of ${esc(nm)}</h2><p class="sub">Winner of the Final Tribal vote. The trophy is taller than the Statue of Liberty, and the golden statue on the right is ${esc(nm)} holding the torch. Anyone can visit, any time.</p>
+    <p class="note">You have lit <b id="cn">${n}</b> candle${n === 1 ? '' : 's'} here on this device.</p>
+    <div class="hrow"><span>Show your respect</span><span class="acts"><button class="btn ghost sm" id="cdl">🕯 Light a candle</button><button class="btn ghost sm" id="cwg">🍗 Leave a wing</button></span></div>
+    <button class="btn" id="cvis">🧭 Walk up to the shrine</button>`);
+  $('#cdl', sheet).onclick = () => { const k = shrineLit() + 1; pref.set('ryo-candles', String(k)); $('#cn', sheet).textContent = k; toast(`A candle flickers on the steps. ${nm} can feel it.`); };
+  $('#cwg', sheet).onclick = () => toast(pickOf([`A wing for ${nm}. May it help you take big steps.`, `You leave a wing at the foot of the trophy. The seagulls respect it.`, `${nm} will never forget this wing.`]));
+  $('#cvis', sheet).onclick = () => { closeModal(); startShrine(); };
+}
+function startShrine() {
+  const a0 = Math.atan2(SHRINE_AT.x - FIRE.x, SHRINE_AT.z - FIRE.z), a1 = a0 + 1.4;
+  roam.x = FIRE.x + Math.sin(a1) * 60; roam.z = FIRE.z + Math.cos(a1) * 60;
+  const dx = SHRINE_AT.x - roam.x, dz = SHRINE_AT.z - roam.z; roam.yaw = Math.atan2(dx, dz); roam.pitch = Math.atan2(40, Math.hypot(dx, dz));
+  goToPose(roamPose(), 'roam'); syncRoamUi();
+}
+const shrineBtn = document.createElement('button'); shrineBtn.id = 'shrineBtn'; shrineBtn.type = 'button'; shrineBtn.hidden = true; shrineBtn.textContent = '🏆 Visit the shrine'; document.body.appendChild(shrineBtn);
+shrineBtn.onclick = () => startShrine();
 const COURSE_KEY = 'ryoft-course';
 function fmtCourse(ms) { const s = ms / 1000; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; }
 function courseBoardHtml(hl) {
@@ -1721,6 +1819,7 @@ function syncRoamUi() {
   const on = ctl.mode === 'roam' || view === 'roam';
   roamBtn.hidden = !showLabels || view === 'booth' || view === 'jury'; todBtn.hidden = !showLabels;
   roamBtn.textContent = on ? '⟲ Back to the fire' : '🧭 Free roam';
+  try { shrineBtn.hidden = roamBtn.hidden || !shrine.visible || on; } catch (e) { /* not built yet */ }
   stick.hidden = !(on && matchMedia('(pointer: coarse)').matches);
   sandBtn.hidden = !(on && showLabels && S && S.me && S.season);
 }
@@ -1854,6 +1953,7 @@ function pick(e) {
   if (ropeKnot.visible && ray.intersectObject(ropeKnot.userData.hit, false).length) return freeShark();
   if (seaShark.visible && ray.intersectObject(sharkHit, false).length) return catchShark();
   if (ray.intersectObject(fireHit, false).length) return tapFire();
+  if (shrine.visible && ray.intersectObject(shrine.userData.hit, false).length) return openShrine();
   const hit = ray.intersectObjects(pickables, true)[0];
   if (hit && hit.object.userData.fid) openReader(hit.object.userData.fid);
 }
@@ -1906,6 +2006,7 @@ function animate(t, dt) {
     wake.position.set(seaShark.position.x, -0.38, seaShark.position.z); wake.scale.setScalar(1 + Math.sin(t * 2) * 0.08); }
   if (spit.visible) { const r = spit.userData.roast; r.rotation.x = t * 1.1; r.children[0].material.color.setHSL(0.07 - Math.min(0.03, (t % 40) * 0.001), 0.55, 0.38); }
   tickMoon(dt, t); tickWeather(dt, t); tickWalkers(dt, t);
+  try { tickShrine(dt, t); } catch (e) { /* ignore */ }
   { const need = !!(S && S.season && S.season.endedAt && !seenResults()) && !cineOn, cl = urnG.userData.call;
     urnG.userData.paper.position.y = 1.46 + (need ? 0.12 + Math.sin(t * 3) * 0.06 : 0); cl.visible = need;
     if (need) { const p = 0.5 + 0.5 * Math.sin(t * 3.2); cl.userData.glow.scale.setScalar(6 + p * 3); cl.userData.glow.material.opacity = 0.65 + p * 0.35; cl.userData.beam.material.opacity = 0.2 + p * 0.22; cl.userData.ring.scale.setScalar(1 + ((t * 0.9) % 1) * 1.1); cl.userData.ring.material.opacity = 0.9 - ((t * 0.9) % 1) * 0.9; cl.userData.sign.scale.setScalar(1 + p * 0.06); } }
@@ -2881,7 +2982,7 @@ function playFinale(opts = {}) {
     }
   }, { ...opts, noSkip: must });
 }
-if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__cases = playCases; window.__dbg = { S: () => S, goTo, render, lights: () => ({ stage: stageCall.visible, booth: boothCall.visible, meter: urnMeter.sp.visible }) }; window.__demoTie = (speed, from, three) => demoFinale(true, { speed: speed || 1, from, three }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
+if (/findebug/.test(location.hash)) { window.__demo = demoFinale; window.__cases = playCases; window.__dbg = { S: () => S, goTo, render, lights: () => ({ stage: stageCall.visible, booth: boothCall.visible, meter: urnMeter.sp.visible }), shrine: () => ({ setShrine, startShrine, shrine, shrineWinner }) }; window.__demoTie = (speed, from, three) => demoFinale(true, { speed: speed || 1, from, three }); window.__finPlay = (from, speed, record) => playFinale({ from, speed, record }); window.__finDbg = () => finale.debug(); window.__recStart = () => { window.__r = startRecording(); return !!window.__r; }; window.__recStop = async () => { const b = await window.__r.stop(); const u = new Uint8Array(await b.arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return [b.type, btoa(t)]; }; window.__quick = () => openReveal({ quick: true }); }
 function openReveal(opts = {}) {
   if (!opts.quick && !REDUCED) return openFinaleIntro();
   const R = S.results || [], already = seenResults(), ended = !!S.season.endedAt;

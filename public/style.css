@@ -786,3 +786,8 @@ body.rhOn>*:not(#rushc):not(#toast):not(#lcBtn):not(#lcPanel){visibility:hidden!
 #fin .fbub:after{content:'';position:absolute;left:50%;bottom:-13px;margin-left:-12px;border:12px solid transparent;border-top-color:#fff;border-bottom:0}
 #fin .fbub b{display:block;font-size:19px;margin-bottom:2px}
 #fin .fbub i{display:block;margin-top:7px;color:#8a4a12;font-weight:500}
+
+#shrineBtn{position:fixed;right:14px;top:calc(env(safe-area-inset-top,0px) + 160px);z-index:40;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,214,120,.5);background:rgba(40,26,6,.82);color:#ffe08a;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
+#shrineBtn[hidden]{display:none}
+@media (max-width:640px){#shrineBtn{top:auto;right:14px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 146px)}}
+body.finOn #shrineBtn{visibility:hidden}
